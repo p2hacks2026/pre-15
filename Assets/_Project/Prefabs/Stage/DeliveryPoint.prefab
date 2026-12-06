@@ -100,6 +100,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2579344306804906022}
   - component: {fileID: 2991013424538973109}
+  - component: {fileID: 5986775957288405049}
   m_Layer: 0
   m_Name: DeliveryPoint
   m_TagString: Untagged
@@ -144,3 +145,16 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 3, y: 2, z: 3}
   m_Center: {x: 0, y: 1, z: 0}
+--- !u!114 &5986775957288405049
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8705238774667096819}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b0cd97120a4374040b75ff4e33bcc9e9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DeliveryPoint
+  _counter: {fileID: 0}
