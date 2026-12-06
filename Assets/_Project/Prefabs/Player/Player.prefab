@@ -193,6 +193,7 @@ GameObject:
   - component: {fileID: 3281356191715082634}
   - component: {fileID: 6821123484595970987}
   - component: {fileID: 899952507831719924}
+  - component: {fileID: 8023128948804480345}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -277,6 +278,19 @@ MonoBehaviour:
   _cameraRoot: {fileID: 3562713349417122132}
   _sensitivity: 0.1
   _pitchLimit: 85
+--- !u!114 &8023128948804480345
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3607329872337919062}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0377125b58efb72468ebbf16b67fb585, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerHealth
+  _maxHp: 100
 --- !u!1 &6762256781926107450
 GameObject:
   m_ObjectHideFlags: 0
