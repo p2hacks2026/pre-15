@@ -8,6 +8,8 @@ public class CarryableItem : MonoBehaviour
 {
     private Rigidbody _rigidbody;
     private Collider[] _colliders;
+    // 持つ前の補間設定（置いたときに戻す）
+    private RigidbodyInterpolation _interpolation;
 
     /// <summary>持たれているか。</summary>
     public bool IsHeld { get; private set; }
@@ -27,6 +29,9 @@ public class CarryableItem : MonoBehaviour
         _rigidbody.linearVelocity = Vector3.zero;
         _rigidbody.angularVelocity = Vector3.zero;
         _rigidbody.isKinematic = true;
+        // 補間が有効だと親を動かしても位置が追従しないので、持つ間は切る
+        _interpolation = _rigidbody.interpolation;
+        _rigidbody.interpolation = RigidbodyInterpolation.None;
         SetCollidersEnabled(false);
 
         transform.SetParent(holdPoint, false);
@@ -44,6 +49,7 @@ public class CarryableItem : MonoBehaviour
         transform.SetPositionAndRotation(position, rotation);
 
         SetCollidersEnabled(true);
+        _rigidbody.interpolation = _interpolation;
         _rigidbody.isKinematic = false;
         _rigidbody.linearVelocity = Vector3.zero;
         _rigidbody.angularVelocity = Vector3.zero;
