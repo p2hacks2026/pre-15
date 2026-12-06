@@ -9,6 +9,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
         private const int BufferSeconds = 10;
         private const int BlockMilliseconds = 20;
         private const double SampleTimeoutSeconds = 5.0;
+        private const double RetryIntervalSeconds = 1.0;
 
         [SerializeField] private string _deviceName = "";
         [SerializeField, Min(1)] private int _requestedSampleRate = 16000;
@@ -22,6 +23,9 @@ namespace P2Hacks.Sandbox.SpeechRecognition
         private double _lastPollTime;
         private double _lastProgressTime;
         private bool _hasReceivedSamples;
+        private bool _isCaptureRequested;
+        private double _retryAt;
+        private string _lastFailureMessage;
 
         // 配列は再利用する。購読側は同期的に読み取り、保持が必要ならコピーする。
         // 引数はPCM波形（チャンネル交互配置）、サンプルレート、チャンネル数、先頭フレーム番号。
@@ -45,6 +49,12 @@ namespace P2Hacks.Sandbox.SpeechRecognition
 
         public bool StartCapture()
         {
+            if (!isActiveAndEnabled)
+            {
+                return false;
+            }
+
+            _isCaptureRequested = true;
             if (IsCapturing)
             {
                 return true;
@@ -120,6 +130,15 @@ namespace P2Hacks.Sandbox.SpeechRecognition
 
         public void StopCapture()
         {
+            // 明示的な停止と無効化では自動再開しない。
+            _isCaptureRequested = false;
+            ReleaseCapture();
+            _lastFailureMessage = null;
+            Status = "Stopped";
+        }
+
+        private void ReleaseCapture()
+        {
             if (_clip != null)
             {
                 AudioClip clip = _clip;
@@ -137,26 +156,41 @@ namespace P2Hacks.Sandbox.SpeechRecognition
 
             _samples = null;
             _hasReceivedSamples = false;
-            Status = "Stopped";
         }
 
         private void Update()
         {
+            double now = Time.realtimeSinceStartupAsDouble;
             if (!IsCapturing)
             {
+                // デバイスの復帰やOSの録音許可を待ち、一定間隔で再試行する。
+                if (_isCaptureRequested && now >= _retryAt)
+                {
+                    StartCapture();
+                }
                 return;
             }
 
-            double now = Time.realtimeSinceStartupAsDouble;
-            // 長い停止の後はリングバッファの周回回数を特定できないため、再起動を求める。
+            // 長い停止の後はリングバッファの周回回数を特定できないため、古い波形を破棄して録音を再開する。
             if (now - _lastPollTime >= BufferSeconds / 2.0)
             {
-                FailCapture("Capture interrupted; restart Play mode");
+                FailCapture("Capture interrupted");
                 return;
             }
             _lastPollTime = now;
 
-            int writePosition = Microphone.GetPosition(DeviceName);
+            int writePosition;
+            bool isRecording;
+            try
+            {
+                writePosition = Microphone.GetPosition(DeviceName);
+                isRecording = Microphone.IsRecording(DeviceName);
+            }
+            catch (Exception exception)
+            {
+                FailCapture("Microphone polling failed: " + exception.Message);
+                return;
+            }
             if (writePosition < 0 || writePosition >= _clip.samples)
             {
                 FailCapture("Microphone position unavailable");
@@ -173,7 +207,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 FailCapture("No microphone samples; check permission or device");
                 return;
             }
-            if (_hasReceivedSamples && !Microphone.IsRecording(DeviceName))
+            if (_hasReceivedSamples && !isRecording)
             {
                 FailCapture("Microphone recording stopped");
                 return;
@@ -184,9 +218,17 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             while (IsCapturing && available >= _blockFrames)
             {
                 // AudioClip.GetData は配列がクリップ末尾をまたぐ場合、先頭に折り返す。
-                if (!_clip.GetData(_samples, _readPosition))
+                try
                 {
-                    FailCapture("Failed to read microphone audio");
+                    if (!_clip.GetData(_samples, _readPosition))
+                    {
+                        FailCapture("Failed to read microphone audio");
+                        return;
+                    }
+                }
+                catch (Exception exception)
+                {
+                    FailCapture("Audio read failed: " + exception.Message);
                     return;
                 }
 
@@ -194,6 +236,11 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 _nextFrameIndex += _blockFrames;
                 _readPosition = (_readPosition + _blockFrames) % _clip.samples;
                 available -= _blockFrames;
+                if (!_hasReceivedSamples && _lastFailureMessage != null)
+                {
+                    Debug.Log("マイク入力が復帰しました。", this);
+                    _lastFailureMessage = null;
+                }
                 _hasReceivedSamples = true;
                 Status = "Recording";
                 SamplesCaptured?.Invoke(_samples, SampleRate, Channels, firstFrameIndex);
@@ -202,9 +249,15 @@ namespace P2Hacks.Sandbox.SpeechRecognition
 
         private void FailCapture(string message)
         {
-            StopCapture();
-            Status = message;
-            Debug.LogWarning("マイク入力エラー: " + message, this);
+            ReleaseCapture();
+            _retryAt = Time.realtimeSinceStartupAsDouble + RetryIntervalSeconds;
+            Status = _isCaptureRequested ? "Retrying: " + message : message;
+            // 同じ原因による再試行のログが毎秒出続けないようにする。
+            if (_lastFailureMessage != message)
+            {
+                Debug.LogWarning("マイク入力エラー: " + Status, this);
+                _lastFailureMessage = message;
+            }
         }
     }
 }
