@@ -136,3 +136,18 @@ crashlytics-build.properties
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# ---- プロジェクト独自の追加(動作に関与しない自動生成ファイル) ----
+# Scene Template の設定。New Scene 画面を開くと作られる。エディタ専用
+/[Pp]roject[Ss]ettings/SceneTemplateSettings.json
+# Multiplayer Play Mode の仮想プレイヤー設定(タグ・人数)。各自のPCで設定する
+/[Pp]roject[Ss]ettings/VirtualProjectsConfig.json
+
+# OS が自動で作るファイル
+.DS_Store
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# JetBrains Rider の個人設定フォルダ
+.idea/
