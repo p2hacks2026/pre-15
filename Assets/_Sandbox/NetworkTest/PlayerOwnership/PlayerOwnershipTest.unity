@@ -166,7 +166,7 @@ MonoBehaviour:
   NetworkConfig:
     ProtocolVersion: 0
     NetworkTransport: {fileID: 102483919}
-    PlayerPrefab: {fileID: 0}
+    PlayerPrefab: {fileID: 5510051410699600996, guid: ca998665fa35dc549a87b8bb9808e220, type: 3}
     Prefabs:
       NetworkPrefabsLists: []
     TickRate: 30
@@ -216,7 +216,7 @@ MonoBehaviour:
     Address: 127.0.0.1
     Port: 7777
     WebSocketPath: /
-    ServerListenAddress: 
+    ServerListenAddress: 127.0.0.1
     ClientBindPort: 0
   DebugSimulator:
     PacketDelayMS: 0
