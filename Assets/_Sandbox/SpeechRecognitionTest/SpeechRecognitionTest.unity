@@ -257,6 +257,7 @@ GameObject:
   - component: {fileID: 439879464}
   - component: {fileID: 439879463}
   - component: {fileID: 439879462}
+  - component: {fileID: 439879465}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -338,6 +339,50 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &439879465
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 439879461}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a79441f348de89743a2939f4d699eac1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalCameraData
+  m_RenderShadows: 1
+  m_RequiresDepthTextureOption: 2
+  m_RequiresOpaqueTextureOption: 2
+  m_CameraType: 0
+  m_Cameras: []
+  m_RendererIndex: -1
+  m_VolumeLayerMask:
+    serializedVersion: 2
+    m_Bits: 1
+  m_VolumeTrigger: {fileID: 0}
+  m_VolumeFrameworkUpdateModeOption: 2
+  m_RenderPostProcessing: 0
+  m_Antialiasing: 0
+  m_AntialiasingQuality: 2
+  m_StopNaN: 0
+  m_Dithering: 0
+  m_ClearDepth: 1
+  m_AllowXRRendering: 1
+  m_AllowHDROutput: 1
+  m_UseScreenCoordOverride: 0
+  m_ScreenSizeOverride: {x: 0, y: 0, z: 0, w: 0}
+  m_ScreenCoordScaleBias: {x: 0, y: 0, z: 0, w: 0}
+  m_RequiresDepthTexture: 0
+  m_RequiresColorTexture: 0
+  m_TaaSettings:
+    m_Quality: 3
+    m_FrameInfluence: 0.1
+    m_JitterScale: 1
+    m_MipBias: 0
+    m_VarianceClampScale: 0.9
+    m_ContrastAdaptiveSharpening: 0
+  m_Version: 2
 --- !u!1 &1921307377
 GameObject:
   m_ObjectHideFlags: 0
@@ -409,15 +454,17 @@ MonoBehaviour:
   m_GameObject: {fileID: 1921307377}
   m_Enabled: 0
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 66b9e79989f56044e84af2665496e78c, type: 3}
+  m_Script: {fileID: 11500000, guid: 35659f7bb2322b24f96e25695caf3c56, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::P2Hacks.Sandbox.SpeechRecognition.WhisperRecognitionTest
-  _modelFileName: ggml-tiny.bin
+  m_EditorClassIdentifier: Assembly-CSharp::P2Hacks.Sandbox.SpeechRecognition.SpeechRecognitionBenchmark
+  _whisperModelName: ggml-tiny.bin
+  _voskModelName: vosk-model-small-ja-0.22
   _useGpu: 0
-  _voiceThresholdDbfs: -32
+  _compareWhisper: 0
+  _isEndpointComparison: 1
+  _recordSeconds: 4
+  _voiceThresholdDbfs: -35
   _endSilenceSeconds: 0.3
-  _maxRecordingSeconds: 8
-  _isAutoEnabled: 0
 --- !u!114 &1921307382
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -427,10 +474,14 @@ MonoBehaviour:
   m_GameObject: {fileID: 1921307377}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: dca64156b70bd2a44aa7d2c362d76317, type: 3}
+  m_Script: {fileID: 11500000, guid: 80140f34f081cf74daed84873b16bd8f, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::P2Hacks.Sandbox.SpeechRecognition.VoskRecognitionTest
+  m_EditorClassIdentifier: Assembly-CSharp::P2Hacks.Sandbox.SpeechRecognition.ContinuousSpeechRecognitionTest
   _modelFolderName: vosk-model-small-ja-0.22
+  _isKeywordMode: 1
+  _voiceThresholdDbfs: -35
+  _passionThresholdDbfs: -22
+  _endSilenceSeconds: 0.3
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

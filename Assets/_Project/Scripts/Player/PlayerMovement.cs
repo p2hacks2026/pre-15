@@ -34,6 +34,9 @@ public class PlayerMovement : MonoBehaviour
     /// <summary>地面に接しているか。</summary>
     public bool IsGrounded => _characterController != null && _characterController.isGrounded;
 
+    /// <summary>移動・ジャンプの入力を受け付けるか。false でも重力はかかる（死亡時などに使う）。</summary>
+    public bool IsControlEnabled { get; set; } = true;
+
     private void Awake()
     {
         _characterController = GetComponent<CharacterController>();
@@ -64,12 +67,17 @@ public class PlayerMovement : MonoBehaviour
         }
 
         // 水平移動（左Shift中は走る）
-        bool isSprinting = _sprintAction != null && _sprintAction.action.IsPressed();
-        float speed = (isSprinting ? _sprintSpeed : _walkSpeed) * SpeedMultiplier;
-        Vector3 horizontalVelocity = GetMoveDirection() * speed;
+        // 操作を止めている間は水平移動・ジャンプをしない
+        Vector3 horizontalVelocity = Vector3.zero;
+        if (IsControlEnabled)
+        {
+            bool isSprinting = _sprintAction != null && _sprintAction.action.IsPressed();
+            float speed = (isSprinting ? _sprintSpeed : _walkSpeed) * SpeedMultiplier;
+            horizontalVelocity = GetMoveDirection() * speed;
+        }
 
         // ジャンプ（接地中に押した瞬間だけ）
-        if (isGrounded && _jumpAction != null && _jumpAction.action.WasPressedThisFrame())
+        if (IsControlEnabled && isGrounded && _jumpAction != null && _jumpAction.action.WasPressedThisFrame())
         {
             // 高さ h に届く初速 v = √(2gh)
             _verticalSpeed = Mathf.Sqrt(Mathf.Max(0f, -2f * _gravity * _jumpHeight));

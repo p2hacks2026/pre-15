@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: ecad27e2db01cfd4ebdd62cf8f4cf29a
+guid: d98dc89a510f7ce4ebfd35eeaf9b1026
 PluginImporter:
   externalObjects: {}
   serializedVersion: 3
@@ -17,7 +17,6 @@ PluginImporter:
         Exclude Editor: 0
         Exclude Linux64: 0
         Exclude OSXUniversal: 0
-        Exclude WebGL: 0
         Exclude Win: 0
         Exclude Win64: 0
     Editor:
@@ -25,6 +24,7 @@ PluginImporter:
       settings:
         CPU: x86_64
         DefaultValueInitialized: true
+        OS: Windows
     Linux64:
       enabled: 1
       settings:
@@ -33,9 +33,6 @@ PluginImporter:
       enabled: 1
       settings:
         CPU: x86_64
-    WebGL:
-      enabled: 1
-      settings: {}
     Win:
       enabled: 1
       settings:
