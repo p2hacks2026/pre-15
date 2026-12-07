@@ -100,6 +100,8 @@ GameObject:
   m_Component:
   - component: {fileID: 5597367189355123229}
   - component: {fileID: 7079044046325794309}
+  - component: {fileID: 1701801916329744495}
+  - component: {fileID: 6109029962609264392}
   m_Layer: 0
   m_Name: Enemy
   m_TagString: Untagged
@@ -144,3 +146,52 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.5, y: 1.5, z: 1.5}
   m_Center: {x: 0, y: 0.75, z: 0}
+--- !u!195 &1701801916329744495
+NavMeshAgent:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8718270253420831070}
+  m_Enabled: 1
+  m_AgentTypeID: 0
+  m_Radius: 0.8
+  m_Speed: 3.5
+  m_Acceleration: 12
+  avoidancePriority: 50
+  m_AngularSpeed: 360
+  m_StoppingDistance: 0
+  m_AutoTraverseOffMeshLink: 1
+  m_AutoBraking: 1
+  m_AutoRepath: 1
+  m_Height: 1.5
+  m_BaseOffset: 0
+  m_WalkableMask: 4294967295
+  m_ObstacleAvoidanceType: 4
+--- !u!114 &6109029962609264392
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8718270253420831070}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 13e7a189ce22d2943a9755f33318f1a2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyAI
+  _patrolPoints: []
+  _patrolSpeed: 2.5
+  _chaseSpeed: 4.5
+  _loseSightTime: 3
+  _viewDistance: 12
+  _viewAngle: 90
+  _eyeHeight: 1.2
+  _targetHeight: 1
+  _sightBlockMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  _attackRange: 1.8
+  _windupTime: 0.6
+  _attackCooldown: 1.5
+  _damage: 20
