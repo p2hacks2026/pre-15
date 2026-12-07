@@ -195,6 +195,8 @@ GameObject:
   - component: {fileID: 899952507831719924}
   - component: {fileID: 6302425755323093366}
   - component: {fileID: -1969907261590355285}
+  - component: {fileID: 8905235412362670626}
+  - component: {fileID: 2588437835338720446}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -312,6 +314,37 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerHealth
   _maxHp: 100
+--- !u!114 &8905235412362670626
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3607329872337919062}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2cea2789ada73014ca83f6c253f37b3a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AbilityActivator
+  _abilityTable: {fileID: 11400000, guid: 0d04aaee8937ed04788eb4dbd619f34c, type: 2}
+--- !u!114 &2588437835338720446
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3607329872337919062}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3938cf7db71df6640ae2a096b633ffb1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AbilityKeyboardInput
+  _abilityActivator: {fileID: 8905235412362670626}
+  _firstAction: {fileID: 2411907206095950430, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+  _firstKeyword: "\u6765\u308B\u306A\u30FC"
+  _secondAction: {fileID: 7476244043514120974, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+  _secondKeyword: "\u6B7B\u306B\u305F\u304F\u306A\u3044"
+  _fullPassionHoldSeconds: 1.5
 --- !u!1 &6762256781926107450
 GameObject:
   m_ObjectHideFlags: 0
