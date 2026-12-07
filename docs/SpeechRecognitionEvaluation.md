@@ -168,20 +168,15 @@ LibraryはGit管理外。キャッシュ削除時にはモデルを再取得す�
 
 ## 8. ライセンス・残課題
 
-上流の出典:
-- [whisper.unity 1.4.0 README・ライセンス](https://github.com/Macoron/whisper.unity/tree/1.4.0)
-- [whisper.cpp モデル一覧](https://github.com/ggml-org/whisper.cpp/blob/master/models/README.md)
-- [Vosk API 0.3.45 ソース・COPYING](https://github.com/alphacep/vosk-api/tree/v0.3.45)
-- [Vosk 0.3.45 リリース](https://github.com/alphacep/vosk-api/releases/tag/v0.3.45)
-- [Vosk モデル一覧・サイズ・ライセンス](https://alphacephei.com/vosk/models)
+ライセンス原文、再配布条件、依存DLLの照合記録、対応ソースの入手案内は [ThirdPartyLicenses/README.md](../ThirdPartyLicenses/README.md) に集約した。Vosk 0.3.45の公式ZIPとGitHubの6ファイルをGit blob SHA-1で照合し一致を確認した。依存DLLもDebian配布物とSHA-256で一致し、GCCランタイムは10.2.1-6+24.2、Winpthreadsは8.0.0-1と特定できた。
 
-上流API・モデルのライセンスは確認済み。ただし追加済みのlibvosk、GCC/MinGWランタイム等の個別再配布条件、著作権表示、ライセンス文・NOTICE、該当する場合のソース提供条件は未確認。上流のApache-2.0だけで全DLLの再配布が許可されると扱わない。マージ・外部配布前に配布元と依存物の条件を確認し、必要な文書を同梱する。確認不能ならバイナリをGit管理しない導入方式を検討する。libvosk.lib・vosk_api.hはP/Invoke実行には不要だが、整理は作業者と相談する。
+Voskと独立したゲームコードをGPLにする必要は原則ないが、GCCランタイムDLL自体の再配布にはGPLv3の対応ソース提供等の条件がある。ライセンス文書を追加しただけで完全準拠とは判断しない。指定ソースアーカイブの実取得・継続的なアクセス確保、および公式Windowsビルドの未固定の静的リンク依存物の正確な来歴・必要表示・追加条件の確定が残る。完成版にはライセンス文書を実際に同梱する。libvosk.lib・vosk_api.hはP/Invoke実行には不要だが、整理は作業者と相談する。
 
 既存のlibvosk.dll.metaではAny Platformが有効で、Windows以外・Win32の欄も有効。マージ前に4つの実行DLLのPlugin Import設定をWindows x64限定とし、対象外への誤同梱を防ぐ。
 
 PR前の確認事項:
-- 最新シーンを開きConsoleコンパイルエラー・参照切れがないことを確認。
-- 上記DLLの配布条件・Plugin Import設定を確認。
+- 最新mainを取り込み、保存済みの検証シーンを開きConsoleコンパイルエラー・参照切れ・常時認識の動作を確認。
+- [ライセンス文書](../ThirdPartyLicenses/README.md) の未完了事項とPlugin Import設定を確認。
 - 同じGameビューのフォーカス・画面設定で待機/認識時FPSを再測定、または未判定として扱うことを合意。
 - マイク距離・ゲイン、複数話者、実際の意図と誤発動の対応等の未確認を後続担当へ共有。
 
