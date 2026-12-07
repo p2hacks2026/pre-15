@@ -1,0 +1,797 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using UnityEngine;
+using Whisper;
+using Stopwatch = System.Diagnostics.Stopwatch;
+
+namespace P2Hacks.Sandbox.SpeechRecognition
+{
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(MicrophoneCapture))]
+    public sealed class SpeechRecognitionBenchmark : MonoBehaviour
+    {
+        private const int Rate = 16000;
+        private const int ChunkSize = 320;
+        private const string NativeLibrary = "libvosk";
+        private static readonly string[] Phrases = { "来るなー！", "死にたくない！", "おすわり！" };
+        private static readonly string[] Conditions =
+        {
+            "Normal", "Quiet", "Loud", "Fast", "Silence", "Keyboard", "Game sound"
+        };
+
+        [SerializeField] private string _whisperModelName = "ggml-tiny.bin";
+        [SerializeField] private string _voskModelName = "vosk-model-small-ja-0.22";
+        [SerializeField] private bool _useGpu;
+        [SerializeField, Range(3f, 8f)] private float _recordSeconds = 4f;
+        [SerializeField, Range(-70f, -5f)] private float _voiceThresholdDbfs = -45f;
+        [SerializeField, Range(0.1f, 1f)] private float _endSilenceSeconds = 0.3f;
+
+        private MicrophoneCapture _capture;
+        private readonly List<float> _audio = new List<float>();
+        private bool _isRecording;
+        private bool _isRunning;
+        private int _phraseIndex;
+        private int _conditionIndex;
+        private int _trialNumber;
+        private int _sampleRate;
+        private int _channels;
+        private int _targetFrames;
+        private long _nextFrame;
+        private double _recordStarted;
+        private float _idleFps;
+        private double _idleStarted;
+        private int _idleFrame;
+        private string _status = "Ready";
+        private string _csvPath;
+        private string _modelsRoot;
+        private string _summary = "";
+        private CancellationTokenSource _cancellation;
+        private WhisperWrapper _whisper;
+        private string _loadedWhisperPath;
+        private bool _loadedGpu;
+        private Vector2 _scroll;
+
+        private sealed class Trial
+        {
+            public int Number;
+            public string Expected;
+            public string Condition;
+            public string WhisperModel;
+            public string VoskModel;
+            public bool UseGpu;
+            public float Threshold;
+            public float Silence;
+            public int SourceRate;
+            public int Channels;
+            public float IdleFps;
+            public short[] Pcm;
+            public int WhisperLength;
+            public double? VoiceEndSeconds;
+            public double? VoiceDuration;
+            public float Rms;
+            public float Peak;
+        }
+
+        private sealed class Measurement
+        {
+            public string Text = "";
+            public string Error = "";
+            public string Finalization = "";
+            public int NaturalSegments;
+            public double? ProcessingSeconds;
+            public double? ReplayDelaySeconds;
+            public double? ReplayFps;
+            public double? ReplayWindowSeconds;
+        }
+
+        [Serializable]
+        private struct VoskJson
+        {
+            public string text;
+        }
+
+        private void OnEnable()
+        {
+            _capture = GetComponent<MicrophoneCapture>();
+            _capture.SamplesCaptured += OnSamplesCaptured;
+            _modelsRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Library", "SpeechRecognitionModels"));
+            ResetIdleWindow();
+        }
+
+        private void OnDisable()
+        {
+            if (_capture != null)
+            {
+                _capture.SamplesCaptured -= OnSamplesCaptured;
+            }
+            _isRecording = false;
+            _audio.Clear();
+            _cancellation?.Cancel();
+            _status = "Stopped";
+        }
+
+        private void Update()
+        {
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (_isRecording && (!_capture.IsCapturing || now - _recordStarted > _recordSeconds + 5.0))
+            {
+                AbortRecording("Recording interrupted; retry the trial");
+            }
+
+            if (_isRecording || _isRunning)
+            {
+                return;
+            }
+
+            double elapsed = now - _idleStarted;
+            if (elapsed >= 2.0)
+            {
+                _idleFps = (float)((Time.frameCount - _idleFrame) / elapsed);
+                ResetIdleWindow();
+            }
+        }
+
+        private void ResetIdleWindow()
+        {
+            _idleStarted = Time.realtimeSinceStartupAsDouble;
+            _idleFrame = Time.frameCount;
+        }
+
+        private void BeginRecording()
+        {
+            if (_isRecording || _isRunning || !_capture.IsCapturing || _capture.SampleRate <= 0 || _capture.Channels <= 0)
+            {
+                return;
+            }
+
+            _audio.Clear();
+            _sampleRate = _capture.SampleRate;
+            _channels = _capture.Channels;
+            _targetFrames = Mathf.RoundToInt(_recordSeconds * _sampleRate);
+            _nextFrame = -1;
+            _recordStarted = Time.realtimeSinceStartupAsDouble;
+            _isRecording = true;
+            _status = "Recording - speak now, then remain quiet";
+        }
+
+        private void AbortRecording(string reason)
+        {
+            _isRecording = false;
+            _audio.Clear();
+            _status = reason;
+            ResetIdleWindow();
+        }
+
+        private void OnSamplesCaptured(float[] samples, int sampleRate, int channels, long firstFrameIndex)
+        {
+            if (!_isRecording)
+            {
+                return;
+            }
+            if (sampleRate != _sampleRate || channels != _channels || samples.Length % channels != 0 ||
+                (_nextFrame >= 0 && firstFrameIndex != _nextFrame))
+            {
+                AbortRecording("Microphone restarted; retry the trial");
+                return;
+            }
+
+            // マイクの再利用配列を保持せず、録音区間のサンプルだけコピーする。
+            int frames = samples.Length / channels;
+            _nextFrame = firstFrameIndex + frames;
+            int remaining = _targetFrames - _audio.Count / channels;
+            int copyCount = Math.Min(remaining, frames) * channels;
+            if (copyCount == samples.Length)
+            {
+                _audio.AddRange(samples);
+            }
+            else
+            {
+                for (int i = 0; i < copyCount; i++)
+                {
+                    _audio.Add(samples[i]);
+                }
+            }
+
+            if (_audio.Count / channels < _targetFrames)
+            {
+                return;
+            }
+
+            _isRecording = false;
+            float[] recording = _audio.ToArray();
+            _audio.Clear();
+            Trial trial = new Trial
+            {
+                Number = ++_trialNumber,
+                Expected = _conditionIndex >= 4 ? "" : Phrases[_phraseIndex],
+                Condition = Conditions[_conditionIndex],
+                WhisperModel = _whisperModelName,
+                VoskModel = _voskModelName,
+                UseGpu = _useGpu,
+                Threshold = _voiceThresholdDbfs,
+                Silence = _endSilenceSeconds,
+                SourceRate = _sampleRate,
+                Channels = _channels,
+                IdleFps = _idleFps
+            };
+            _ = RunTrialAsync(trial, recording);
+        }
+
+        private static void PrepareTrial(Trial trial, float[] recording)
+        {
+            // 約20ms区間のRMSから発話の開始・終了を推定する。真の発話時刻ではない。
+            int frames = recording.Length / trial.Channels;
+            int blockFrames = Math.Max(1, trial.SourceRate / 50);
+            int firstVoice = -1;
+            int lastVoice = -1;
+            for (int start = 0; start < frames; start += blockFrames)
+            {
+                int end = Math.Min(frames, start + blockFrames);
+                double sum = 0.0;
+                for (int i = start * trial.Channels; i < end * trial.Channels; i++)
+                {
+                    sum += (double)recording[i] * recording[i];
+                }
+                double rms = Math.Sqrt(sum / ((end - start) * trial.Channels));
+                if (ToDbfs(rms) >= trial.Threshold)
+                {
+                    if (firstVoice < 0)
+                    {
+                        firstVoice = start;
+                    }
+                    lastVoice = end;
+                }
+            }
+
+            // 認識用の波形は両候補で同じ16kHz・モノラルPCMに統一する。
+            trial.Pcm = VoskRecognitionTest.ConvertToPcm16(recording, trial.SourceRate, trial.Channels);
+            trial.WhisperLength = trial.Pcm.Length;
+
+            // 無音・環境音は録音全体を測定。発話では閾値から推定した区間の音量を測る。
+            bool hasVoice = trial.Expected.Length > 0 && firstVoice >= 0 && lastVoice > firstVoice;
+            int metricStart = hasVoice ? firstVoice : 0;
+            int metricEnd = hasVoice ? lastVoice : frames;
+            double square = 0.0;
+            float peak = 0f;
+            for (int i = metricStart * trial.Channels; i < metricEnd * trial.Channels; i++)
+            {
+                float value = recording[i];
+                square += (double)value * value;
+                peak = Math.Max(peak, Math.Abs(value));
+            }
+            trial.Rms = (float)Math.Sqrt(square / ((metricEnd - metricStart) * trial.Channels));
+            trial.Peak = peak;
+
+            if (hasVoice)
+            {
+                trial.VoiceDuration = (lastVoice - firstVoice) / (double)trial.SourceRate;
+                double voiceEnd = lastVoice / (double)trial.SourceRate;
+                double cutoff = voiceEnd + trial.Silence;
+                // 末尾の無音が十分ある場合だけ確定遅延を推定する。
+                if (cutoff <= trial.Pcm.Length / (double)Rate)
+                {
+                    trial.VoiceEndSeconds = voiceEnd;
+                    trial.WhisperLength = Math.Min(trial.Pcm.Length, Math.Max(1, (int)Math.Ceiling(cutoff * Rate)));
+                }
+            }
+        }
+
+        private async Task RunTrialAsync(Trial trial, float[] recording)
+        {
+            _isRunning = true;
+            _cancellation = new CancellationTokenSource();
+            CancellationToken token = _cancellation.Token;
+
+            try
+            {
+                _status = "Preparing shared recording";
+                await Task.Run(() => PrepareTrial(trial, recording), token);
+                token.ThrowIfCancellationRequested();
+
+                Measurement whisper;
+                Measurement vosk;
+                // 実行順の偏りを減らすため、試行番号で先に動かす候補を交互に変える。
+                if (trial.Number % 2 == 1)
+                {
+                    _status = "Whisper: loading / replay";
+                    whisper = await MeasureWhisperAsync(trial, token);
+                    _status = "Vosk: loading / replay";
+                    vosk = await MeasureVoskAsync(trial, token);
+                }
+                else
+                {
+                    _status = "Vosk: loading / replay";
+                    vosk = await MeasureVoskAsync(trial, token);
+                    _status = "Whisper: loading / replay";
+                    whisper = await MeasureWhisperAsync(trial, token);
+                }
+
+                token.ThrowIfCancellationRequested();
+                if (this == null || !isActiveAndEnabled)
+                {
+                    return;
+                }
+                SaveTrial(trial, whisper, vosk);
+                _summary = FormatResult("Whisper", trial, whisper) + "\n\n" + FormatResult("Vosk", trial, vosk);
+                _status = "Trial saved: " + trial.Number;
+                Debug.Log("[Speech Benchmark] #" + trial.Number + "\n" + _summary + "\nCSV: " + _csvPath, this);
+            }
+            catch (OperationCanceledException)
+            {
+                // Playモードを終了した試行はCSVに書き込まない。
+            }
+            catch (Exception exception)
+            {
+                if (this != null && isActiveAndEnabled)
+                {
+                    _status = "Benchmark error: " + exception.Message;
+                    Debug.LogException(exception, this);
+                }
+            }
+            finally
+            {
+                _cancellation.Dispose();
+                _cancellation = null;
+                _isRunning = false;
+                if (this != null && isActiveAndEnabled)
+                {
+                    ResetIdleWindow();
+                }
+            }
+        }
+
+        private async Task<Measurement> MeasureWhisperAsync(Trial trial, CancellationToken token)
+        {
+            Measurement result = new Measurement();
+            try
+            {
+                string path = ModelPath(trial.WhisperModel);
+                if (!File.Exists(path))
+                {
+                    throw new FileNotFoundException("Whisper model not found: " + path);
+                }
+
+                if (_whisper == null || _loadedWhisperPath != path || _loadedGpu != trial.UseGpu)
+                {
+                    WhisperContextParams context = WhisperContextParams.GetDefaultParams();
+                    context.UseGpu = trial.UseGpu;
+                    _whisper = await WhisperWrapper.InitFromFileAsync(path, context);
+                    if (_whisper == null || !_whisper.IsMultilingual)
+                    {
+                        _whisper = null;
+                        throw new InvalidOperationException("Multilingual Whisper model required");
+                    }
+                    _loadedWhisperPath = path;
+                    _loadedGpu = trial.UseGpu;
+                }
+                token.ThrowIfCancellationRequested();
+
+                WhisperParams parameters = WhisperParams.GetDefaultParams();
+                parameters.Language = "ja";
+                parameters.Translate = false;
+                parameters.NoContext = true;
+                float[] pcm = new float[trial.WhisperLength];
+                for (int i = 0; i < pcm.Length; i++)
+                {
+                    pcm[i] = trial.Pcm[i] / 32768f;
+                }
+
+                // 実際の発話区間と同じ録音を再生する時間を待ってからバッチ認識する。
+                // 音は再生せず、マイクへ二重入力もしない。
+                int startFrame = Time.frameCount;
+                Stopwatch replay = Stopwatch.StartNew();
+                await DelayUntilAsync(replay, pcm.Length / (double)Rate, token);
+
+                Stopwatch processing = Stopwatch.StartNew();
+                WhisperResult recognized = await _whisper.GetTextAsync(pcm, Rate, 1, parameters);
+                double inference = processing.Elapsed.TotalSeconds;
+                double recognizedAt = replay.Elapsed.TotalSeconds;
+                token.ThrowIfCancellationRequested();
+                if (recognized == null)
+                {
+                    throw new InvalidOperationException("Whisper returned no result object");
+                }
+
+                result.Text = recognized.Result?.Trim() ?? "";
+                result.ProcessingSeconds = inference;
+                result.Finalization = trial.VoiceEndSeconds.HasValue ? "Threshold + silence" : "Recorded clip end";
+                if (trial.VoiceEndSeconds.HasValue && result.Text.Length > 0)
+                {
+                    result.ReplayDelaySeconds = recognizedAt - trial.VoiceEndSeconds.Value;
+                }
+
+                // 両候補で最低限同じ録音時間をFPS計測窓にする。
+                await DelayUntilAsync(replay, trial.Pcm.Length / (double)Rate, token);
+                SetReplayFps(result, startFrame, replay.Elapsed.TotalSeconds);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                result.Error = exception.GetType().Name + ": " + exception.Message;
+            }
+            return result;
+        }
+
+        private async Task<Measurement> MeasureVoskAsync(Trial trial, CancellationToken token)
+        {
+            Measurement result = new Measurement();
+            IntPtr model = IntPtr.Zero;
+            try
+            {
+                if ((Application.platform != RuntimePlatform.WindowsEditor &&
+                     Application.platform != RuntimePlatform.WindowsPlayer) || IntPtr.Size != 8)
+                {
+                    throw new PlatformNotSupportedException("Vosk benchmark requires Windows x64");
+                }
+
+                string path = ModelPath(trial.VoskModel);
+                if (!Directory.Exists(Path.Combine(path, "am")) || !Directory.Exists(Path.Combine(path, "conf")))
+                {
+                    throw new DirectoryNotFoundException("Vosk model not found: " + path);
+                }
+
+                // モデル読み込みは認識時間やFPS計測に含めない。
+                model = await Task.Run(() =>
+                {
+                    vosk_set_log_level(-1);
+                    return vosk_model_new(path);
+                });
+                if (model == IntPtr.Zero)
+                {
+                    throw new InvalidOperationException("Vosk model load failed");
+                }
+                token.ThrowIfCancellationRequested();
+
+                IntPtr loadedModel = model;
+                int startFrame = Time.frameCount;
+                Stopwatch window = Stopwatch.StartNew();
+                result = await Task.Run(() => ReplayVosk(loadedModel, trial, token), token);
+                token.ThrowIfCancellationRequested();
+                SetReplayFps(result, startFrame, window.Elapsed.TotalSeconds);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                result.Error = exception.GetType().Name + ": " + exception.Message;
+            }
+            finally
+            {
+                if (model != IntPtr.Zero)
+                {
+                    IntPtr loadedModel = model;
+                    await Task.Run(() => vosk_model_free(loadedModel));
+                }
+            }
+            return result;
+        }
+
+        private static Measurement ReplayVosk(IntPtr model, Trial trial, CancellationToken token)
+        {
+            IntPtr recognizer = vosk_recognizer_new(model, Rate);
+            if (recognizer == IntPtr.Zero)
+            {
+                throw new InvalidOperationException("Vosk recognizer creation failed");
+            }
+
+            try
+            {
+                Measurement result = new Measurement();
+                List<string> segments = new List<string>();
+                short[] chunk = new short[ChunkSize];
+                Stopwatch replay = Stopwatch.StartNew();
+                double processingSeconds = 0.0;
+                double? lastNaturalAt = null;
+
+                // 同じ録音を20msずつ、実時間に合わせてVoskへ流す。
+                // Whisperが切り出した区間以降の録音も送り、Vosk自身の終了判定を待つ。
+                for (int offset = 0; offset < trial.Pcm.Length; offset += ChunkSize)
+                {
+                    int count = Math.Min(ChunkSize, trial.Pcm.Length - offset);
+                    WaitUntil(replay, (offset + count) / (double)Rate, token);
+                    Array.Copy(trial.Pcm, offset, chunk, 0, count);
+
+                    Stopwatch process = Stopwatch.StartNew();
+                    int accepted = vosk_recognizer_accept_waveform_s(recognizer, chunk, count);
+                    if (accepted < 0)
+                    {
+                        throw new InvalidOperationException("Vosk waveform processing failed");
+                    }
+                    if (accepted == 1)
+                    {
+                        string text = ReadVoskText(vosk_recognizer_result(recognizer));
+                        if (text.Length > 0)
+                        {
+                            segments.Add(text);
+                            result.NaturalSegments++;
+                            lastNaturalAt = replay.Elapsed.TotalSeconds;
+                        }
+                    }
+                    processingSeconds += process.Elapsed.TotalSeconds;
+                }
+
+                Stopwatch finish = Stopwatch.StartNew();
+                string remaining = ReadVoskText(vosk_recognizer_final_result(recognizer));
+                processingSeconds += finish.Elapsed.TotalSeconds;
+                if (remaining.Length > 0)
+                {
+                    segments.Add(remaining);
+                }
+
+                result.Text = string.Join(" ", segments);
+                result.ProcessingSeconds = processingSeconds;
+                result.Finalization = remaining.Length > 0 ? "Forced at clip end" :
+                    result.NaturalSegments > 0 ? "Natural endpoint" : "No text";
+
+                // 強制確定は自然な発話終了判定の成功として数えない。
+                if (remaining.Length == 0 && lastNaturalAt.HasValue && trial.VoiceEndSeconds.HasValue &&
+                    lastNaturalAt.Value >= trial.VoiceEndSeconds.Value)
+                {
+                    result.ReplayDelaySeconds = lastNaturalAt.Value - trial.VoiceEndSeconds.Value;
+                }
+                return result;
+            }
+            finally
+            {
+                vosk_recognizer_free(recognizer);
+            }
+        }
+
+        private static string ReadVoskText(IntPtr pointer)
+        {
+            if (pointer == IntPtr.Zero)
+            {
+                return "";
+            }
+            string json = Marshal.PtrToStringUTF8(pointer);
+            if (string.IsNullOrEmpty(json))
+            {
+                return "";
+            }
+            return JsonUtility.FromJson<VoskJson>(json).text?.Trim() ?? "";
+        }
+
+        private static async Task DelayUntilAsync(Stopwatch clock, double seconds, CancellationToken token)
+        {
+            while (clock.Elapsed.TotalSeconds < seconds)
+            {
+                token.ThrowIfCancellationRequested();
+                int delay = Math.Max(1, Math.Min(30, (int)Math.Ceiling((seconds - clock.Elapsed.TotalSeconds) * 1000.0)));
+                await Task.Delay(delay, token);
+            }
+            token.ThrowIfCancellationRequested();
+        }
+
+        private static void WaitUntil(Stopwatch clock, double seconds, CancellationToken token)
+        {
+            while (clock.Elapsed.TotalSeconds < seconds)
+            {
+                token.ThrowIfCancellationRequested();
+                int delay = Math.Max(1, Math.Min(10, (int)Math.Ceiling((seconds - clock.Elapsed.TotalSeconds) * 1000.0)));
+                Thread.Sleep(delay);
+            }
+            token.ThrowIfCancellationRequested();
+        }
+
+        private static void SetReplayFps(Measurement result, int startFrame, double seconds)
+        {
+            if (seconds > 0.0)
+            {
+                result.ReplayWindowSeconds = seconds;
+                result.ReplayFps = (Time.frameCount - startFrame) / seconds;
+            }
+        }
+
+        private string ModelPath(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || Path.GetFileName(name) != name || name == "." || name == "..")
+            {
+                throw new ArgumentException("Specify a model file or folder name only");
+            }
+            return Path.Combine(_modelsRoot, name);
+        }
+
+        private static double ToDbfs(double amplitude)
+        {
+            return amplitude <= 0.0 ? -80.0 : Math.Max(-80.0, Math.Min(0.0, 20.0 * Math.Log10(amplitude)));
+        }
+
+        private static string NormalizeText(string value)
+        {
+            StringBuilder normalized = new StringBuilder();
+            foreach (char c in (value ?? "").Normalize(NormalizationForm.FormKC))
+            {
+                // 空白・句読点・長音の有無は検証上の表記揺れとして扱う。
+                if (!char.IsWhiteSpace(c) && !char.IsPunctuation(c) && c != 'ー')
+                {
+                    normalized.Append(c);
+                }
+            }
+            return normalized.ToString();
+        }
+
+        private static bool IsCorrect(Trial trial, Measurement result)
+        {
+            if (result.Error.Length > 0)
+            {
+                return false;
+            }
+
+            // 無発話条件では空白以外の出力が1文字でもあれば誤認識として記録する。
+            if (trial.Expected.Length == 0)
+            {
+                return string.IsNullOrWhiteSpace(result.Text);
+            }
+
+            string expected = NormalizeText(trial.Expected);
+            string actual = NormalizeText(result.Text);
+            if (actual == expected)
+            {
+                return true;
+            }
+
+            // Issue #29のキーワードに合わせ、事前に定義した読みの表記揺れだけ許容する。
+            return (expected == "来るな" && actual == "くるな") ||
+                   (expected == "死にたくない" && actual == "しにたくない") ||
+                   (expected == "おすわり" && actual == "お座り");
+        }
+
+        private void SaveTrial(Trial trial, Measurement whisper, Measurement vosk)
+        {
+            if (string.IsNullOrEmpty(_csvPath))
+            {
+                string directory = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Library", "SpeechRecognitionBenchmark"));
+                Directory.CreateDirectory(directory);
+                _csvPath = Path.Combine(directory, "Results_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture) +
+                    "_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".csv");
+                File.WriteAllText(_csvPath,
+                    "trial,engine,model,gpu_requested,condition,expected,text,correct,processing_sec,replay_delay_est_sec," +
+                    "finalization,natural_segments,idle_fps,replay_fps,replay_window_sec,fps_drop_pct,source_hz,channels," +
+                    "record_sec,whisper_input_sec,voice_end_est_sec,voice_duration_est_sec,rms_dbfs,peak_dbfs,threshold_dbfs," +
+                    "silence_sec,error\n", new UTF8Encoding(true));
+            }
+
+            string rows = CsvRow(trial, whisper, "Whisper", trial.WhisperModel, trial.UseGpu ? "1" : "0") + "\n" +
+                          CsvRow(trial, vosk, "Vosk", trial.VoskModel, "0") + "\n";
+            File.AppendAllText(_csvPath, rows, new UTF8Encoding(false));
+        }
+
+        private static string CsvRow(Trial trial, Measurement result, string engine, string model, string gpu)
+        {
+            double? drop = trial.IdleFps > 0f && result.ReplayFps.HasValue
+                ? (trial.IdleFps - result.ReplayFps.Value) / trial.IdleFps * 100.0 : (double?)null;
+            string[] cells =
+            {
+                trial.Number.ToString(CultureInfo.InvariantCulture), engine, model, gpu,
+                trial.Condition, trial.Expected, result.Text, IsCorrect(trial, result) ? "1" : "0",
+                Number(result.ProcessingSeconds), Number(result.ReplayDelaySeconds), result.Finalization,
+                result.NaturalSegments.ToString(CultureInfo.InvariantCulture), Number(trial.IdleFps > 0f ? trial.IdleFps : (double?)null),
+                Number(result.ReplayFps), Number(result.ReplayWindowSeconds), Number(drop),
+                trial.SourceRate.ToString(CultureInfo.InvariantCulture), trial.Channels.ToString(CultureInfo.InvariantCulture),
+                Number(trial.Pcm.Length / (double)Rate), Number(trial.WhisperLength / (double)Rate),
+                Number(trial.VoiceEndSeconds), Number(trial.VoiceDuration), Number(ToDbfs(trial.Rms)), Number(ToDbfs(trial.Peak)),
+                Number(trial.Threshold), Number(trial.Silence), result.Error
+            };
+
+            // 日本語・カンマ・引用符・改行を安全にCSVへ保存する。
+            for (int i = 0; i < cells.Length; i++)
+            {
+                string value = cells[i] ?? "";
+                // 音声認識テキストやファイル名を表計算ソフトの数式として評価させない。
+                if ((i == 2 || i == 5 || i == 6 || i == 26) && value.Length > 0 &&
+                    "=+-@\t\r\n".IndexOf(value[0]) >= 0)
+                {
+                    value = "'" + value;
+                }
+                cells[i] = "\"" + value.Replace("\"", "\"\"") + "\"";
+            }
+            return string.Join(",", cells);
+        }
+
+        private static string Number(double? value)
+        {
+            return value.HasValue ? value.Value.ToString("F4", CultureInfo.InvariantCulture) : "";
+        }
+
+        private static string FormatResult(string engine, Trial trial, Measurement result)
+        {
+            if (result.Error.Length > 0)
+            {
+                return engine + ": ERROR - " + result.Error;
+            }
+            return engine + ": " + (result.Text.Length == 0 ? "(no text)" : result.Text) +
+                (IsCorrect(trial, result) ? " [OK]" : " [NG]") +
+                "\nProcess: " + DisplayNumber(result.ProcessingSeconds) + "s | Replay delay: " + DisplayNumber(result.ReplayDelaySeconds) +
+                "s | FPS: " + DisplayNumber(result.ReplayFps) + "\n" + result.Finalization;
+        }
+
+        private static string DisplayNumber(double? value)
+        {
+            return value.HasValue ? value.Value.ToString("F3", CultureInfo.InvariantCulture) : "N/A";
+        }
+
+        private void OnGUI()
+        {
+            float width = Mathf.Min(660f, Screen.width - 24f);
+            float height = Screen.height - 200f;
+            if (width < 250f || height < 100f)
+            {
+                return;
+            }
+
+            GUILayout.BeginArea(new Rect(12f, 188f, width, height), GUI.skin.box);
+            _scroll = GUILayout.BeginScrollView(_scroll);
+            GUILayout.Label("Speech Recognition Benchmark - shared recording");
+            GUILayout.Label("Status: " + _status);
+            GUILayout.Label($"Idle FPS: {_idleFps:F1} | Trial: {_trialNumber} | Record: {_recordSeconds:F1}s");
+
+            bool previousEnabled = GUI.enabled;
+            GUI.enabled = previousEnabled && !_isRunning && !_isRecording;
+            GUILayout.Label("Phrase:");
+            _phraseIndex = GUILayout.Toolbar(_phraseIndex, Phrases);
+            GUILayout.Label("Condition:");
+            _conditionIndex = GUILayout.SelectionGrid(_conditionIndex, Conditions, 4);
+            GUILayout.Label(_conditionIndex >= 4 ? "Expected: (no speech)" : "Expected: " + Phrases[_phraseIndex]);
+            GUILayout.Label($"Voice threshold: {_voiceThresholdDbfs:F1} dBFS (estimate only)");
+            _voiceThresholdDbfs = GUILayout.HorizontalSlider(_voiceThresholdDbfs, -70f, -5f);
+
+            GUI.enabled = previousEnabled && !_isRunning && !_isRecording && _capture.IsCapturing;
+            if (GUILayout.Button("Record one trial - speak immediately", GUILayout.Height(28f)))
+            {
+                BeginRecording();
+            }
+            GUI.enabled = previousEnabled;
+            if (_isRecording)
+            {
+                GUILayout.Label($"Recording: {_audio.Count / (double)Math.Max(1, _channels * _sampleRate):F2}s / {_recordSeconds:F1}s");
+            }
+
+            GUILayout.Label(_summary);
+            if (!string.IsNullOrEmpty(_csvPath))
+            {
+                GUILayout.Label("CSV: " + _csvPath);
+                if (GUILayout.Button("Copy CSV path"))
+                {
+                    GUIUtility.systemCopyBuffer = _csvPath;
+                }
+            }
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+
+        [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void vosk_set_log_level(int logLevel);
+
+        [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr vosk_model_new([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void vosk_model_free(IntPtr model);
+
+        [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr vosk_recognizer_new(IntPtr model, float sampleRate);
+
+        [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int vosk_recognizer_accept_waveform_s(IntPtr recognizer, [In] short[] data, int length);
+
+        [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr vosk_recognizer_result(IntPtr recognizer);
+
+        [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr vosk_recognizer_final_result(IntPtr recognizer);
+
+        [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void vosk_recognizer_free(IntPtr recognizer);
+    }
+}
