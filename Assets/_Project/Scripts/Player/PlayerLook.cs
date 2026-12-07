@@ -21,6 +21,9 @@ public class PlayerLook : MonoBehaviour
     // 現在の上下角度（下向きが正）
     private float _pitch;
 
+    /// <summary>視点を回す入力を受け付けるか。false でもカーソル固定の操作はそのまま（死亡時などに使う）。</summary>
+    public bool IsControlEnabled { get; set; } = true;
+
     private void OnEnable()
     {
         if (_lookAction != null && _lookAction.action != null)
@@ -52,6 +55,12 @@ public class PlayerLook : MonoBehaviour
                  && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
             SetCursorLocked(true);
+        }
+
+        // 操作を止めている間は視点を回さない
+        if (!IsControlEnabled)
+        {
+            return;
         }
 
         // カーソル固定中だけ視点を回す
