@@ -170,7 +170,7 @@ LibraryはGit管理外。キャッシュ削除時にはモデルを再取得す�
 
 ライセンス原文、再配布条件、依存DLLの照合記録、対応ソースの入手案内は [ThirdPartyLicenses/README.md](../ThirdPartyLicenses/README.md) に集約した。Vosk 0.3.45の公式ZIPとGitHubの6ファイルをGit blob SHA-1で照合し一致を確認した。依存DLLもDebian配布物とSHA-256で一致し、GCCランタイムは10.2.1-6+24.2、Winpthreadsは8.0.0-1と特定できた。
 
-Voskと独立したゲームコードをGPLにする必要は原則ないが、GCCランタイムDLL自体の再配布にはGPLv3の対応ソース提供等の条件がある。ライセンス文書を追加しただけで完全準拠とは判断しない。指定ソース9ファイルの公式URL・公開チェックサムを確認し、[一括取得・照合スクリプト](../ThirdPartyLicenses/DownloadCorrespondingSource.ps1) を追加した。作業者PCでの実取得・配布期間中のアクセス確保が残る。公式Windowsビルドの未固定依存物については [上流Issue #2066](https://github.com/alphacep/vosk-api/issues/2066#issuecomment-5735836855) でメンテナーが来歴情報を保持していない旨を回答しており、正確な依存コミットは未特定。配布時の表示・追加条件を確認し、完全な来歴確定が必要なら依存物固定の再ビルド・再検証を行う。完成版にはライセンス文書を実際に同梱する。libvosk.lib・vosk_api.hはP/Invoke実行には不要だが、整理は作業者と相談する。
+Voskと独立したゲームコードをGPLにする必要は原則ないが、GCCランタイムDLL自体の再配布にはGPLv3の対応ソース提供等の条件がある。ライセンス文書を追加しただけで完全準拠とは判断しない。指定ソース9ファイルの公式URL・公開チェックサムを確認し、[一括取得・照合スクリプト](../ThirdPartyLicenses/DownloadCorrespondingSource.ps1) を追加した。2026-12-07に作業者PCで9ファイルの実取得・MD5および.dsc記載のSHA-256・サイズ照合、ソースZIPの生成に成功したことを実行画面で確認した。PGP署名検証・再ビルドは未実施。配布期間中のソースへの無償アクセス確保が残る。公式Windowsビルドの未固定依存物については [上流Issue #2066](https://github.com/alphacep/vosk-api/issues/2066#issuecomment-5735836855) でメンテナーが来歴情報を保持していない旨を回答しており、正確な依存コミットは未特定。配布時の表示・追加条件を確認し、完全な来歴確定が必要なら依存物固定の再ビルド・再検証を行う。完成版にはライセンス文書を実際に同梱する。libvosk.lib・vosk_api.hはP/Invoke実行には不要だが、整理は作業者と相談する。
 
 既存のlibvosk.dll.metaではAny Platformが有効で、Windows以外・Win32の欄も有効。マージ前に4つの実行DLLのPlugin Import設定をWindows x64限定とし、対象外への誤同梱を防ぐ。
 
