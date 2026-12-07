@@ -37,6 +37,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
         [SerializeField] private string _voskModelName = "vosk-model-small-ja-0.22";
         [SerializeField] private bool _useGpu;
         [SerializeField] private bool _compareWhisper;
+        [SerializeField] private bool _isEndpointComparison = true;
         [SerializeField, Range(3f, 8f)] private float _recordSeconds = 4f;
         [SerializeField, Range(-70f, -5f)] private float _voiceThresholdDbfs = -45f;
         [SerializeField, Range(0.1f, 1f)] private float _endSilenceSeconds = 0.3f;
@@ -73,6 +74,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             public string Prompt;
             public string Condition;
             public bool CompareWhisper;
+            public bool CompareEndpoints;
             public string WhisperModel;
             public string VoskModel;
             public bool UseGpu;
@@ -82,6 +84,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             public int Channels;
             public float IdleFps;
             public short[] Pcm;
+            public double[] VoiceBlockEnds;
             public int WhisperLength;
             public double? VoiceEndSeconds;
             public double? VoiceDuration;
@@ -98,6 +101,11 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             public string Grammar = "";
             public readonly List<string> CommandHits = new List<string>();
             public int NaturalCommandHits;
+            public int RmsSegments;
+            public int ForcedCommandHits;
+            public readonly List<string> EndpointCommandHits = new List<string>();
+            public double? LastEndpointCommandAt;
+            public double? EndpointSilenceSeconds;
             public double? ProcessingSeconds;
             public double? ReplayDelaySeconds;
             public double? ReplayFps;
@@ -115,7 +123,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             _capture = GetComponent<MicrophoneCapture>();
             _capture.SamplesCaptured += OnSamplesCaptured;
             _modelsRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Library", "SpeechRecognitionModels"));
-            ResetIdleWindow();
+            InvalidateIdleWindow();
         }
 
         private void OnDisable()
@@ -157,9 +165,16 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             _idleFrame = Time.frameCount;
         }
 
+        private void InvalidateIdleWindow()
+        {
+            _idleFps = 0f;
+            ResetIdleWindow();
+        }
+
         private void BeginRecording()
         {
-            if (_isRecording || _isRunning || !_capture.IsCapturing || _capture.SampleRate <= 0 || _capture.Channels <= 0)
+            if (_isRecording || _isRunning || _idleFps <= 0f || !_capture.IsCapturing ||
+                _capture.SampleRate <= 0 || _capture.Channels <= 0)
             {
                 return;
             }
@@ -179,7 +194,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             _isRecording = false;
             _audio.Clear();
             _status = reason;
-            ResetIdleWindow();
+            InvalidateIdleWindow();
         }
 
         private void OnSamplesCaptured(float[] samples, int sampleRate, int channels, long firstFrameIndex)
@@ -228,6 +243,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                     _conditionIndex >= 4 ? "" : Phrases[_phraseIndex],
                 Condition = Conditions[_conditionIndex],
                 CompareWhisper = _compareWhisper,
+                CompareEndpoints = _isEndpointComparison,
                 WhisperModel = _whisperModelName,
                 VoskModel = _voskModelName,
                 UseGpu = _useGpu,
@@ -247,6 +263,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             int blockFrames = Math.Max(1, trial.SourceRate / 50);
             int firstVoice = -1;
             int lastVoice = -1;
+            List<double> voiceBlockEnds = new List<double>();
             for (int start = 0; start < frames; start += blockFrames)
             {
                 int end = Math.Min(frames, start + blockFrames);
@@ -263,8 +280,10 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                         firstVoice = start;
                     }
                     lastVoice = end;
+                    voiceBlockEnds.Add(end / (double)trial.SourceRate);
                 }
             }
+            trial.VoiceBlockEnds = voiceBlockEnds.ToArray();
 
             // 認識用の波形は両候補で同じ16kHz・モノラルPCMに統一する。
             trial.Pcm = VoskRecognitionTest.ConvertToPcm16(recording, trial.SourceRate, trial.Channels);
@@ -311,6 +330,12 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 _status = "Preparing shared recording";
                 await Task.Run(() => PrepareTrial(trial, recording), token);
                 token.ThrowIfCancellationRequested();
+
+                if (trial.CompareEndpoints)
+                {
+                    await RunEndpointComparisonAsync(trial, token);
+                    return;
+                }
 
                 Measurement free;
                 Measurement comparison;
@@ -364,9 +389,46 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 _isRunning = false;
                 if (this != null && isActiveAndEnabled)
                 {
-                    ResetIdleWindow();
+                    InvalidateIdleWindow();
                 }
             }
+        }
+
+        private async Task RunEndpointComparisonAsync(Trial trial, CancellationToken token)
+        {
+            // 3方式を同一の録音・語彙・音量閾値で比較し、実行順を試行ごとにずらす。
+            string[] modes = { "keyword", "keyword_rms_030", "keyword_rms_020" };
+            string[] names = { "Vosk standard", "Vosk silence 0.3s", "Vosk silence 0.2s" };
+            double?[] thresholds = { null, 0.3, 0.2 };
+            Measurement[] results = new Measurement[modes.Length];
+            for (int i = 0; i < modes.Length; i++)
+            {
+                int index = (trial.Number - 1 + i) % modes.Length;
+                _status = names[index] + ": loading / replay";
+                results[index] = await MeasureVoskAsync(trial, true, token, thresholds[index]);
+            }
+            token.ThrowIfCancellationRequested();
+            if (this == null || !isActiveAndEnabled)
+            {
+                return;
+            }
+
+            EnsureCsvPath();
+            StringBuilder rows = new StringBuilder();
+            StringBuilder summary = new StringBuilder();
+            for (int i = 0; i < modes.Length; i++)
+            {
+                rows.AppendLine(CsvRow(trial, results[i], "Vosk", trial.VoskModel, "0", modes[i]));
+                if (i > 0)
+                {
+                    summary.AppendLine().AppendLine();
+                }
+                summary.Append(FormatResult(names[i], trial, results[i]));
+            }
+            File.AppendAllText(_csvPath, rows.ToString(), new UTF8Encoding(false));
+            _summary = summary.ToString();
+            _status = "Trial saved: " + trial.Number;
+            Debug.Log("[Speech Benchmark] #" + trial.Number + "\n" + _summary + "\nCSV: " + _csvPath, this);
         }
 
         private async Task<Measurement> MeasureWhisperAsync(Trial trial, CancellationToken token)
@@ -445,9 +507,10 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             return result;
         }
 
-        private async Task<Measurement> MeasureVoskAsync(Trial trial, bool useKeywords, CancellationToken token)
+        private async Task<Measurement> MeasureVoskAsync(Trial trial, bool useKeywords, CancellationToken token,
+            double? endpointSilenceSeconds = null)
         {
-            Measurement result = new Measurement();
+            Measurement result = new Measurement { EndpointSilenceSeconds = endpointSilenceSeconds };
             IntPtr model = IntPtr.Zero;
             try
             {
@@ -493,7 +556,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 result.Grammar = grammar;
                 int startFrame = Time.frameCount;
                 Stopwatch window = Stopwatch.StartNew();
-                result = await Task.Run(() => ReplayVosk(loadedModel, trial, grammar, token), token);
+                result = await Task.Run(() => ReplayVosk(loadedModel, trial, grammar, token, endpointSilenceSeconds), token);
                 token.ThrowIfCancellationRequested();
                 SetReplayFps(result, startFrame, window.Elapsed.TotalSeconds);
             }
@@ -581,7 +644,8 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             return best[0];
         }
 
-        private static Measurement ReplayVosk(IntPtr model, Trial trial, string grammar, CancellationToken token)
+        private static Measurement ReplayVosk(IntPtr model, Trial trial, string grammar, CancellationToken token,
+            double? endpointSilenceSeconds)
         {
             IntPtr recognizer = grammar.Length == 0
                 ? vosk_recognizer_new(model, Rate)
@@ -593,20 +657,34 @@ namespace P2Hacks.Sandbox.SpeechRecognition
 
             try
             {
-                Measurement result = new Measurement { Grammar = grammar };
+                Measurement result = new Measurement
+                {
+                    Grammar = grammar,
+                    EndpointSilenceSeconds = endpointSilenceSeconds
+                };
                 List<string> segments = new List<string>();
                 short[] chunk = new short[ChunkSize];
                 Stopwatch replay = Stopwatch.StartNew();
                 double processingSeconds = 0.0;
-                double? lastNaturalAt = null;
+                double? lastEndpointAt = null;
+                int voiceBlockIndex = 0;
+                double? lastVoiceAt = null;
 
                 // 同じ録音を20msずつ、実時間に合わせてVoskへ流す。
                 // 自由認識と限定認識の両方で同じ全録音を送り、Vosk自身の終了判定を待つ。
                 for (int offset = 0; offset < trial.Pcm.Length; offset += ChunkSize)
                 {
                     int count = Math.Min(ChunkSize, trial.Pcm.Length - offset);
-                    WaitUntil(replay, (offset + count) / (double)Rate, token);
+                    double audioTime = (offset + count) / (double)Rate;
+                    WaitUntil(replay, audioTime, token);
                     Array.Copy(trial.Pcm, offset, chunk, 0, count);
+
+                    // 現時点までに入力された元波形のRMSだけを参照し、未来の発話終了時刻は使わない。
+                    while (voiceBlockIndex < trial.VoiceBlockEnds.Length &&
+                           trial.VoiceBlockEnds[voiceBlockIndex] <= audioTime + 0.0000001)
+                    {
+                        lastVoiceAt = trial.VoiceBlockEnds[voiceBlockIndex++];
+                    }
 
                     Stopwatch process = Stopwatch.StartNew();
                     int accepted = vosk_recognizer_accept_waveform_s(recognizer, chunk, count);
@@ -614,16 +692,38 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                     {
                         throw new InvalidOperationException("Vosk waveform processing failed");
                     }
-                    if (accepted == 1)
+                    // Vosk標準が先に確定した場合はそれを採用し、それ以外ではRMS無音時間で早期確定する。
+                    bool isRmsEndpoint = accepted == 0 && endpointSilenceSeconds.HasValue &&
+                        lastVoiceAt.HasValue && audioTime - lastVoiceAt.Value + 0.0000001 >= endpointSilenceSeconds.Value;
+                    if (accepted == 1 || isRmsEndpoint)
                     {
-                        string text = ReadVoskText(vosk_recognizer_result(recognizer));
+                        string text = ReadVoskText(isRmsEndpoint
+                            ? vosk_recognizer_final_result(recognizer)
+                            : vosk_recognizer_result(recognizer));
+                        double recognizedAt = replay.Elapsed.TotalSeconds;
                         if (text.Length > 0)
                         {
                             segments.Add(text);
-                            AddCommandHit(result, text, true);
-                            result.NaturalSegments++;
-                            lastNaturalAt = replay.Elapsed.TotalSeconds;
+                            AddCommandHit(result, text, accepted == 1);
+                            if (accepted == 1)
+                            {
+                                result.NaturalSegments++;
+                            }
+                            else
+                            {
+                                result.RmsSegments++;
+                            }
+                            lastEndpointAt = recognizedAt;
+                            string command = CanonicalCommand(text);
+                            if (command.Length > 0)
+                            {
+                                result.EndpointCommandHits.Add(command);
+                                result.LastEndpointCommandAt = recognizedAt;
+                            }
                         }
+                        // final_result後も次のaccept_waveformでVoskが再初期化される。
+                        // 一度確定した発話を無音中に繰り返し確定しない。
+                        lastVoiceAt = null;
                     }
                     processingSeconds += process.Elapsed.TotalSeconds;
                 }
@@ -635,18 +735,21 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 {
                     segments.Add(remaining);
                     AddCommandHit(result, remaining, false);
+                    result.ForcedCommandHits = CanonicalCommand(remaining).Length > 0 ? 1 : 0;
                 }
 
                 result.Text = string.Join(" ", segments);
                 result.ProcessingSeconds = processingSeconds;
                 result.Finalization = remaining.Length > 0 ? "Forced at clip end" :
+                    result.RmsSegments > 0 && result.NaturalSegments > 0 ? "Mixed endpoints" :
+                    result.RmsSegments > 0 ? "RMS silence endpoint" :
                     result.NaturalSegments > 0 ? "Natural endpoint" : "No text";
 
-                // 強制確定は自然な発話終了判定の成功として数えない。
-                if (remaining.Length == 0 && lastNaturalAt.HasValue && trial.VoiceEndSeconds.HasValue &&
-                    lastNaturalAt.Value >= trial.VoiceEndSeconds.Value)
+                // 録音末尾での強制確定を除く、最後の文字列確定までの従来指標。
+                if (remaining.Length == 0 && lastEndpointAt.HasValue && trial.VoiceEndSeconds.HasValue &&
+                    lastEndpointAt.Value >= trial.VoiceEndSeconds.Value)
                 {
-                    result.ReplayDelaySeconds = lastNaturalAt.Value - trial.VoiceEndSeconds.Value;
+                    result.ReplayDelaySeconds = lastEndpointAt.Value - trial.VoiceEndSeconds.Value;
                 }
                 return result;
             }
@@ -800,7 +903,32 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 result.CommandHits[0] == CanonicalCommand(trial.Expected);
         }
 
-        private void SaveTrial(Trial trial, Measurement free, Measurement comparison)
+        private static bool IsEndpointCommandCorrect(Trial trial, Measurement result)
+        {
+            if (result.Error.Length > 0)
+            {
+                return false;
+            }
+            if (trial.Expected.Length == 0)
+            {
+                return result.EndpointCommandHits.Count == 0;
+            }
+            return result.EndpointCommandHits.Count == 1 &&
+                result.EndpointCommandHits[0] == CanonicalCommand(trial.Expected);
+        }
+
+        private static double? EndpointCommandDelay(Trial trial, Measurement result)
+        {
+            // 負の値も保持する。RMSから推定した発話終了より先に確定したことを示す。
+            if (trial.Expected.Length > 0 && IsEndpointCommandCorrect(trial, result) &&
+                trial.VoiceEndSeconds.HasValue && result.LastEndpointCommandAt.HasValue)
+            {
+                return result.LastEndpointCommandAt.Value - trial.VoiceEndSeconds.Value;
+            }
+            return null;
+        }
+
+        private void EnsureCsvPath()
         {
             if (string.IsNullOrEmpty(_csvPath))
             {
@@ -812,9 +940,15 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                     "trial,engine,model,gpu_requested,condition,expected,text,correct,processing_sec,replay_delay_est_sec," +
                     "finalization,natural_segments,idle_fps,replay_fps,replay_window_sec,fps_drop_pct,source_hz,channels," +
                     "record_sec,whisper_input_sec,voice_end_est_sec,voice_duration_est_sec,rms_dbfs,peak_dbfs,threshold_dbfs," +
-                    "silence_sec,error,mode,prompt,command_correct,command_hits,natural_command_hits,false_activation,grammar\n", new UTF8Encoding(true));
+                    "silence_sec,error,mode,prompt,command_correct,command_hits,natural_command_hits,false_activation,grammar," +
+                    "endpoint_silence_sec,rms_segments,endpoint_command_hits,endpoint_command_correct," +
+                    "endpoint_command_delay_est_sec,endpoint_false_activation,forced_command_hits\n", new UTF8Encoding(true));
             }
+        }
 
+        private void SaveTrial(Trial trial, Measurement free, Measurement comparison)
+        {
+            EnsureCsvPath();
             string rows = CsvRow(trial, free, "Vosk", trial.VoskModel, "0", "free") + "\n" +
                 (trial.CompareWhisper
                     ? CsvRow(trial, comparison, "Whisper", trial.WhisperModel, trial.UseGpu ? "1" : "0", "batch")
@@ -843,7 +977,18 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                     ? result.NaturalCommandHits.ToString(CultureInfo.InvariantCulture) : "",
                 trial.Expected.Length == 0 && result.Error.Length == 0
                     ? (result.CommandHits.Count > 0 ? "1" : "0") : "",
-                result.Grammar
+                result.Grammar,
+                Number(result.EndpointSilenceSeconds),
+                engine == "Vosk" && result.Error.Length == 0
+                    ? result.RmsSegments.ToString(CultureInfo.InvariantCulture) : "",
+                string.Join(" | ", result.EndpointCommandHits),
+                engine == "Vosk" && result.Error.Length == 0
+                    ? (IsEndpointCommandCorrect(trial, result) ? "1" : "0") : "",
+                Number(EndpointCommandDelay(trial, result)),
+                engine == "Vosk" && trial.Expected.Length == 0 && result.Error.Length == 0
+                    ? (result.EndpointCommandHits.Count > 0 ? "1" : "0") : "",
+                engine == "Vosk" && result.Error.Length == 0
+                    ? result.ForcedCommandHits.ToString(CultureInfo.InvariantCulture) : ""
             };
 
             // 日本語・カンマ・引用符・改行を安全にCSVへ保存する。
@@ -851,7 +996,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             {
                 string value = cells[i] ?? "";
                 // 音声認識テキストやファイル名を表計算ソフトの数式として評価させない。
-                if ((i == 2 || i == 5 || i == 6 || i == 26 || i == 28 || i == 30 || i == 33) && value.Length > 0 &&
+                if ((i == 2 || i == 5 || i == 6 || i == 26 || i == 28 || i == 30 || i == 33 || i == 36) && value.Length > 0 &&
                     "=+-@\t\r\n".IndexOf(value[0]) >= 0)
                 {
                     value = "'" + value;
@@ -876,7 +1021,12 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 (IsCommandCorrect(trial, result) ? " [COMMAND OK]" : " [COMMAND NG]") +
                 "\nCommand hits: " + (result.CommandHits.Count == 0 ? "(none)" : string.Join(" / ", result.CommandHits)) +
                 "\nProcess: " + DisplayNumber(result.ProcessingSeconds) + "s | Replay delay: " + DisplayNumber(result.ReplayDelaySeconds) +
-                "s | FPS: " + DisplayNumber(result.ReplayFps) + "\n" + result.Finalization;
+                "s | FPS: " + DisplayNumber(result.ReplayFps) + "\n" + result.Finalization +
+                (engine.StartsWith("Vosk", StringComparison.Ordinal)
+                    ? "\nEndpoint: " + (IsEndpointCommandCorrect(trial, result) ? "OK" : "NG") +
+                        " | Command delay: " + DisplayNumber(EndpointCommandDelay(trial, result)) + "s" +
+                        " | Forced hits: " + result.ForcedCommandHits
+                    : "");
         }
 
         private static string DisplayNumber(double? value)
@@ -901,8 +1051,16 @@ namespace P2Hacks.Sandbox.SpeechRecognition
 
             bool previousEnabled = GUI.enabled;
             GUI.enabled = previousEnabled && !_isRunning && !_isRecording;
-            _compareWhisper = GUILayout.Toggle(_compareWhisper, "Compare Whisper instead of Vosk keyword");
-            GUILayout.Label(_compareWhisper ? "Mode: Vosk free / Whisper" : "Mode: Vosk free / keyword");
+            _isEndpointComparison = GUILayout.Toggle(_isEndpointComparison, "Compare Vosk endpoint timings");
+            if (_isEndpointComparison)
+            {
+                GUILayout.Label("Mode: Vosk keyword - standard / 0.3s / 0.2s");
+            }
+            else
+            {
+                _compareWhisper = GUILayout.Toggle(_compareWhisper, "Compare Whisper instead of Vosk keyword");
+                GUILayout.Label(_compareWhisper ? "Mode: Vosk free / Whisper" : "Mode: Vosk free / keyword");
+            }
             GUILayout.Label("Condition:");
             _conditionIndex = GUILayout.SelectionGrid(_conditionIndex, Conditions, 4);
             if (_conditionIndex < 4 || _conditionIndex == 7)
@@ -912,10 +1070,15 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             }
             GUILayout.Label(_conditionIndex == 7 ? "Speak: " + OtherPhrases[_phraseIndex] + " (no command expected)" :
                 _conditionIndex >= 4 ? "Expected: (no speech)" : "Expected: " + Phrases[_phraseIndex]);
-            GUILayout.Label($"Voice threshold: {_voiceThresholdDbfs:F1} dBFS (estimate only)");
+            GUILayout.Label($"Voice threshold: {_voiceThresholdDbfs:F1} dBFS" +
+                (_isEndpointComparison ? " (RMS endpoint / estimate)" : " (estimate only)"));
             _voiceThresholdDbfs = GUILayout.HorizontalSlider(_voiceThresholdDbfs, -70f, -5f);
 
-            GUI.enabled = previousEnabled && !_isRunning && !_isRecording && _capture.IsCapturing;
+            GUI.enabled = previousEnabled && !_isRunning && !_isRecording && _capture.IsCapturing && _idleFps > 0f;
+            if (!_isRecording && !_isRunning && _idleFps <= 0f)
+            {
+                GUILayout.Label("Waiting for a fresh 2s idle FPS baseline...");
+            }
             if (GUILayout.Button("Record one trial - speak immediately", GUILayout.Height(28f)))
             {
                 BeginRecording();
