@@ -193,7 +193,6 @@ GameObject:
   - component: {fileID: 3281356191715082634}
   - component: {fileID: 6821123484595970987}
   - component: {fileID: 899952507831719924}
-  - component: {fileID: 6302425755323093366}
   - component: {fileID: -1969907261590355285}
   - component: {fileID: 8905235412362670626}
   - component: {fileID: 2588437835338720446}
@@ -282,26 +281,6 @@ MonoBehaviour:
   _cameraRoot: {fileID: 3562713349417122132}
   _sensitivity: 0.1
   _pitchLimit: 85
---- !u!114 &6302425755323093366
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3607329872337919062}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 74c9c32de94e6684e84b29039d61c1a3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ItemCarrier
-  _interactAction: {fileID: 1781555164194001046, guid: 052faaac586de48259a63d0c4782560b, type: 3}
-  _cameraRoot: {fileID: 3562713349417122132}
-  _holdPoint: {fileID: 5601629707509515615}
-  _pickUpDistance: 2.5
-  _pickUpMask:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  _dropDistance: 1
 --- !u!114 &-1969907261590355285
 MonoBehaviour:
   m_ObjectHideFlags: 0
