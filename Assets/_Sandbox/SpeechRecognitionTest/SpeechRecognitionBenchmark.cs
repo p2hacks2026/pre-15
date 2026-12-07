@@ -20,14 +20,23 @@ namespace P2Hacks.Sandbox.SpeechRecognition
         private const int ChunkSize = 320;
         private const string NativeLibrary = "libvosk";
         private static readonly string[] Phrases = { "来るなー！", "死にたくない！", "おすわり！" };
+        private static readonly string[] OtherPhrases = { "こんにちは", "宝箱を見つけた", "右に行こう" };
+        // 認識候補と能力キーワードの表記揺れを検証前に固定する。
+        private static readonly string[][] CommandVariants =
+        {
+            new[] { "来るな", "くるな", "来るなぁ", "くるなぁ", "来るなあ", "くるなあ" },
+            new[] { "死にたくない", "しにたくない", "死にたく無い" },
+            new[] { "おすわり", "お座り", "お坐り" }
+        };
         private static readonly string[] Conditions =
         {
-            "Normal", "Quiet", "Loud", "Fast", "Silence", "Keyboard", "Game sound"
+            "Normal", "Quiet", "Loud", "Fast", "Silence", "Keyboard", "Game sound", "Other speech"
         };
 
         [SerializeField] private string _whisperModelName = "ggml-tiny.bin";
         [SerializeField] private string _voskModelName = "vosk-model-small-ja-0.22";
         [SerializeField] private bool _useGpu;
+        [SerializeField] private bool _compareWhisper;
         [SerializeField, Range(3f, 8f)] private float _recordSeconds = 4f;
         [SerializeField, Range(-70f, -5f)] private float _voiceThresholdDbfs = -45f;
         [SerializeField, Range(0.1f, 1f)] private float _endSilenceSeconds = 0.3f;
@@ -61,7 +70,9 @@ namespace P2Hacks.Sandbox.SpeechRecognition
         {
             public int Number;
             public string Expected;
+            public string Prompt;
             public string Condition;
+            public bool CompareWhisper;
             public string WhisperModel;
             public string VoskModel;
             public bool UseGpu;
@@ -84,6 +95,9 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             public string Error = "";
             public string Finalization = "";
             public int NaturalSegments;
+            public string Grammar = "";
+            public readonly List<string> CommandHits = new List<string>();
+            public int NaturalCommandHits;
             public double? ProcessingSeconds;
             public double? ReplayDelaySeconds;
             public double? ReplayFps;
@@ -210,7 +224,10 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             {
                 Number = ++_trialNumber,
                 Expected = _conditionIndex >= 4 ? "" : Phrases[_phraseIndex],
+                Prompt = _conditionIndex == 7 ? OtherPhrases[_phraseIndex] :
+                    _conditionIndex >= 4 ? "" : Phrases[_phraseIndex],
                 Condition = Conditions[_conditionIndex],
+                CompareWhisper = _compareWhisper,
                 WhisperModel = _whisperModelName,
                 VoskModel = _voskModelName,
                 UseGpu = _useGpu,
@@ -254,7 +271,8 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             trial.WhisperLength = trial.Pcm.Length;
 
             // 無音・環境音は録音全体を測定。発話では閾値から推定した区間の音量を測る。
-            bool hasVoice = trial.Expected.Length > 0 && firstVoice >= 0 && lastVoice > firstVoice;
+            bool hasVoice = (trial.Expected.Length > 0 || trial.Condition == "Other speech") &&
+                firstVoice >= 0 && lastVoice > firstVoice;
             int metricStart = hasVoice ? firstVoice : 0;
             int metricEnd = hasVoice ? lastVoice : frames;
             double square = 0.0;
@@ -294,22 +312,27 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 await Task.Run(() => PrepareTrial(trial, recording), token);
                 token.ThrowIfCancellationRequested();
 
-                Measurement whisper;
-                Measurement vosk;
-                // 実行順の偏りを減らすため、試行番号で先に動かす候補を交互に変える。
+                Measurement free;
+                Measurement comparison;
+                string comparisonName = trial.CompareWhisper ? "Whisper" : "Vosk keyword";
+                // 実行順の偏りを減らし、同じ録音で自由認識と限定認識を比較する。
                 if (trial.Number % 2 == 1)
                 {
-                    _status = "Whisper: loading / replay";
-                    whisper = await MeasureWhisperAsync(trial, token);
-                    _status = "Vosk: loading / replay";
-                    vosk = await MeasureVoskAsync(trial, token);
+                    _status = "Vosk free: loading / replay";
+                    free = await MeasureVoskAsync(trial, false, token);
+                    _status = comparisonName + ": loading / replay";
+                    comparison = trial.CompareWhisper
+                        ? await MeasureWhisperAsync(trial, token)
+                        : await MeasureVoskAsync(trial, true, token);
                 }
                 else
                 {
-                    _status = "Vosk: loading / replay";
-                    vosk = await MeasureVoskAsync(trial, token);
-                    _status = "Whisper: loading / replay";
-                    whisper = await MeasureWhisperAsync(trial, token);
+                    _status = comparisonName + ": loading / replay";
+                    comparison = trial.CompareWhisper
+                        ? await MeasureWhisperAsync(trial, token)
+                        : await MeasureVoskAsync(trial, true, token);
+                    _status = "Vosk free: loading / replay";
+                    free = await MeasureVoskAsync(trial, false, token);
                 }
 
                 token.ThrowIfCancellationRequested();
@@ -317,8 +340,8 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 {
                     return;
                 }
-                SaveTrial(trial, whisper, vosk);
-                _summary = FormatResult("Whisper", trial, whisper) + "\n\n" + FormatResult("Vosk", trial, vosk);
+                SaveTrial(trial, free, comparison);
+                _summary = FormatResult("Vosk free", trial, free) + "\n\n" + FormatResult(comparisonName, trial, comparison);
                 _status = "Trial saved: " + trial.Number;
                 Debug.Log("[Speech Benchmark] #" + trial.Number + "\n" + _summary + "\nCSV: " + _csvPath, this);
             }
@@ -399,6 +422,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 }
 
                 result.Text = recognized.Result?.Trim() ?? "";
+                AddCommandHit(result, result.Text, false);
                 result.ProcessingSeconds = inference;
                 result.Finalization = trial.VoiceEndSeconds.HasValue ? "Threshold + silence" : "Recorded clip end";
                 if (trial.VoiceEndSeconds.HasValue && result.Text.Length > 0)
@@ -421,7 +445,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             return result;
         }
 
-        private async Task<Measurement> MeasureVoskAsync(Trial trial, CancellationToken token)
+        private async Task<Measurement> MeasureVoskAsync(Trial trial, bool useKeywords, CancellationToken token)
         {
             Measurement result = new Measurement();
             IntPtr model = IntPtr.Zero;
@@ -439,6 +463,15 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                     throw new DirectoryNotFoundException("Vosk model not found: " + path);
                 }
 
+                // 固定グラフのモデルでは語彙限定APIを呼ばず、比較不能として明示する。
+                if (useKeywords &&
+                    (File.Exists(Path.Combine(path, "graph", "HCLG.fst")) ||
+                     !File.Exists(Path.Combine(path, "graph", "HCLr.fst")) ||
+                     !File.Exists(Path.Combine(path, "graph", "Gr.fst"))))
+                {
+                    throw new InvalidOperationException("Model does not support runtime grammar (HCLr.fst / Gr.fst required)");
+                }
+
                 // モデル読み込みは認識時間やFPS計測に含めない。
                 model = await Task.Run(() =>
                 {
@@ -452,9 +485,15 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 token.ThrowIfCancellationRequested();
 
                 IntPtr loadedModel = model;
+                // モデル内の語彙を調べ、辞書に存在する分割だけで認識候補を構築する。
+                string grammar = useKeywords
+                    ? await Task.Run(() => BuildGrammar(loadedModel), token)
+                    : "";
+                token.ThrowIfCancellationRequested();
+                result.Grammar = grammar;
                 int startFrame = Time.frameCount;
                 Stopwatch window = Stopwatch.StartNew();
-                result = await Task.Run(() => ReplayVosk(loadedModel, trial, token), token);
+                result = await Task.Run(() => ReplayVosk(loadedModel, trial, grammar, token), token);
                 token.ThrowIfCancellationRequested();
                 SetReplayFps(result, startFrame, window.Elapsed.TotalSeconds);
             }
@@ -477,9 +516,76 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             return result;
         }
 
-        private static Measurement ReplayVosk(IntPtr model, Trial trial, CancellationToken token)
+        private static string BuildGrammar(IntPtr model)
         {
-            IntPtr recognizer = vosk_recognizer_new(model, Rate);
+            // 未知語を拒否できないモデルでは、誤発動の評価を正しく行えない。
+            if (vosk_model_find_word(model, "[unk]") <= 0)
+            {
+                throw new InvalidOperationException("Model vocabulary has no [unk] token");
+            }
+
+            List<string> phrases = new List<string>();
+            for (int i = 0; i < CommandVariants.Length; i++)
+            {
+                bool hasPhrase = false;
+                foreach (string variant in CommandVariants[i])
+                {
+                    string tokenized = TokenizePhrase(model, variant);
+                    if (tokenized != null)
+                    {
+                        hasPhrase = true;
+                        if (!phrases.Contains(tokenized))
+                        {
+                            phrases.Add(tokenized);
+                        }
+                    }
+                }
+                if (!hasPhrase)
+                {
+                    throw new InvalidOperationException("Command missing from model vocabulary: " + Phrases[i]);
+                }
+            }
+            // [unk]を候補に含め、対象外の発言を特定の能力へ強制的に寄せない。
+            phrases.Add("[unk]");
+            return "[\"" + string.Join("\",\"", phrases) + "\"]";
+        }
+
+        private static string TokenizePhrase(IntPtr model, string phrase)
+        {
+            // 日本語の辞書は単語間の空白が必要。全体の語数が最少になる辞書内分割を探す。
+            string[] best = new string[phrase.Length + 1];
+            int[] counts = new int[phrase.Length + 1];
+            best[phrase.Length] = "";
+            for (int start = phrase.Length - 1; start >= 0; start--)
+            {
+                counts[start] = int.MaxValue;
+                for (int end = phrase.Length; end > start; end--)
+                {
+                    if (best[end] == null)
+                    {
+                        continue;
+                    }
+                    string word = phrase.Substring(start, end - start);
+                    if (vosk_model_find_word(model, word) <= 0)
+                    {
+                        continue;
+                    }
+                    int count = counts[end] + 1;
+                    if (count < counts[start])
+                    {
+                        counts[start] = count;
+                        best[start] = word + (best[end].Length > 0 ? " " + best[end] : "");
+                    }
+                }
+            }
+            return best[0];
+        }
+
+        private static Measurement ReplayVosk(IntPtr model, Trial trial, string grammar, CancellationToken token)
+        {
+            IntPtr recognizer = grammar.Length == 0
+                ? vosk_recognizer_new(model, Rate)
+                : vosk_recognizer_new_grm(model, Rate, grammar);
             if (recognizer == IntPtr.Zero)
             {
                 throw new InvalidOperationException("Vosk recognizer creation failed");
@@ -487,7 +593,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
 
             try
             {
-                Measurement result = new Measurement();
+                Measurement result = new Measurement { Grammar = grammar };
                 List<string> segments = new List<string>();
                 short[] chunk = new short[ChunkSize];
                 Stopwatch replay = Stopwatch.StartNew();
@@ -495,7 +601,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 double? lastNaturalAt = null;
 
                 // 同じ録音を20msずつ、実時間に合わせてVoskへ流す。
-                // Whisperが切り出した区間以降の録音も送り、Vosk自身の終了判定を待つ。
+                // 自由認識と限定認識の両方で同じ全録音を送り、Vosk自身の終了判定を待つ。
                 for (int offset = 0; offset < trial.Pcm.Length; offset += ChunkSize)
                 {
                     int count = Math.Min(ChunkSize, trial.Pcm.Length - offset);
@@ -514,6 +620,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                         if (text.Length > 0)
                         {
                             segments.Add(text);
+                            AddCommandHit(result, text, true);
                             result.NaturalSegments++;
                             lastNaturalAt = replay.Elapsed.TotalSeconds;
                         }
@@ -527,6 +634,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 if (remaining.Length > 0)
                 {
                     segments.Add(remaining);
+                    AddCommandHit(result, remaining, false);
                 }
 
                 result.Text = string.Join(" ", segments);
@@ -647,7 +755,52 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                    (expected == "おすわり" && actual == "お座り");
         }
 
-        private void SaveTrial(Trial trial, Measurement whisper, Measurement vosk)
+        private static string CanonicalCommand(string text)
+        {
+            string normalized = NormalizeText(text);
+            for (int i = 0; i < CommandVariants.Length; i++)
+            {
+                foreach (string variant in CommandVariants[i])
+                {
+                    if (normalized == NormalizeText(variant))
+                    {
+                        return NormalizeText(Phrases[i]);
+                    }
+                }
+            }
+            return "";
+        }
+
+        private static void AddCommandHit(Measurement result, string text, bool isNatural)
+        {
+            // 未知語を含む結果・余計な文章はキーワード全体に一致しない限り発動候補にしない。
+            string command = CanonicalCommand(text);
+            if (command.Length == 0)
+            {
+                return;
+            }
+            result.CommandHits.Add(command);
+            if (isNatural)
+            {
+                result.NaturalCommandHits++;
+            }
+        }
+
+        private static bool IsCommandCorrect(Trial trial, Measurement result)
+        {
+            if (result.Error.Length > 0)
+            {
+                return false;
+            }
+            if (trial.Expected.Length == 0)
+            {
+                return result.CommandHits.Count == 0;
+            }
+            return result.CommandHits.Count == 1 &&
+                result.CommandHits[0] == CanonicalCommand(trial.Expected);
+        }
+
+        private void SaveTrial(Trial trial, Measurement free, Measurement comparison)
         {
             if (string.IsNullOrEmpty(_csvPath))
             {
@@ -659,15 +812,17 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                     "trial,engine,model,gpu_requested,condition,expected,text,correct,processing_sec,replay_delay_est_sec," +
                     "finalization,natural_segments,idle_fps,replay_fps,replay_window_sec,fps_drop_pct,source_hz,channels," +
                     "record_sec,whisper_input_sec,voice_end_est_sec,voice_duration_est_sec,rms_dbfs,peak_dbfs,threshold_dbfs," +
-                    "silence_sec,error\n", new UTF8Encoding(true));
+                    "silence_sec,error,mode,prompt,command_correct,command_hits,natural_command_hits,false_activation,grammar\n", new UTF8Encoding(true));
             }
 
-            string rows = CsvRow(trial, whisper, "Whisper", trial.WhisperModel, trial.UseGpu ? "1" : "0") + "\n" +
-                          CsvRow(trial, vosk, "Vosk", trial.VoskModel, "0") + "\n";
+            string rows = CsvRow(trial, free, "Vosk", trial.VoskModel, "0", "free") + "\n" +
+                (trial.CompareWhisper
+                    ? CsvRow(trial, comparison, "Whisper", trial.WhisperModel, trial.UseGpu ? "1" : "0", "batch")
+                    : CsvRow(trial, comparison, "Vosk", trial.VoskModel, "0", "keyword")) + "\n";
             File.AppendAllText(_csvPath, rows, new UTF8Encoding(false));
         }
 
-        private static string CsvRow(Trial trial, Measurement result, string engine, string model, string gpu)
+        private static string CsvRow(Trial trial, Measurement result, string engine, string model, string gpu, string mode)
         {
             double? drop = trial.IdleFps > 0f && result.ReplayFps.HasValue
                 ? (trial.IdleFps - result.ReplayFps.Value) / trial.IdleFps * 100.0 : (double?)null;
@@ -681,7 +836,14 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 trial.SourceRate.ToString(CultureInfo.InvariantCulture), trial.Channels.ToString(CultureInfo.InvariantCulture),
                 Number(trial.Pcm.Length / (double)Rate), Number(trial.WhisperLength / (double)Rate),
                 Number(trial.VoiceEndSeconds), Number(trial.VoiceDuration), Number(ToDbfs(trial.Rms)), Number(ToDbfs(trial.Peak)),
-                Number(trial.Threshold), Number(trial.Silence), result.Error
+                Number(trial.Threshold), Number(trial.Silence), result.Error, mode, trial.Prompt,
+                result.Error.Length == 0 ? (IsCommandCorrect(trial, result) ? "1" : "0") : "",
+                string.Join(" | ", result.CommandHits),
+                engine == "Vosk" && result.Error.Length == 0
+                    ? result.NaturalCommandHits.ToString(CultureInfo.InvariantCulture) : "",
+                trial.Expected.Length == 0 && result.Error.Length == 0
+                    ? (result.CommandHits.Count > 0 ? "1" : "0") : "",
+                result.Grammar
             };
 
             // 日本語・カンマ・引用符・改行を安全にCSVへ保存する。
@@ -689,7 +851,7 @@ namespace P2Hacks.Sandbox.SpeechRecognition
             {
                 string value = cells[i] ?? "";
                 // 音声認識テキストやファイル名を表計算ソフトの数式として評価させない。
-                if ((i == 2 || i == 5 || i == 6 || i == 26) && value.Length > 0 &&
+                if ((i == 2 || i == 5 || i == 6 || i == 26 || i == 28 || i == 30 || i == 33) && value.Length > 0 &&
                     "=+-@\t\r\n".IndexOf(value[0]) >= 0)
                 {
                     value = "'" + value;
@@ -711,7 +873,8 @@ namespace P2Hacks.Sandbox.SpeechRecognition
                 return engine + ": ERROR - " + result.Error;
             }
             return engine + ": " + (result.Text.Length == 0 ? "(no text)" : result.Text) +
-                (IsCorrect(trial, result) ? " [OK]" : " [NG]") +
+                (IsCommandCorrect(trial, result) ? " [COMMAND OK]" : " [COMMAND NG]") +
+                "\nCommand hits: " + (result.CommandHits.Count == 0 ? "(none)" : string.Join(" / ", result.CommandHits)) +
                 "\nProcess: " + DisplayNumber(result.ProcessingSeconds) + "s | Replay delay: " + DisplayNumber(result.ReplayDelaySeconds) +
                 "s | FPS: " + DisplayNumber(result.ReplayFps) + "\n" + result.Finalization;
         }
@@ -738,11 +901,17 @@ namespace P2Hacks.Sandbox.SpeechRecognition
 
             bool previousEnabled = GUI.enabled;
             GUI.enabled = previousEnabled && !_isRunning && !_isRecording;
-            GUILayout.Label("Phrase:");
-            _phraseIndex = GUILayout.Toolbar(_phraseIndex, Phrases);
+            _compareWhisper = GUILayout.Toggle(_compareWhisper, "Compare Whisper instead of Vosk keyword");
+            GUILayout.Label(_compareWhisper ? "Mode: Vosk free / Whisper" : "Mode: Vosk free / keyword");
             GUILayout.Label("Condition:");
             _conditionIndex = GUILayout.SelectionGrid(_conditionIndex, Conditions, 4);
-            GUILayout.Label(_conditionIndex >= 4 ? "Expected: (no speech)" : "Expected: " + Phrases[_phraseIndex]);
+            if (_conditionIndex < 4 || _conditionIndex == 7)
+            {
+                GUILayout.Label("Phrase:");
+                _phraseIndex = GUILayout.Toolbar(_phraseIndex, _conditionIndex == 7 ? OtherPhrases : Phrases);
+            }
+            GUILayout.Label(_conditionIndex == 7 ? "Speak: " + OtherPhrases[_phraseIndex] + " (no command expected)" :
+                _conditionIndex >= 4 ? "Expected: (no speech)" : "Expected: " + Phrases[_phraseIndex]);
             GUILayout.Label($"Voice threshold: {_voiceThresholdDbfs:F1} dBFS (estimate only)");
             _voiceThresholdDbfs = GUILayout.HorizontalSlider(_voiceThresholdDbfs, -70f, -5f);
 
@@ -781,6 +950,13 @@ namespace P2Hacks.Sandbox.SpeechRecognition
 
         [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr vosk_recognizer_new(IntPtr model, float sampleRate);
+
+        [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int vosk_model_find_word(IntPtr model, [MarshalAs(UnmanagedType.LPUTF8Str)] string word);
+
+        [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr vosk_recognizer_new_grm(IntPtr model, float sampleRate,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string grammar);
 
         [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
         private static extern int vosk_recognizer_accept_waveform_s(IntPtr recognizer, [In] short[] data, int length);
