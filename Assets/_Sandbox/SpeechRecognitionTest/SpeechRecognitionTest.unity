@@ -395,6 +395,7 @@ GameObject:
   - component: {fileID: 1921307379}
   - component: {fileID: 1921307378}
   - component: {fileID: 1921307381}
+  - component: {fileID: 1921307382}
   m_Layer: 0
   m_Name: SpeechRecognitionTest
   m_TagString: Untagged
@@ -451,7 +452,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1921307377}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 35659f7bb2322b24f96e25695caf3c56, type: 3}
   m_Name: 
@@ -459,8 +460,27 @@ MonoBehaviour:
   _whisperModelName: ggml-tiny.bin
   _voskModelName: vosk-model-small-ja-0.22
   _useGpu: 0
+  _compareWhisper: 0
+  _isEndpointComparison: 1
   _recordSeconds: 4
   _voiceThresholdDbfs: -35
+  _endSilenceSeconds: 0.3
+--- !u!114 &1921307382
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1921307377}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 80140f34f081cf74daed84873b16bd8f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::P2Hacks.Sandbox.SpeechRecognition.ContinuousSpeechRecognitionTest
+  _modelFolderName: vosk-model-small-ja-0.22
+  _isKeywordMode: 1
+  _voiceThresholdDbfs: -35
+  _passionThresholdDbfs: -22
   _endSilenceSeconds: 0.3
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
