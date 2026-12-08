@@ -1,16 +1,16 @@
 using System;
 using UnityEngine;
-using UnityEngine.AI;
 
 /// <summary>
-/// 制限時間に合わせて迫り、追いつくとプレイヤーを死亡させる化け物（NavMeshAgent を使用）。
-/// 速さは最低速度から最高速度へ制限時間をかけて直線的に上がる。判定だけを持ち、見た目や表示は持たない。
+/// 制限時間に合わせて迫る化け物。位置ではなく「最後尾との差（m）」の数値で動かし、
+/// 差が追いつく距離以下になったら失敗にする。プレイヤー・カメラ・ステージには触らない。
+/// 速さは最低速度から最高速度へ制限時間をかけて直線的に上がる。
 /// </summary>
-[RequireComponent(typeof(NavMeshAgent))]
 public class ChaserMonster : MonoBehaviour
 {
-    // 追う相手を探し直す間隔（秒）
-    private const float TargetSearchInterval = 0.2f;
+    [Header("参照")]
+    [Tooltip("列（空ならシーンから探す）")]
+    [SerializeField] private RunnerTrain _train;
 
     [Header("制限時間")]
     [Tooltip("制限時間（秒）。この時間で最低速度から最高速度まで上がり、過ぎたら最高速度のまま")]
@@ -20,23 +20,26 @@ public class ChaserMonster : MonoBehaviour
     [Tooltip("開始時の速さ（m/秒）")]
     [SerializeField, Min(0f)] private float _minSpeed = 3.0f;
     [Tooltip("制限時間に達したときの速さ（m/秒）")]
-    [SerializeField, Min(0f)] private float _maxSpeed = 6.5f;
+    [SerializeField, Min(0f)] private float _maxSpeed = 5.0f;
 
-    [Header("追いつく")]
-    [Tooltip("この距離（m）まで近づいたら追いついたとする")]
+    [Header("最後尾との差")]
+    [Tooltip("開始時の最後尾との差（m）")]
+    [SerializeField, Min(0f)] private float _startGap = 10f;
+    [Tooltip("差の上限（m）。これ以上は離れない")]
+    [SerializeField, Min(0f)] private float _maxGap = 20f;
+    [Tooltip("この差（m）以下になったら追いついたとする")]
     [SerializeField, Min(0f)] private float _catchDistance = 1.2f;
-    [Tooltip("追いついたときに与えるダメージ（最大体力以上にする）")]
-    [SerializeField, Min(1)] private int _lethalDamage = 9999;
+    [Tooltip("最後尾から見て化け物を置く向き（列の進行方向の反対）")]
+    [SerializeField] private Vector3 _backDirection = Vector3.left;
 
     [Header("確認用")]
     [Tooltip("Consoleに残り時間などを出す間隔（秒）")]
     [SerializeField, Min(0.1f)] private float _logInterval = 1f;
 
-    private NavMeshAgent _agent;
     private GameFlow _gameFlow;
-    private PlayerHealth _target;
-    private float _nextSearchTime;
     private float _nextLogTime;
+    private bool _stopped;
+    private bool _warnedNoTrain;
 
     /// <summary>追いついた瞬間に1回だけ呼ばれる。</summary>
     public event Action Caught;
@@ -50,25 +53,22 @@ public class ChaserMonster : MonoBehaviour
     /// <summary>今の速さ（m/秒）。</summary>
     public float CurrentSpeed { get; private set; }
 
-    /// <summary>追っている相手までの水平距離（m）。相手がいないときは無限大。</summary>
-    public float DistanceToTarget { get; private set; } = Mathf.Infinity;
+    /// <summary>最後尾との差（m）。</summary>
+    public float Gap { get; private set; }
 
     /// <summary>追いついたか。</summary>
     public bool HasCaught { get; private set; }
 
-    private void Awake()
-    {
-        _agent = GetComponent<NavMeshAgent>();
-
-        // 速さがそのまま出るように、加速・減速をなくす
-        _agent.acceleration = 1000f;
-        _agent.angularSpeed = 720f;
-        _agent.stoppingDistance = 0f;
-        _agent.autoBraking = false;
-    }
-
     private void Start()
     {
+        Gap = Mathf.Min(_startGap, _maxGap);
+        CurrentSpeed = _minSpeed;
+
+        if (_train == null)
+        {
+            _train = FindAnyObjectByType<RunnerTrain>();
+        }
+
         _gameFlow = FindAnyObjectByType<GameFlow>();
         if (_gameFlow != null)
         {
@@ -76,11 +76,8 @@ public class ChaserMonster : MonoBehaviour
         }
         else
         {
-            Debug.LogWarning("[化け物] シーンに GameFlow がないため、ゲーム終了で止まりません。", this);
+            Debug.LogWarning("[化け物] シーンに GameFlow がないため、失敗にできず、ゲーム終了でも止まりません。", this);
         }
-
-        CurrentSpeed = _minSpeed;
-        _agent.speed = CurrentSpeed;
     }
 
     private void OnDestroy()
@@ -93,84 +90,62 @@ public class ChaserMonster : MonoBehaviour
 
     private void Update()
     {
-        if (HasCaught)
+        if (HasCaught || _stopped)
         {
             return;
         }
 
-        ElapsedTime += Time.deltaTime;
+        if (_train == null || _train.Order.Count == 0)
+        {
+            if (!_warnedNoTrain)
+            {
+                _warnedNoTrain = true;
+                Debug.LogWarning("[化け物] 列（RunnerTrain）がないため動けません。", this);
+            }
 
-        // 速さ: 最低 → 最高へ直線的に上がる（近づいても遅くならない）
+            return;
+        }
+
+        float dt = Time.deltaTime;
+        ElapsedTime += dt;
+
+        // 速さ: 最低 → 最高へ直線的に上がる
         CurrentSpeed = Mathf.Lerp(_minSpeed, _maxSpeed, Mathf.Clamp01(ElapsedTime / _timeLimit));
-        _agent.speed = CurrentSpeed;
 
-        if (Time.time >= _nextSearchTime)
-        {
-            _nextSearchTime = Time.time + TargetSearchInterval;
-            _target = FindNearestAlivePlayer();
-        }
+        // 差: 列のほうが速ければ開き、化け物のほうが速ければ縮む（止まっている列の速さは0）
+        float trainSpeed = _train.IsStopped ? 0f : _train.Speed;
+        Gap = Mathf.Clamp(Gap + (trainSpeed - CurrentSpeed) * dt, 0f, _maxGap);
 
-        if (_target == null)
-        {
-            DistanceToTarget = Mathf.Infinity;
-            return;
-        }
-
-        _agent.SetDestination(_target.transform.position);
-
-        Vector3 offset = _target.transform.position - transform.position;
-        offset.y = 0f;
-        DistanceToTarget = offset.magnitude;
+        // 見た目だけ、最後尾の後ろに差の分だけ置く
+        Transform tail = _train.Order[_train.Order.Count - 1].transform;
+        transform.position = tail.position + _backDirection.normalized * Gap;
 
         LogStatus();
 
-        if (DistanceToTarget <= _catchDistance)
+        if (Gap <= _catchDistance)
         {
             Catch();
         }
     }
 
-    /// <summary>生きているプレイヤーのうち、いちばん近いものを返す（いなければ null）。</summary>
-    private PlayerHealth FindNearestAlivePlayer()
-    {
-        PlayerHealth nearest = null;
-        float nearestSqr = Mathf.Infinity;
-
-        foreach (PlayerHealth player in FindObjectsByType<PlayerHealth>(FindObjectsSortMode.None))
-        {
-            if (player.IsDead)
-            {
-                continue;
-            }
-
-            float sqr = (player.transform.position - transform.position).sqrMagnitude;
-            if (sqr < nearestSqr)
-            {
-                nearestSqr = sqr;
-                nearest = player;
-            }
-        }
-
-        return nearest;
-    }
-
-    /// <summary>追いついたので、相手を死亡させて知らせる。</summary>
+    /// <summary>追いついたので、知らせて失敗にする。</summary>
     private void Catch()
     {
         HasCaught = true;
-        _agent.isStopped = true;
-
         Debug.Log($"[化け物] 追いつきました（経過 {ElapsedTime:F1}秒 / 制限時間 {_timeLimit:F0}秒）");
 
-        _target.TakeDamage(_lethalDamage);
         Caught?.Invoke();
+
+        if (_gameFlow != null)
+        {
+            _gameFlow.Fail();
+        }
     }
 
     /// <summary>ゲームが終わったら、その場で止まる。</summary>
     private void HandleFinished(GameState result)
     {
-        _agent.isStopped = true;
-        enabled = false;
+        _stopped = true;
     }
 
     private void LogStatus()
@@ -181,6 +156,6 @@ public class ChaserMonster : MonoBehaviour
         }
 
         _nextLogTime = Time.time + _logInterval;
-        Debug.Log($"[化け物] 残り {RemainingTime:F1}秒 / 速さ {CurrentSpeed:F1}m/s / 距離 {DistanceToTarget:F1}m");
+        Debug.Log($"[化け物] 残り {RemainingTime:F1}秒 / 速さ {CurrentSpeed:F1}m/s / 差 {Gap:F1}m");
     }
 }

@@ -19,17 +19,11 @@ public enum GameState
 }
 
 /// <summary>
-/// ゲームの流れ（ロジック）。納品数と死亡の知らせを受けて成功・失敗を判定し、
-/// 終わったらプレイヤーと敵を止めて知らせを出す。表示は受け取る側が行う。
+/// ゲームの流れ（ロジック）。死亡の知らせを受けて失敗を判定し、
+/// 終わったらプレイヤーと敵を止めて知らせを出す。成功は脱出の実装で追加する。表示は受け取る側が行う。
 /// </summary>
 public class GameFlow : MonoBehaviour
 {
-    [Tooltip("成功に必要な納品数")]
-    [SerializeField, Min(1)] private int _targetDeliveryCount = 3;
-
-    [Tooltip("納品数を持つ DeliveryCounter（空なら同じオブジェクト、なければシーンから探す）")]
-    [SerializeField] private DeliveryCounter _deliveryCounter;
-
     private readonly List<PlayerHealth> _players = new List<PlayerHealth>();
 
     /// <summary>成功か失敗が決まった瞬間に1回だけ呼ばれる（引数: Cleared か Failed）。</summary>
@@ -41,33 +35,8 @@ public class GameFlow : MonoBehaviour
     /// <summary>成功か失敗で終わったか。</summary>
     public bool IsFinished => CurrentState != GameState.Playing;
 
-    /// <summary>成功に必要な納品数。</summary>
-    public int TargetDeliveryCount => _targetDeliveryCount;
-
-    /// <summary>今の納品数（DeliveryCounter がなければ0）。</summary>
-    public int DeliveredCount => _deliveryCounter != null ? _deliveryCounter.Count : 0;
-
     private void Start()
     {
-        if (_deliveryCounter == null)
-        {
-            _deliveryCounter = GetComponent<DeliveryCounter>();
-        }
-
-        if (_deliveryCounter == null)
-        {
-            _deliveryCounter = FindAnyObjectByType<DeliveryCounter>();
-        }
-
-        if (_deliveryCounter != null)
-        {
-            _deliveryCounter.CountChanged += HandleCountChanged;
-        }
-        else
-        {
-            Debug.LogWarning("[ゲーム] シーンに DeliveryCounter がないため、成功の判定ができません。", this);
-        }
-
         _players.AddRange(FindObjectsByType<PlayerHealth>(FindObjectsSortMode.None));
         foreach (PlayerHealth player in _players)
         {
@@ -79,16 +48,11 @@ public class GameFlow : MonoBehaviour
             Debug.LogWarning("[ゲーム] シーンに PlayerHealth がないため、失敗の判定ができません。", this);
         }
 
-        Debug.Log($"[ゲーム] ゲーム開始: 目標の納品数 {_targetDeliveryCount}");
+        Debug.Log("[ゲーム] ゲーム開始");
     }
 
     private void OnDestroy()
     {
-        if (_deliveryCounter != null)
-        {
-            _deliveryCounter.CountChanged -= HandleCountChanged;
-        }
-
         foreach (PlayerHealth player in _players)
         {
             if (player != null)
@@ -104,14 +68,6 @@ public class GameFlow : MonoBehaviour
         if (IsFinished && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
         {
             Restart();
-        }
-    }
-
-    private void HandleCountChanged(int count)
-    {
-        if (!IsFinished && count >= _targetDeliveryCount)
-        {
-            Finish(GameState.Cleared);
         }
     }
 
@@ -137,6 +93,17 @@ public class GameFlow : MonoBehaviour
     }
 
     /// <summary>
+    /// 失敗にする（化け物に追いつかれたときなど、外から呼ぶ）。終わっていれば何もしない。
+    /// </summary>
+    public void Fail()
+    {
+        if (!IsFinished)
+        {
+            Finish(GameState.Failed);
+        }
+    }
+
+    /// <summary>
     /// 結果を決め、プレイヤーと敵を止めて知らせる。以後は判定しない。
     /// </summary>
     private void Finish(GameState result)
@@ -146,13 +113,13 @@ public class GameFlow : MonoBehaviour
         StopEnemies();
 
         string resultLabel = result == GameState.Cleared ? "成功" : "失敗";
-        Debug.Log($"[ゲーム] ゲーム終了: {resultLabel}(納品 {DeliveredCount} / {_targetDeliveryCount})");
+        Debug.Log($"[ゲーム] ゲーム終了: {resultLabel}");
 
         Finished?.Invoke(result);
     }
 
     /// <summary>
-    /// 移動・視点を止め、拾う・置く・納品をできなくする。
+    /// 移動・視点を止める。
     /// </summary>
     private void StopPlayers()
     {
@@ -171,11 +138,6 @@ public class GameFlow : MonoBehaviour
             if (player.TryGetComponent(out PlayerLook look))
             {
                 look.IsControlEnabled = false;
-            }
-
-            if (player.TryGetComponent(out ItemCarrier carrier))
-            {
-                carrier.enabled = false;
             }
         }
     }
