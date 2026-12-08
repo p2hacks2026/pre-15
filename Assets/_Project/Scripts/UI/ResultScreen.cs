@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 結果画面（ビュー）。ゲームの流れの終了の知らせを受けて、結果と納品数を表示するだけ。
+/// 結果画面（ビュー）。ゲームの流れの終了の知らせを受けて、結果を表示するだけ。
 /// 判定・入力・データの変更はしない。
 /// </summary>
 public class ResultScreen : MonoBehaviour
@@ -15,9 +15,6 @@ public class ResultScreen : MonoBehaviour
 
     [Tooltip("「成功」「失敗」を出す文字")]
     [SerializeField] private Text _resultText;
-
-    [Tooltip("納品数を出す文字")]
-    [SerializeField] private Text _countText;
 
     private void Start()
     {
@@ -53,11 +50,6 @@ public class ResultScreen : MonoBehaviour
         if (_resultText != null)
         {
             _resultText.text = result == GameState.Cleared ? "成功" : "失敗";
-        }
-
-        if (_countText != null)
-        {
-            _countText.text = $"納品 {_gameFlow.DeliveredCount} / {_gameFlow.TargetDeliveryCount}";
         }
 
         if (_panel != null)
