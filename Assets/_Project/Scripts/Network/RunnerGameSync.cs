@@ -1,0 +1,136 @@
+using System;
+using System.Threading.Tasks;
+using UnityEngine;
+
+/// <summary>既存のゲームロジックと列の通信を接続する。勝敗はホストのGameFlowだけが決める。</summary>
+[RequireComponent(typeof(RunnerNetworkSync))]
+public sealed class RunnerGameSync : MonoBehaviour
+{
+    public enum Phase : byte
+    {
+        Waiting,
+        Playing,
+        Cleared,
+        Failed
+    }
+
+    [SerializeField] private GameFlow _gameFlow;
+    [SerializeField] private ChaserMonster _chaser;
+    [SerializeField] private ExitPoint _exitPoint;
+    private RunnerNetworkSync _network;
+    private RunnerTrain _train;
+    private bool _isConfigured;
+
+    public ulong RoundId { get; private set; } = 1;
+    public Phase State { get; private set; } = Phase.Waiting;
+    public bool IsFinished => State == Phase.Cleared || State == Phase.Failed;
+    public float MonsterGap => _chaser != null ? _chaser.Gap : 0f;
+    public float MonsterElapsed => _chaser != null ? _chaser.ElapsedTime : 0f;
+    public float MonsterSpeed => _chaser != null ? _chaser.CurrentSpeed : 0f;
+    public bool HasCaught => _chaser != null && _chaser.HasCaught;
+    public string StateLabel => State == Phase.Cleared ? "成功" : State == Phase.Failed ? "失敗" :
+        State == Phase.Playing ? "プレイ中" : "開始前";
+
+    public bool Configure(RunnerNetworkSync network, RunnerTrain train)
+    {
+        if (_isConfigured || network == null || train == null || !train.IsNetworkControlled ||
+            _gameFlow == null || _chaser == null || _exitPoint == null ||
+            !_gameFlow.isActiveAndEnabled || !_chaser.isActiveAndEnabled || !_exitPoint.isActiveAndEnabled)
+            return false;
+        _network = network;
+        _train = train;
+        _gameFlow.SetNetworkControlled(true, false);
+        _chaser.SetNetworkControlled(true);
+        _exitPoint.SetNetworkControlled(true);
+        _gameFlow.Finished += HandleFinished;
+        _isConfigured = true;
+        ResetSession();
+        return true;
+    }
+
+    public void BeginHostRound()
+    {
+        if (!_isConfigured || !_network.IsHost || State != Phase.Waiting) return;
+        State = Phase.Playing;
+        _gameFlow.SetNetworkControlled(true, true);
+        _gameFlow.SetNetworkPlaying(true);
+        _chaser.SetHostSimulation(true);
+        _exitPoint.SetHostSimulation(true);
+    }
+
+    public void TickHost()
+    {
+        // 判定自体はChaserMonsterとExitPointのUpdateで行われる。
+        if (!_isConfigured || !_network.IsHost || State != Phase.Playing) return;
+        if (_gameFlow.IsFinished) HandleFinished(_gameFlow.CurrentState);
+    }
+
+    public void ResetHostRound(bool playing)
+    {
+        if (!_isConfigured || !_network.IsHost || !IsFinished || RoundId == ulong.MaxValue) return;
+        RoundId++;
+        ResetComponents();
+        if (playing) BeginHostRound();
+    }
+
+    public void PrepareRemoteRound(ulong roundId)
+    {
+        if (!_isConfigured || _network.IsHost || roundId == 0) return;
+        RoundId = roundId;
+        ResetComponents();
+    }
+
+    public void ApplySnapshot(RunnerSyncSnapshot snapshot)
+    {
+        if (!_isConfigured || _network.IsHost || snapshot.RoundId != RoundId) return;
+        State = snapshot.GamePhase;
+        _chaser.ApplyRemoteState(snapshot.MonsterGap, snapshot.MonsterElapsed, snapshot.MonsterSpeed, snapshot.HasCaught);
+        _gameFlow.SetNetworkPlaying(State == Phase.Playing);
+        if (IsFinished)
+            _gameFlow.ApplyNetworkResult(State == Phase.Cleared ? GameState.Cleared : GameState.Failed);
+    }
+
+    public bool TryRestart() => _isConfigured && _network.TryRestartRound();
+
+    public Task<bool> TryReturnToTitleAsync() =>
+        _isConfigured ? _network.TryReturnToTitleAsync() : Task.FromResult(false);
+
+    public void StopSimulation()
+    {
+        if (!_isConfigured) return;
+        _gameFlow.SetNetworkPlaying(false);
+        _chaser.SetHostSimulation(false);
+        _exitPoint.SetHostSimulation(false);
+    }
+
+    private void HandleFinished(GameState result)
+    {
+        if (!_isConfigured || !_network.IsHost || State != Phase.Playing) return;
+        if (result != GameState.Cleared && result != GameState.Failed) return;
+        State = result == GameState.Cleared ? Phase.Cleared : Phase.Failed;
+        StopSimulation();
+        _network.NotifyGameFinished();
+    }
+
+    private void ResetComponents()
+    {
+        State = Phase.Waiting;
+        StopSimulation();
+        _gameFlow.SetNetworkControlled(true, false);
+        _gameFlow.ResetNetworkRound();
+        _chaser.ResetRound();
+        _exitPoint.ResetRound();
+    }
+
+    public void ResetSession()
+    {
+        if (!_isConfigured) return;
+        RoundId = 1;
+        ResetComponents();
+    }
+
+    private void OnDestroy()
+    {
+        if (_gameFlow != null) _gameFlow.Finished -= HandleFinished;
+    }
+}

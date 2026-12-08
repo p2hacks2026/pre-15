@@ -116,7 +116,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     /// <summary>発話ごとに番号を増やし、認識した言葉だけを送る。</summary>
     public bool SubmitLocalUtterance(string word)
     {
-        if (!_isConfigured || _network == null || !_network.IsConnected || !_network.IsStarted ||
+        if (!_isConfigured || _network == null || !_network.IsConnected || !_network.IsPlaying ||
             _network.IsEnding || _lastLocalSequence == ulong.MaxValue ||
             !RunnerVoiceRequest.IsValid(_lastLocalSequence + 1, word)) return false;
         _lastLocalWord = word;
@@ -132,7 +132,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     /// <summary>送信元IDから特定された話者だけを受け取る。重複は判定前に除外する。</summary>
     public bool ProcessRequest(ulong clientId, ulong sequence, string word, RunnerMember speaker)
     {
-        if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsStarted || _network.IsEnding ||
+        if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsPlaying || _network.IsEnding ||
             !_train.HasLocalAuthority || !_network.TryGetMember(clientId, out RunnerMember actualSpeaker) ||
             actualSpeaker != speaker || !RunnerVoiceRequest.IsValid(sequence, word)) return false;
         if (_lastSequenceByClient.TryGetValue(clientId, out ulong last) && sequence <= last)
@@ -159,7 +159,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     /// <summary>最も手前にある未開放の障害物だけを停止判定する。</summary>
     public void TickHost(float leaderTrackPosition)
     {
-        if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsStarted || _network.IsEnding) return;
+        if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsPlaying || _network.IsEnding) return;
         foreach (WordObstacle obstacle in _orderedObstacles)
         {
             if (obstacle == null || obstacle.IsOpen) continue;
@@ -177,6 +177,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             if (obstacle != null && (mask & (1UL << obstacle.ObstacleId)) != 0) obstacle.ApplyRemoteOpened();
         _openedObstacleMask = mask;
     }
+
+    public void ResetRound() => ResetSession();
 
     public void ResetSession()
     {
