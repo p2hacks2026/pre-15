@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: VoiceSettings
   m_EditorClassIdentifier: Assembly-CSharp::VoiceSettings
   _modelFolderName: vosk-model-small-ja-0.22
-  _voiceThresholdDbfs: -35
+  _voiceThresholdDbfs: -45
   _endSilenceSeconds: 0.3
   _normalVoiceDbfs: -28
   _shoutVoiceDbfs: -14
