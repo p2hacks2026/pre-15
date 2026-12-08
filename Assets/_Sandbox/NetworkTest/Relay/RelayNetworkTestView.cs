@@ -9,9 +9,9 @@ using UnityEngine;
 public sealed class RelayNetworkTestView : MonoBehaviour
 {
     private const float PlayerListTop = 102f;
-    private const float PlayerListHeight = 24f * RelaySessionController.MaxPlayers + 20f;
+    private float PlayerListHeight => 24f * _session.MaxPlayers + 20f;
 
-    private readonly List<NetworkObject> _players = new List<NetworkObject>(RelaySessionController.MaxPlayers);
+    private readonly List<NetworkObject> _players = new List<NetworkObject>();
     private readonly StringBuilder _playerRows = new StringBuilder();
     private RelaySessionController _session;
     private NetworkManager _networkManager;
@@ -78,7 +78,7 @@ public sealed class RelayNetworkTestView : MonoBehaviour
         _copyButton.interactable = !_session.IsBusy;
 
         _status.text = _networkManager.IsHost && _networkManager.IsListening && !_networkManager.ShutdownInProgress
-            ? $"{_session.StatusMessage}  接続人数 {_networkManager.ConnectedClientsIds.Count}/{RelaySessionController.MaxPlayers}"
+            ? $"{_session.StatusMessage}  接続人数 {_networkManager.ConnectedClientsIds.Count}/{_session.MaxPlayers}"
             : _session.StatusMessage;
         UpdatePlayerRows();
     }
@@ -181,8 +181,8 @@ public sealed class RelayNetworkTestView : MonoBehaviour
         button.targetGraphic = image;
 
         var label = CreateLabel(rect, "Caption", new Rect(0f, 0f, bounds.width, bounds.height), 18);
-        label.alignment = TextAnchor.MiddleCenter;
         label.text = caption;
+        label.alignment = TextAnchor.MiddleCenter;
         return button;
     }
 
