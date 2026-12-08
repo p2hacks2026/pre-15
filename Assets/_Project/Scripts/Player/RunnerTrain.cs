@@ -49,6 +49,9 @@ public class RunnerTrain : MonoBehaviour
     /// <summary>進む速さ（m/秒）。</summary>
     public float Speed => _speed;
 
+    /// <summary>先頭から最後尾までの距離（m）。</summary>
+    public float Length => Mathf.Max(0, _order.Count - 1) * _spacing;
+
     /// <summary>今の並び順（先頭が0番目）。</summary>
     public IReadOnlyList<RunnerMember> Order => _order;
 
