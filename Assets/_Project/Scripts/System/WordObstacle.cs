@@ -44,8 +44,10 @@ public class WordObstacle : MonoBehaviour
     public float StopDistance => _stopDistance;
     public bool IsNetworkControlled => _train != null && _train.IsNetworkControlled;
 
+    // Awakeから呼ばれるため、OnEnableの実行済み状態ではなくシーンの有効設定を確認する。
     public bool IsConfiguredFor(RunnerTrain train, LeaderSwitch leaderSwitch) =>
-        _train == train && _leaderSwitch == leaderSwitch && IsNetworkControlled && isActiveAndEnabled;
+        _train == train && _leaderSwitch == leaderSwitch && IsNetworkControlled &&
+        enabled && gameObject.activeInHierarchy;
 
     /// <summary>言う言葉。</summary>
     public string Word => _word;
