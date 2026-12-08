@@ -21,6 +21,11 @@ public class WordObstacle : MonoBehaviour
     [Tooltip("列の先頭がこの距離（m）まで近づいたら列を止める")]
     [SerializeField, Min(0f)] private float _stopDistance = 2f;
 
+    [Tooltip("通信時の障害物番号（0〜63、ステージ内で重複不可）")]
+    [SerializeField, Range(0, 63)] private int _obstacleId;
+    [Tooltip("通信時の位置（ステージ原点からのm）")]
+    [SerializeField, Min(0f)] private float _trackPosition;
+
     [Header("参照")]
     [SerializeField] private RunnerTrain _train;
     [Tooltip("担当色と先頭の確認に使う")]
@@ -32,6 +37,15 @@ public class WordObstacle : MonoBehaviour
 
     /// <summary>開いたときに呼ばれる。</summary>
     public event Action<WordObstacle> Opened;
+    public event Action ViewReset;
+
+    public int ObstacleId => _obstacleId;
+    public float TrackPosition => _trackPosition;
+    public float StopDistance => _stopDistance;
+    public bool IsNetworkControlled => _train != null && _train.IsNetworkControlled;
+
+    public bool IsConfiguredFor(RunnerTrain train, LeaderSwitch leaderSwitch) =>
+        _train == train && _leaderSwitch == leaderSwitch && IsNetworkControlled && isActiveAndEnabled;
 
     /// <summary>言う言葉。</summary>
     public string Word => _word;
@@ -53,7 +67,7 @@ public class WordObstacle : MonoBehaviour
             return;
         }
 
-        if (_voiceInput != null)
+        if (!IsNetworkControlled && _voiceInput != null)
         {
             _voiceInput.AddExtraWords(new List<string> { _word });
         }
@@ -65,6 +79,9 @@ public class WordObstacle : MonoBehaviour
         {
             return;
         }
+
+        // 通信時の担当色は接続後に確定する。
+        if (IsNetworkControlled) return;
 
         bool hasColor = false;
         foreach (RunnerMember member in _train.Members)
@@ -85,7 +102,7 @@ public class WordObstacle : MonoBehaviour
 
     private void OnEnable()
     {
-        if (_voiceInput != null)
+        if (!IsNetworkControlled && _voiceInput != null)
         {
             _voiceInput.Heard += HandleHeard;
         }
@@ -107,7 +124,7 @@ public class WordObstacle : MonoBehaviour
 
     private void Update()
     {
-        if (IsOpen || IsWaiting || _train == null)
+        if (IsNetworkControlled || IsOpen || IsWaiting || _train == null)
         {
             return;
         }
@@ -119,9 +136,43 @@ public class WordObstacle : MonoBehaviour
             return;
         }
 
+        BeginWaiting();
+    }
+
+    /// <summary>通信時はホストが道上の位置だけで停止を判断する。</summary>
+    public bool TryWaitAtTrackPosition(float leaderTrackPosition)
+    {
+        if (!IsNetworkControlled || !_train.HasLocalAuthority || IsOpen || IsWaiting ||
+            float.IsNaN(leaderTrackPosition) || float.IsInfinity(leaderTrackPosition) ||
+            leaderTrackPosition < _trackPosition - _stopDistance) return false;
+        BeginWaiting();
+        return true;
+    }
+
+    private void BeginWaiting()
+    {
         IsWaiting = true;
         _train.Stop(this);
-        Debug.Log("[障害物] 止まりました。「" + _word + "」を担当色の先頭の人が言ってください");
+        Debug.Log("[障害物] 止まりました。「" + _word + "」を担当色の先頭の人が言ってください", this);
+    }
+
+    /// <summary>ゲストでは確定済みの見た目だけを一度反映する。</summary>
+    public void ApplyRemoteOpened()
+    {
+        if (!IsNetworkControlled || _train.HasLocalAuthority || IsOpen) return;
+        IsOpen = true;
+        IsWaiting = false;
+        Opened?.Invoke(this);
+    }
+
+    /// <summary>通信ルーム終了時だけ障害物を初期状態へ戻す。</summary>
+    public void ResetNetworkState()
+    {
+        if (!IsNetworkControlled) return;
+        if (IsWaiting) _train.Resume(this);
+        IsWaiting = false;
+        IsOpen = false;
+        ViewReset?.Invoke();
     }
 
     /// <summary>
@@ -130,7 +181,7 @@ public class WordObstacle : MonoBehaviour
     /// </summary>
     public bool TryOpen(string word, RunnerMember speaker)
     {
-        if (!IsWaiting || IsOpen)
+        if (_train == null || !_train.HasLocalAuthority || !IsWaiting || IsOpen)
         {
             return false;
         }
@@ -171,6 +222,7 @@ public class WordObstacle : MonoBehaviour
 
     private void HandleHeard(VoiceHeard heard)
     {
+        if (IsNetworkControlled || _leaderSwitch == null) return;
         RunnerMember speaker = _localSpeaker != null ? _localSpeaker : _leaderSwitch.Leader;
         TryOpen(heard.Text, speaker);
     }

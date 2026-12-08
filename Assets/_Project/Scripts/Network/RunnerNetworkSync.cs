@@ -12,8 +12,9 @@ using UnityEngine;
 [RequireComponent(typeof(NetworkManager), typeof(RelaySessionController))]
 public sealed class RunnerNetworkSync : MonoBehaviour
 {
-    private const string SnapshotMessage = "RunnerSync.Snapshot.v1";
-    private const string ReadyMessage = "RunnerSync.Ready.v1";
+    private const string SnapshotMessage = "RunnerSync.Snapshot.v2";
+    private const string VoiceMessage = "RunnerSync.Voice.v1";
+    private const string ReadyMessage = "RunnerSync.Ready.v2";
     private const int MinPlayers = 2;
     private const float SendInterval = 0.05f;
     private const float ReadyInterval = 0.5f;
@@ -26,6 +27,8 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     private RelaySessionController _session;
     private CustomMessagingManager _messageManager;
     private string _registeredMessage;
+    private bool _isVoiceHandlerRegistered;
+    private RunnerVoiceSync _voiceSync;
     private readonly Dictionary<ulong, RunnerSyncSnapshot.Member> _members = new();
     private readonly Dictionary<ulong, RunnerMember> _localMembers = new();
     private readonly Dictionary<ulong, int> _colorSlots = new();
@@ -75,6 +78,9 @@ public sealed class RunnerNetworkSync : MonoBehaviour
             _runnerPrefab.GetComponent<NetworkObject>() == null && _networkManager.NetworkConfig != null &&
             _networkManager.NetworkConfig.ConnectionApproval && _networkManager.NetworkConfig.PlayerPrefab == null &&
             !_networkManager.NetworkConfig.EnableSceneManagement && !_networkManager.NetworkConfig.AutoSpawnPlayerPrefabClientSide && ValidatePalette();
+        _voiceSync = GetComponent<RunnerVoiceSync>();
+        if (_isConfigured && _voiceSync != null)
+            _isConfigured = _voiceSync.Configure(this, _train, _leaderSwitch, _session.MaxPlayers);
         if (!_isConfigured)
         {
             StatusMessage = "RunnerSyncの設定を確認してください。";
@@ -142,6 +148,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
                 BeginEnding("2人未満のためルームを終了します。");
                 return;
             }
+            if (_voiceSync != null && _isStarted) _voiceSync.TickHost(_voiceSync.LeaderTrackPosition);
             if (_hasPendingSnapshot || Time.unscaledTime >= _nextSendTime) SendSnapshot();
         }
         else
@@ -164,6 +171,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
                 _isInterpolating = t < 1f;
             }
         }
+        if (_voiceSync != null) _voiceSync.UpdateListening(_isStarted && !_isEnding);
     }
 
     private void OnDestroy()
@@ -286,6 +294,11 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         {
             manager.RegisterNamedMessageHandler(ReadyMessage, HandleReady);
             _registeredMessage = ReadyMessage;
+            if (_voiceSync != null)
+            {
+                manager.RegisterNamedMessageHandler(VoiceMessage, HandleVoiceRequest);
+                _isVoiceHandlerRegistered = true;
+            }
         }
         else
         {
@@ -298,6 +311,8 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     {
         if (_messageManager == null) return;
         if (_registeredMessage != null) _messageManager.UnregisterNamedMessageHandler(_registeredMessage);
+        if (_isVoiceHandlerRegistered) _messageManager.UnregisterNamedMessageHandler(VoiceMessage);
+        _isVoiceHandlerRegistered = false;
         _messageManager = null;
         _registeredMessage = null;
     }
@@ -311,6 +326,47 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         if (version != 1 || reader.Position != reader.Length) return;
         _readyClients.Add(senderId);
         _hasPendingSnapshot = true;
+    }
+
+    public bool TryGetMember(ulong clientId, out RunnerMember member) =>
+        _localMembers.TryGetValue(clientId, out member) && member != null;
+
+    /// <summary>ホスト自身も、ゲストと同じ発話番号・話者判定を通る。</summary>
+    public bool SendVoiceRequest(ulong sequence, string word)
+    {
+        if (_voiceSync == null || !_hasConnection || !_isStarted || _isEnding ||
+            _networkManager == null || !_networkManager.IsConnectedClient || _networkManager.ShutdownInProgress ||
+            !TryGetMember(LocalClientId, out _) || !RunnerVoiceRequest.IsValid(sequence, word)) return false;
+        if (IsHost) return ProcessVoiceRequest(LocalClientId, sequence, word);
+        if (!HasSnapshot || _messageManager == null) return false;
+        var writer = new FastBufferWriter(RunnerVoiceRequest.BufferSize, Allocator.Temp);
+        try
+        {
+            if (!RunnerVoiceRequest.TryWrite(ref writer, sequence, word)) return false;
+            _messageManager.SendNamedMessage(VoiceMessage, NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
+            return true;
+        }
+        finally
+        {
+            writer.Dispose();
+        }
+    }
+
+    private void HandleVoiceRequest(ulong senderId, FastBufferReader reader)
+    {
+        if (!IsHost || senderId == NetworkManager.ServerClientId ||
+            !RunnerVoiceRequest.TryRead(ref reader, out ulong sequence, out string word)) return;
+        ProcessVoiceRequest(senderId, sequence, word);
+    }
+
+    private bool ProcessVoiceRequest(ulong clientId, ulong sequence, string word)
+    {
+        if (_voiceSync == null || !IsHost || !_isStarted || _isEnding ||
+            _networkManager.ShutdownInProgress || !_readyClients.Contains(clientId) ||
+            !_networkManager.ConnectedClientsIds.Contains(clientId) || !TryGetMember(clientId, out RunnerMember speaker)) return false;
+        bool changed = _voiceSync.ProcessRequest(clientId, sequence, word, speaker);
+        if (changed) _hasPendingSnapshot = true;
+        return changed;
     }
 
     private void CreateMember(ulong clientId)
@@ -328,7 +384,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         var data = new RunnerSyncSnapshot.Member
         {
             ClientId = clientId, JoinNumber = joinNumber, Color = color,
-            PlayerName = new FixedString64Bytes($"プレイヤー{joinNumber}"), CallWord = new FixedString64Bytes(callWord)
+            PlayerName = new FixedString64Bytes(_voiceSync != null ? _voiceSync.GetPlayerName(colorSlot) : $"プレイヤー{joinNumber}"), CallWord = new FixedString64Bytes(callWord)
         };
         _members.Add(clientId, data);
         _colorSlots.Add(clientId, colorSlot);
@@ -385,7 +441,8 @@ public sealed class RunnerNetworkSync : MonoBehaviour
                 break;
             }
         }
-        return new RunnerSyncSnapshot(++_revision, _train.DistanceTravelled, _train.IsStopped, _isStarted, ordered.ToArray());
+        return new RunnerSyncSnapshot(++_revision, _train.DistanceTravelled, _train.IsStopped, _isStarted, ordered.ToArray(),
+            _voiceSync != null ? _voiceSync.OpenedObstacleMask : 0UL);
     }
 
     private void SendSnapshot()
@@ -414,6 +471,8 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         if (IsHost || !_hasConnection || senderId != NetworkManager.ServerClientId ||
             !RunnerSyncSnapshot.TryRead(ref reader, _session.MaxPlayers, out RunnerSyncSnapshot snapshot)) return;
         if (!snapshot.Members.Any(member => member.ClientId == LocalClientId)) return;
+        if (_voiceSync != null ? !_voiceSync.IsValidMask(snapshot.OpenedObstacleMask) : snapshot.OpenedObstacleMask != 0) return;
+        if (_lastSnapshot != null && (_lastSnapshot.OpenedObstacleMask & ~snapshot.OpenedObstacleMask) != 0) return;
         if (_lastSnapshot != null && (snapshot.Revision <= _lastSnapshot.Revision ||
             (_isStarted && !snapshot.IsStarted) || snapshot.Distance < _lastSnapshot.Distance)) return;
         ApplySnapshot(snapshot);
@@ -456,6 +515,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         _isStarted = snapshot.IsStarted;
         _lastSnapshot = snapshot;
         _train.ApplyNetworkRoster(joined, order, isFirst);
+        if (_voiceSync != null) _voiceSync.ApplyOpenedObstacles(snapshot.OpenedObstacleMask);
         if (snapshot.IsStopped || isFirst || wasStopped)
         {
             _isInterpolating = false;
@@ -513,7 +573,8 @@ public sealed class RunnerNetworkSync : MonoBehaviour
 
     public void SetPaused(bool paused)
     {
-        if (!IsHost || !_isStarted || _isEnding) return;
+        // VoiceSyncシーンでは確認用の直接停止操作を無効にする。
+        if (_voiceSync != null || !IsHost || !_isStarted || _isEnding) return;
         if (paused) _train.Stop(this);
         else _train.Resume(this);
         _hasPendingSnapshot = true;
@@ -521,7 +582,8 @@ public sealed class RunnerNetworkSync : MonoBehaviour
 
     public bool TrySwitchLeader(ulong clientId)
     {
-        if (!IsHost || !_isStarted || _isEnding || !_members.TryGetValue(clientId, out RunnerSyncSnapshot.Member member)) return false;
+        // VoiceSyncシーンでは#73の確認キーからの直接交代を許可しない。
+        if (_voiceSync != null || !IsHost || !_isStarted || _isEnding || !_members.TryGetValue(clientId, out RunnerSyncSnapshot.Member member)) return false;
         return _leaderSwitch.TrySwitchTo(member.CallWord.ToString());
     }
 
@@ -531,6 +593,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     private void BeginEnding(string message)
     {
         _isEnding = true;
+        if (_voiceSync != null) _voiceSync.UpdateListening(false);
         _train.Stop(this);
         StatusMessage = message;
     }
@@ -539,6 +602,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     {
         ++_roomGeneration;
         UnregisterMessageHandlers();
+        if (_voiceSync != null) _voiceSync.ResetSession();
         _hasConnection = false;
         _isStarted = false;
         _isStarting = false;
