@@ -1,0 +1,191 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+/// <summary>
+/// 声から能力を発動する入口（ロジック）。マイクの音声を言葉の判定と声量の測定に渡し、
+/// 言葉が判定できたら声量から仮のパッションを計算して AbilityActivator.TryActivate に渡す。
+/// 表示は知らない。結果は VoiceHeard の知らせで出す。
+/// </summary>
+public class VoiceAbilityInput : MonoBehaviour
+{
+    private const float SilenceDbfs = -80f;
+    private const string UnknownWord = "[unk]";
+
+    [Tooltip("音声入力の設定（データ）")]
+    [SerializeField] private VoiceSettings _settings;
+
+    [Tooltip("言葉の対応表。限定する言葉はここから作る（AbilityActivator と同じもの）")]
+    [SerializeField] private AbilityTable _abilityTable;
+
+    [Tooltip("能力の入口。空ならこのオブジェクトから探す")]
+    [SerializeField] private AbilityActivator _abilityActivator;
+
+    [Tooltip("マイクの入力。空ならこのオブジェクトから探す")]
+    [SerializeField] private MicrophoneSource _microphone;
+
+    private VoiceMeter _meter;
+    private VoskKeywordRecognizer _recognizer;
+    private float _normalDbfs;
+    private float _shoutDbfs;
+
+    /// <summary>発話を1回聞き取るたびに呼ばれる。能力が発動しなかった場合も届く。</summary>
+    public event Action<VoiceHeard> Heard;
+
+    /// <summary>直近のブロックの音量（dBFS）。</summary>
+    public float LiveDbfs => _meter != null ? _meter.CurrentDbfs : SilenceDbfs;
+
+    /// <summary>声が出ているとみなす音量（dBFS）。設定がなければ -35。</summary>
+    public float VoiceThresholdDbfs => _settings != null ? _settings.VoiceThresholdDbfs : -35f;
+
+    /// <summary>いまのパッション0%の音量（dBFS）。</summary>
+    public float NormalDbfs => _normalDbfs;
+
+    /// <summary>いまのパッション100%の音量（dBFS）。</summary>
+    public float ShoutDbfs => _shoutDbfs;
+
+    /// <summary>認識の準備ができているか。</summary>
+    public bool IsRecognizerReady => _recognizer != null && _recognizer.IsReady;
+
+    private void Start()
+    {
+        if (_settings == null || _abilityTable == null)
+        {
+            Debug.LogWarning("[音声] VoiceSettings または AbilityTable が設定されていません。音声入力を使いません", this);
+            return;
+        }
+
+        if (_abilityActivator == null)
+        {
+            _abilityActivator = GetComponent<AbilityActivator>();
+        }
+
+        if (_microphone == null)
+        {
+            _microphone = GetComponent<MicrophoneSource>();
+        }
+
+        if (_abilityActivator == null || _microphone == null)
+        {
+            Debug.LogWarning("[音声] AbilityActivator または MicrophoneSource が見つかりません。音声入力を使いません", this);
+            return;
+        }
+
+        var words = new List<string>();
+        foreach (AbilityEntry entry in _abilityTable.Entries)
+        {
+            if (entry == null)
+            {
+                continue;
+            }
+
+            foreach (string keyword in entry.Keywords)
+            {
+                if (!string.IsNullOrWhiteSpace(keyword))
+                {
+                    words.Add(keyword);
+                }
+            }
+        }
+
+        if (words.Count == 0)
+        {
+            Debug.LogWarning("[音声] 対応表に言葉がありません。音声入力を使いません", this);
+            return;
+        }
+
+        _normalDbfs = _settings.NormalVoiceDbfs;
+        _shoutDbfs = _settings.ShoutVoiceDbfs;
+        _meter = new VoiceMeter(_settings.VoiceThresholdDbfs);
+        _recognizer = new VoskKeywordRecognizer(
+            Path.Combine(Application.streamingAssetsPath, _settings.ModelFolderName),
+            words, _settings.VoiceThresholdDbfs, _settings.EndSilenceSeconds);
+        _recognizer.Start();
+        _microphone.SamplesCaptured += OnSamplesCaptured;
+    }
+
+    private void OnDestroy()
+    {
+        if (_microphone != null)
+        {
+            _microphone.SamplesCaptured -= OnSamplesCaptured;
+        }
+
+        _recognizer?.Dispose();
+    }
+
+    private void Update()
+    {
+        if (_recognizer == null)
+        {
+            return;
+        }
+
+        while (_recognizer.TryDequeueMessage(out string message))
+        {
+            Debug.LogWarning("[音声] " + message, this);
+        }
+
+        while (_recognizer.TryDequeueUtterance(out string text))
+        {
+            HandleUtterance(text);
+        }
+    }
+
+    /// <summary>
+    /// 実行中だけ、普通の声と大声の音量を差し替える（設定のデータは書き換えない）。
+    /// 大声が普通の声以下のときは無視する。
+    /// </summary>
+    public bool SetBaseline(float normalDbfs, float shoutDbfs)
+    {
+        if (shoutDbfs <= normalDbfs)
+        {
+            return false;
+        }
+
+        _normalDbfs = normalDbfs;
+        _shoutDbfs = shoutDbfs;
+        return true;
+    }
+
+    private void OnSamplesCaptured(float[] samples, int sampleRate, int channels)
+    {
+        _meter.Feed(samples);
+        _recognizer.Feed(samples, sampleRate, channels);
+    }
+
+    private void HandleUtterance(string text)
+    {
+        if (!_meter.TakeUtterance(out float dbfs, out float delaySeconds))
+        {
+            // 声量が取れなかった（取り出しの行き違いなど）ときは、直近の音量を使う。
+            dbfs = _meter.CurrentDbfs;
+            delaySeconds = 0f;
+        }
+
+        float passion = Mathf.InverseLerp(_normalDbfs, _shoutDbfs, dbfs);
+        string keyword = RemoveWhitespace(text);
+        bool activated = false;
+        if (!text.Contains(UnknownWord))
+        {
+            activated = _abilityActivator.TryActivate(keyword, passion);
+        }
+
+        Heard?.Invoke(new VoiceHeard(keyword, dbfs, passion, delaySeconds, activated));
+    }
+
+    private static string RemoveWhitespace(string text)
+    {
+        var builder = new System.Text.StringBuilder(text.Length);
+        foreach (char c in text)
+        {
+            if (!char.IsWhiteSpace(c))
+            {
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString();
+    }
+}
