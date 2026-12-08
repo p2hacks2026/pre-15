@@ -198,6 +198,8 @@ GameObject:
   - component: {fileID: 8905235412362670626}
   - component: {fileID: 2588437835338720446}
   - component: {fileID: -5333875552505863592}
+  - component: {fileID: 8620486732779611436}
+  - component: {fileID: 624096096114758486}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -360,6 +362,36 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SpeedUpAbility
   _abilityActivator: {fileID: 8905235412362670626}
   _durationSeconds: 5
+--- !u!114 &8620486732779611436
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3607329872337919062}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1e715715ad0cb1544b49258a3781483c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VoiceAbilityInput
+  _settings: {fileID: 11400000, guid: a937ebb2ec58f2b41ab6ed044d82f1ad, type: 2}
+  _abilityTable: {fileID: 11400000, guid: 0d04aaee8937ed04788eb4dbd619f34c, type: 2}
+  _abilityActivator: {fileID: 8905235412362670626}
+  _microphone: {fileID: 624096096114758486}
+--- !u!114 &624096096114758486
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3607329872337919062}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 294bf4dc883e37c47be149fc4c79f663, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MicrophoneSource
+  _deviceName: 
+  _requestedSampleRate: 16000
 --- !u!1 &6762256781926107450
 GameObject:
   m_ObjectHideFlags: 0
