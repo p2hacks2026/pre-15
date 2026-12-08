@@ -25,6 +25,7 @@ public class VoiceAbilityInput : MonoBehaviour
     [Tooltip("マイクの入力。空ならこのオブジェクトから探す")]
     [SerializeField] private MicrophoneSource _microphone;
 
+    private readonly List<string> _extraWords = new List<string>();
     private VoiceMeter _meter;
     private VoskKeywordRecognizer _recognizer;
     private float _normalDbfs;
@@ -47,6 +48,32 @@ public class VoiceAbilityInput : MonoBehaviour
 
     /// <summary>認識の準備ができているか。</summary>
     public bool IsRecognizerReady => _recognizer != null && _recognizer.IsReady;
+
+    /// <summary>
+    /// 対応表の言葉のほかに、限定認識へ言葉を足す。認識の準備（Start）より前に呼ぶこと。
+    /// 準備後に呼ぶと警告を出して無視する。
+    /// </summary>
+    public void AddExtraWords(IEnumerable<string> words)
+    {
+        if (words == null)
+        {
+            return;
+        }
+
+        if (_recognizer != null)
+        {
+            Debug.LogWarning("[音声] 認識の開始後に言葉は足せません。Start より前に呼んでください", this);
+            return;
+        }
+
+        foreach (string word in words)
+        {
+            if (!string.IsNullOrWhiteSpace(word))
+            {
+                _extraWords.Add(word);
+            }
+        }
+    }
 
     private void Start()
     {
@@ -88,6 +115,8 @@ public class VoiceAbilityInput : MonoBehaviour
                 }
             }
         }
+
+        words.AddRange(_extraWords);
 
         if (words.Count == 0)
         {
