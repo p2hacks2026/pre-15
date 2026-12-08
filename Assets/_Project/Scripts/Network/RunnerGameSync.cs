@@ -35,7 +35,10 @@ public sealed class RunnerGameSync : MonoBehaviour
     {
         if (_isConfigured || network == null || train == null || !train.IsNetworkControlled ||
             _gameFlow == null || _chaser == null || _exitPoint == null ||
-            !_gameFlow.isActiveAndEnabled || !_chaser.isActiveAndEnabled || !_exitPoint.isActiveAndEnabled)
+            // AwakeではOnEnableが未実行の場合があるため、シーン上の有効設定を確認する。
+            !_gameFlow.enabled || !_gameFlow.gameObject.activeInHierarchy ||
+            !_chaser.enabled || !_chaser.gameObject.activeInHierarchy ||
+            !_exitPoint.enabled || !_exitPoint.gameObject.activeInHierarchy)
             return false;
         _network = network;
         _train = train;

@@ -85,16 +85,25 @@ public sealed class RunnerNetworkSync : MonoBehaviour
             _runnerPrefab.GetComponent<NetworkObject>() == null && _networkManager.NetworkConfig != null &&
             _networkManager.NetworkConfig.ConnectionApproval && _networkManager.NetworkConfig.PlayerPrefab == null &&
             !_networkManager.NetworkConfig.EnableSceneManagement && !_networkManager.NetworkConfig.AutoSpawnPlayerPrefabClientSide && ValidatePalette();
+        string configurationError = _isConfigured ? null : "[列同期] 参照・列のモード・NetworkManager・担当色の設定が不正です。";
         _voiceSync = GetComponent<RunnerVoiceSync>();
         if (_isConfigured && _voiceSync != null)
+        {
             _isConfigured = _voiceSync.Configure(this, _train, _leaderSwitch, _session.MaxPlayers);
+            if (!_isConfigured)
+                configurationError = "[発話同期] 音声入力・ステージ・障害物・担当色・名前の設定が不正です。";
+        }
         _gameSync = GetComponent<RunnerGameSync>();
         if (_isConfigured && _gameSync != null)
+        {
             _isConfigured = _voiceSync != null && _gameSync.Configure(this, _train);
+            if (!_isConfigured)
+                configurationError = "[ゲーム同期] RunnerVoiceSync・GameFlow・ChaserMonster・ExitPointの参照または有効設定が不正です。";
+        }
         if (!_isConfigured)
         {
             StatusMessage = "RunnerSyncの設定を確認してください。";
-            Debug.LogError("[列同期] 参照・列のモード・NetworkManager・担当色の設定が不正です。", this);
+            Debug.LogError(configurationError, this);
         }
         // MPSの接続開始より先に、参加受付を設定する。
         _networkManager.ConnectionApprovalCallback += ApproveConnection;
