@@ -9,12 +9,18 @@ public class VoiceMeter
 {
     private const float SilenceDbfs = -80f;
 
-    private readonly float _voiceThresholdDbfs;
+    private float _voiceThresholdDbfs;
     private double _sumMeanSquare;
     private int _voicedBlockCount;
     private long _lastVoicedTicks;
 
     public VoiceMeter(float voiceThresholdDbfs)
+    {
+        _voiceThresholdDbfs = voiceThresholdDbfs;
+    }
+
+    /// <summary>声が出ているとみなす音量（dBFS）を変える。</summary>
+    public void SetVoiceThreshold(float voiceThresholdDbfs)
     {
         _voiceThresholdDbfs = voiceThresholdDbfs;
     }

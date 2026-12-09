@@ -24,7 +24,7 @@ public class VoskKeywordRecognizer
 
     private readonly string _modelPath;
     private readonly string[] _words;
-    private readonly float _voiceThresholdDbfs;
+    private volatile float _voiceThresholdDbfs;
     private readonly int _endSilenceSamples;
 
     private readonly BlockingCollection<short[]> _input =
@@ -45,6 +45,12 @@ public class VoskKeywordRecognizer
 
     /// <summary>モデルを読み込んで認識を始められたか。</summary>
     public bool IsReady => _isReady;
+
+    /// <summary>声が出ているとみなす音量（dBFS）を変える。認識の途中でも使える。</summary>
+    public void SetVoiceThreshold(float voiceThresholdDbfs)
+    {
+        _voiceThresholdDbfs = voiceThresholdDbfs;
+    }
 
     /// <summary>止まったか（失敗または停止後）。</summary>
     public bool IsStopped => _isStopped;
