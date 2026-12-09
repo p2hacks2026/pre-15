@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using Unity.Netcode;
 
 /// <summary>ギミックの配置計画とその受信確認(Ack)の読み書き。不正な値は読み取りに失敗させる。</summary>
@@ -9,7 +10,9 @@ public static class GimmickPlacementMessage
     private const int ItemSize = 8;
     private const int HeaderSize = 1 + sizeof(ulong) + sizeof(int) * 2 + 1;
     public const int PlanBufferSize = HeaderSize + MaxItems * ItemSize;
-    public const int AckBufferSize = 1 + sizeof(ulong);
+    private const int MaxReasonBytes = 120;
+    private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+    public const int AckBufferSize = 1 + sizeof(ulong) + 1 + sizeof(ushort) + MaxReasonBytes;
 
     public static bool TryWritePlan(ref FastBufferWriter writer, GimmickPlacementPlan plan)
     {
@@ -67,22 +70,46 @@ public static class GimmickPlacementMessage
         }
     }
 
-    public static bool TryWriteAck(ref FastBufferWriter writer, ulong roundId)
+    /// <summary>受信確認。ok が false のときは、拒否した理由(短い文)を添える。</summary>
+    public static bool TryWriteAck(ref FastBufferWriter writer, ulong roundId, bool ok, string reason)
     {
-        if (roundId == 0 || !writer.TryBeginWrite(AckBufferSize)) return false;
+        byte[] bytes = Encoding.UTF8.GetBytes(ok || string.IsNullOrEmpty(reason) ? "" : reason);
+        if (bytes.Length > MaxReasonBytes) Array.Resize(ref bytes, MaxReasonBytes);
+        // 途中で切れた文字は読み取り側で弾かれるため、切り詰めは文字境界に合わせる。
+        while (bytes.Length > 0 && (bytes[bytes.Length - 1] & 0xC0) == 0x80) Array.Resize(ref bytes, bytes.Length - 1);
+        if (roundId == 0 || !writer.TryBeginWrite(1 + sizeof(ulong) + 1 + sizeof(ushort) + bytes.Length)) return false;
         writer.WriteValueSafe(FormatVersion);
         writer.WriteValueSafe(roundId);
+        writer.WriteValueSafe((byte)(ok ? 1 : 0));
+        writer.WriteValueSafe((ushort)bytes.Length);
+        foreach (byte value in bytes) writer.WriteValueSafe(value);
         return true;
     }
 
-    public static bool TryReadAck(ref FastBufferReader reader, out ulong roundId)
+    public static bool TryReadAck(ref FastBufferReader reader, out ulong roundId, out bool ok, out string reason)
     {
         roundId = 0;
-        if (reader.Length != AckBufferSize || !reader.TryBeginRead(AckBufferSize)) return false;
-        reader.ReadValueSafe(out byte version);
-        reader.ReadValueSafe(out ulong round);
-        if (version != FormatVersion || round == 0) return false;
-        roundId = round;
-        return true;
+        ok = false;
+        reason = null;
+        if (reader.Length > AckBufferSize || !reader.TryBeginRead(1 + sizeof(ulong) + 1 + sizeof(ushort))) return false;
+        try
+        {
+            reader.ReadValueSafe(out byte version);
+            reader.ReadValueSafe(out ulong round);
+            reader.ReadValueSafe(out byte okValue);
+            reader.ReadValueSafe(out ushort length);
+            if (version != FormatVersion || round == 0 || okValue > 1 || length > MaxReasonBytes ||
+                reader.Length - reader.Position != length || !reader.TryBeginRead(length)) return false;
+            var bytes = new byte[length];
+            for (int i = 0; i < bytes.Length; i++) reader.ReadValueSafe(out bytes[i]);
+            reason = StrictUtf8.GetString(bytes);
+            roundId = round;
+            ok = okValue == 1;
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 }

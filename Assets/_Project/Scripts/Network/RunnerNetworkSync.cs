@@ -37,6 +37,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     private bool _isPlanAcked;
     private ulong _awaitingPlacementRound;
     private readonly HashSet<ulong> _placementAcks = new();
+    private readonly Dictionary<ulong, string> _placementRejects = new();
     private RunnerVoiceSync _voiceSync;
     private RunnerGameSync _gameSync;
     private readonly Dictionary<ulong, RunnerSyncSnapshot.Member> _members = new();
@@ -372,10 +373,13 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         if (IsHost || !_hasConnection || senderId != NetworkManager.ServerClientId || !HasPlacement ||
             !GimmickPlacementMessage.TryReadPlan(ref reader, out GimmickPlacementPlan plan)) return;
         if (plan.RoundId < RoundId) return;
+        Debug.Log("[ランダム配置] 配置を受信しました: round " + plan.RoundId + " / " + plan.Items.Count + " 個", this);
         if (!_voiceSync.ValidatePlan(plan, out string error))
         {
             Debug.LogWarning("[ランダム配置] 受信した配置を使えません: " + error, this);
             StatusMessage = "配置を受け取れませんでした: " + error;
+            _pendingPlan = null;
+            SendPlacementAck(plan.RoundId, false, error);
             return;
         }
         _pendingPlan = plan;
@@ -387,17 +391,24 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     {
         if (_pendingPlan == null || _isPlanAcked || _messageManager == null ||
             (_voiceSync.WaitsForRecognizer && !_voiceSync.IsRecognizerReady)) return;
+        SendPlacementAck(_pendingPlan.RoundId, true, null);
+        _isPlanAcked = true;
+        Debug.Log("[ランダム配置] 準備完了をホストへ送信しました", this);
+    }
+
+    private void SendPlacementAck(ulong roundId, bool ok, string reason)
+    {
+        if (_messageManager == null) return;
         var writer = new FastBufferWriter(GimmickPlacementMessage.AckBufferSize, Allocator.Temp);
         try
         {
-            if (!GimmickPlacementMessage.TryWriteAck(ref writer, _pendingPlan.RoundId)) return;
+            if (!GimmickPlacementMessage.TryWriteAck(ref writer, roundId, ok, reason)) return;
             _messageManager.SendNamedMessage(PlacementAckMessage, NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
         }
         finally
         {
             writer.Dispose();
         }
-        _isPlanAcked = true;
     }
 
     /// <summary>ホスト: ゲストの受信確認を集める。</summary>
@@ -405,8 +416,15 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     {
         if (!IsHost || senderId == NetworkManager.ServerClientId || !_members.ContainsKey(senderId) ||
             _awaitingPlacementRound == 0 ||
-            !GimmickPlacementMessage.TryReadAck(ref reader, out ulong roundId) || roundId != _awaitingPlacementRound) return;
-        _placementAcks.Add(senderId);
+            !GimmickPlacementMessage.TryReadAck(ref reader, out ulong roundId, out bool ok, out string reason) ||
+            roundId != _awaitingPlacementRound) return;
+        if (ok)
+        {
+            _placementAcks.Add(senderId);
+            return;
+        }
+        Debug.LogWarning("[ランダム配置] ゲストが配置を拒否しました: ID " + senderId + " / " + reason, this);
+        _placementRejects[senderId] = reason;
     }
 
     private bool IsPlacementReady()
@@ -432,6 +450,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         _pendingPlan = plan;
         _awaitingPlacementRound = roundId;
         _placementAcks.Clear();
+        _placementRejects.Clear();
         if (_voiceSync.WaitsForRecognizer) _voiceSync.WarmUpRecognizer();
         var recipients = _members.Keys.Where(id => id != NetworkManager.ServerClientId &&
             _networkManager.ConnectedClientsIds.Contains(id)).ToList();
@@ -457,7 +476,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         while (!IsPlacementReady())
         {
             if (this == null || generation != _roomGeneration || !IsHost || _isEnding) return (false, "中断しました");
-            if (Time.unscaledTime > deadline)
+            if (Time.unscaledTime > deadline || _placementRejects.Count > 0)
             {
                 string missing = DescribeMissingPlacement();
                 FailPlacement();
@@ -478,8 +497,11 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         if (_voiceSync.WaitsForRecognizer && !_voiceSync.IsRecognizerReady) missing.Add("ホストの音声認識");
         foreach (KeyValuePair<ulong, RunnerSyncSnapshot.Member> pair in _members)
         {
-            if (pair.Key != NetworkManager.ServerClientId && !_placementAcks.Contains(pair.Key))
-                missing.Add(pair.Value.PlayerName.ToString() + "の応答");
+            if (pair.Key == NetworkManager.ServerClientId || _placementAcks.Contains(pair.Key)) continue;
+            string name = pair.Value.PlayerName.ToString();
+            missing.Add(_placementRejects.TryGetValue(pair.Key, out string reason)
+                ? name + "が配置を拒否: " + reason
+                : name + "の応答なし");
         }
         return string.Join("、", missing);
     }
@@ -489,6 +511,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         _pendingPlan = null;
         _awaitingPlacementRound = 0;
         _placementAcks.Clear();
+        _placementRejects.Clear();
         _voiceSync.CancelWarmUp();
     }
 
@@ -935,6 +958,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         _isPlanAcked = false;
         _awaitingPlacementRound = 0;
         _placementAcks.Clear();
+        _placementRejects.Clear();
         if (_gameSync != null) _gameSync.ResetSession();
         _hasConnection = false;
         _isStarted = false;
