@@ -27,6 +27,9 @@ public class GimmickSpawner : MonoBehaviour
 
     public GimmickPlacementPlan Plan => _plan;
 
+    /// <summary>開始前に音声認識の準備完了を待つか（設定データによる。既定はオン）。</summary>
+    public bool WaitForRecognizer => _settings == null || _settings.WaitForRecognizer;
+
     /// <summary>参照が足りているか。</summary>
     public bool IsConfiguredFor(RunnerTrain train, LeaderSwitch leaderSwitch) =>
         _settings != null && _stage != null && _voiceSync != null && _voiceInput != null &&

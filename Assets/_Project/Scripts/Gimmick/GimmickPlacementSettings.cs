@@ -27,6 +27,8 @@ public class GimmickPlacementSettings : ScriptableObject
     [SerializeField, Min(0f)] private float _keepBehind = 20f;
 
     [Header("検証")]
+    [Tooltip("オフにすると、開始前に音声認識の準備完了を待たない（マイクのない仮想プレイヤーでの検証用。本番はオン）")]
+    [SerializeField] private bool _waitForRecognizer = true;
     [Tooltip("0以外なら毎回この乱数シードで抽選する（検証用。0は毎回ランダム）")]
     [SerializeField] private int _fixedSeed;
 
@@ -34,6 +36,7 @@ public class GimmickPlacementSettings : ScriptableObject
     public float SpawnAhead => _spawnAhead;
     public float KeepBehind => _keepBehind;
     public int FixedSeed => _fixedSeed;
+    public bool WaitForRecognizer => _waitForRecognizer;
 
     /// <summary>抽選用の設定を作る。stageLength はステージの全長（m）。</summary>
     public GimmickPlacementRules CreateRules(float stageLength)

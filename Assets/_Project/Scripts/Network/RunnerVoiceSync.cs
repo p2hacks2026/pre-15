@@ -48,6 +48,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
     public bool IsRecognizerReady => _voiceInput != null && _voiceInput.IsRecognizerReady;
     public bool HasSpawner => _spawner != null;
+    public bool WaitsForRecognizer => _spawner != null && _spawner.WaitForRecognizer;
     public IReadOnlyList<Gimmick> Gimmicks => _slots.Where(slot => slot.Gimmick != null).Select(slot => slot.Gimmick).ToArray();
 
     private IReadOnlyList<(int id, float position)> FixedPositions =>

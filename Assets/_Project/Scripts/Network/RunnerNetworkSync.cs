@@ -380,12 +380,13 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         }
         _pendingPlan = plan;
         _isPlanAcked = false;
-        _voiceSync.WarmUpRecognizer();
+        if (_voiceSync.WaitsForRecognizer) _voiceSync.WarmUpRecognizer();
     }
 
     private void SendPlacementAckWhenReady()
     {
-        if (_pendingPlan == null || _isPlanAcked || _messageManager == null || !_voiceSync.IsRecognizerReady) return;
+        if (_pendingPlan == null || _isPlanAcked || _messageManager == null ||
+            (_voiceSync.WaitsForRecognizer && !_voiceSync.IsRecognizerReady)) return;
         var writer = new FastBufferWriter(GimmickPlacementMessage.AckBufferSize, Allocator.Temp);
         try
         {
@@ -410,7 +411,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
 
     private bool IsPlacementReady()
     {
-        if (!_voiceSync.IsRecognizerReady) return false;
+        if (_voiceSync.WaitsForRecognizer && !_voiceSync.IsRecognizerReady) return false;
         foreach (ulong id in _members.Keys)
         {
             if (id != NetworkManager.ServerClientId && !_placementAcks.Contains(id)) return false;
@@ -431,7 +432,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         _pendingPlan = plan;
         _awaitingPlacementRound = roundId;
         _placementAcks.Clear();
-        _voiceSync.WarmUpRecognizer();
+        if (_voiceSync.WaitsForRecognizer) _voiceSync.WarmUpRecognizer();
         var recipients = _members.Keys.Where(id => id != NetworkManager.ServerClientId &&
             _networkManager.ConnectedClientsIds.Contains(id)).ToList();
         if (recipients.Count > 0)
@@ -474,7 +475,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     private string DescribeMissingPlacement()
     {
         var missing = new List<string>();
-        if (!_voiceSync.IsRecognizerReady) missing.Add("ホストの音声認識");
+        if (_voiceSync.WaitsForRecognizer && !_voiceSync.IsRecognizerReady) missing.Add("ホストの音声認識");
         foreach (KeyValuePair<ulong, RunnerSyncSnapshot.Member> pair in _members)
         {
             if (pair.Key != NetworkManager.ServerClientId && !_placementAcks.Contains(pair.Key))
