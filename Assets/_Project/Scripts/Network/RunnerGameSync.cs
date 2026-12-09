@@ -76,6 +76,14 @@ public sealed class RunnerGameSync : MonoBehaviour
         if (playing) BeginHostRound();
     }
 
+    /// <summary>ホストが一人になった場合などに、結果を問わず次の開始前の状態へ戻す。</summary>
+    public void ResetHostToWaiting()
+    {
+        if (!_isConfigured || !_network.IsHost || State == Phase.Waiting || RoundId == ulong.MaxValue) return;
+        RoundId++;
+        ResetComponents();
+    }
+
     public void PrepareRemoteRound(ulong roundId)
     {
         if (!_isConfigured || _network.IsHost || roundId == 0) return;
