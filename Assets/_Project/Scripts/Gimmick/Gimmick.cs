@@ -28,8 +28,8 @@ public class Gimmick : MonoBehaviour
 
     // 個体ごとの実行時の状態（設定とは分ける）
     private readonly GimmickState _state = new GimmickState();
-    private GimmickCondition[] _conditions = Array.Empty<GimmickCondition>();
-    private GimmickEffect[] _effects = Array.Empty<GimmickEffect>();
+    private GimmickCondition[] _conditions;
+    private GimmickEffect[] _effects;
     private GameFlow _gameFlow;
 
     /// <summary>突破したときに呼ばれる。</summary>
@@ -50,10 +50,14 @@ public class Gimmick : MonoBehaviour
         _train == train && _leaderSwitch == leaderSwitch && IsNetworkControlled &&
         enabled && gameObject.activeInHierarchy;
 
+    // 他のAwakeから先に呼ばれても使えるよう、初回利用時に取得する。
+    private GimmickCondition[] Conditions => _conditions ??= GetComponents<GimmickCondition>();
+    private GimmickEffect[] Effects => _effects ??= GetComponents<GimmickEffect>();
+
     /// <summary>付けられた条件の認識語を集める。</summary>
     public void CollectRecognitionWords(List<string> words)
     {
-        foreach (GimmickCondition condition in _conditions)
+        foreach (GimmickCondition condition in Conditions)
         {
             if (condition != null) condition.CollectRecognitionWords(words);
         }
@@ -62,7 +66,7 @@ public class Gimmick : MonoBehaviour
     /// <summary>付けられた条件の設定が使えるか確認する。</summary>
     public bool ValidateConditions(IReadOnlyList<Color> colors, out string error)
     {
-        foreach (GimmickCondition condition in _conditions)
+        foreach (GimmickCondition condition in Conditions)
         {
             if (condition != null && !condition.Validate(colors, out error)) return false;
         }
@@ -74,8 +78,6 @@ public class Gimmick : MonoBehaviour
     private void Awake()
     {
         _gameFlow = FindAnyObjectByType<GameFlow>();
-        _conditions = GetComponents<GimmickCondition>();
-        _effects = GetComponents<GimmickEffect>();
         if (_train == null || _leaderSwitch == null)
         {
             Debug.LogWarning("[ギミック] RunnerTrain または LeaderSwitch が設定されていません", this);
@@ -189,7 +191,7 @@ public class Gimmick : MonoBehaviour
         if (!IsNetworkControlled) return;
         if (_state.IsWaiting) _train.Resume(this);
         _state.Reset();
-        foreach (GimmickEffect effect in _effects)
+        foreach (GimmickEffect effect in Effects)
         {
             if (effect != null) effect.ResetEffect();
         }
@@ -209,7 +211,7 @@ public class Gimmick : MonoBehaviour
             return false;
         }
 
-        foreach (GimmickCondition condition in _conditions)
+        foreach (GimmickCondition condition in Conditions)
         {
             if (condition != null && !condition.IsSatisfied(context, out string reason))
             {
@@ -235,7 +237,7 @@ public class Gimmick : MonoBehaviour
 
     private void PlayEffects()
     {
-        foreach (GimmickEffect effect in _effects)
+        foreach (GimmickEffect effect in Effects)
         {
             if (effect != null) effect.Play();
         }

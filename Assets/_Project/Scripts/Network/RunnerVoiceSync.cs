@@ -22,6 +22,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     private readonly List<Gimmick> _registeredGimmicks = new();
     private Gimmick[] _orderedGimmicks = Array.Empty<Gimmick>();
     private bool _isConfigured;
+    private bool _isSeeded;
     private bool _isListening;
     private ulong _validGimmickMask;
     private ulong _resolvedGimmickMask;
@@ -32,8 +33,11 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public bool IsRecognizerReady => _voiceInput != null && _voiceInput.IsRecognizerReady;
     public IReadOnlyList<Gimmick> Gimmicks => _orderedGimmicks;
 
-    private void Awake()
+    // RunnerNetworkSync.Awake から Configure が先に呼ばれることがあるため、Awake ではなく初回利用時に取り込む。
+    private void SeedFromInspector()
     {
+        if (_isSeeded) return;
+        _isSeeded = true;
         foreach (Gimmick gimmick in _gimmicks)
         {
             if (gimmick != null && !_registeredGimmicks.Contains(gimmick)) _registeredGimmicks.Add(gimmick);
@@ -49,6 +53,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             return false;
         }
 
+        SeedFromInspector();
+
         if (!_registeredGimmicks.Contains(gimmick)) _registeredGimmicks.Add(gimmick);
         return true;
     }
@@ -62,6 +68,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             return false;
         }
 
+        SeedFromInspector();
         return _registeredGimmicks.Remove(gimmick);
     }
 
@@ -71,6 +78,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _network = network;
         _train = train;
         _leaderSwitch = leaderSwitch;
+        SeedFromInspector();
         if (_voiceInput == null || _stage == null || capacity < 2 || capacity > 4 ||
             _playerNames == null || _playerNames.Length < capacity ||
             _registeredGimmicks.Count == 0 || _registeredGimmicks.Count > 64) return false;
