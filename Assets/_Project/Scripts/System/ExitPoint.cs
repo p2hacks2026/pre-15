@@ -4,7 +4,7 @@ using UnityEngine;
 /// <summary>
 /// 脱出地点（ロジック）。出口までの距離（m）を持ち、列が最後尾まで届いたら1回だけ知らせる。
 /// 見せかけの移動のため座標や Trigger は使わず、列の「進んだ距離」と比べるだけ。
-/// 成功の判定と終了は GameFlow が行う。この脱出地点は結果画面や GameFlow を知らない。
+/// 成功の判定と終了は GameFlow が行う。結果画面には依存せず、ゲーム進行中のみ到達を判定する。
 /// </summary>
 public class ExitPoint : MonoBehaviour
 {
@@ -14,6 +14,7 @@ public class ExitPoint : MonoBehaviour
     [Tooltip("届いたかを見る列（空ならシーンから探す）")]
     [SerializeField] private RunnerTrain _train;
 
+    private GameFlow _gameFlow;
     private bool _isNetworkControlled;
     private bool _hasHostSimulation;
 
@@ -44,6 +45,7 @@ public class ExitPoint : MonoBehaviour
 
     private void Start()
     {
+        _gameFlow = FindAnyObjectByType<GameFlow>();
         if (_train == null)
         {
             _train = FindAnyObjectByType<RunnerTrain>();
@@ -57,7 +59,8 @@ public class ExitPoint : MonoBehaviour
 
     private void Update()
     {
-        if (HasReached || _train == null || (_isNetworkControlled && !_hasHostSimulation))
+        if (HasReached || _train == null || (_isNetworkControlled && !_hasHostSimulation) ||
+            (_gameFlow != null && _gameFlow.CurrentState != GameState.Playing))
         {
             return;
         }

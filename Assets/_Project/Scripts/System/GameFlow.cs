@@ -1,6 +1,5 @@
 
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -28,7 +27,6 @@ public class GameFlow : MonoBehaviour
     [Tooltip("true ならタイトル画面で開始を待つ。false なら最初からプレイ中")]
     [SerializeField] private bool _requireStart;
 
-    private readonly List<PlayerHealth> _players = new List<PlayerHealth>();
     private ExitPoint _exitPoint;
     private RunnerTrain _train;
 
@@ -58,24 +56,6 @@ public class GameFlow : MonoBehaviour
 
     private void Start()
     {
-        if (!_isNetworkControlled)
-        {
-            _players.AddRange(
-                FindObjectsByType<PlayerHealth>(FindObjectsSortMode.None));
-
-            foreach (PlayerHealth player in _players)
-            {
-                player.Died += HandlePlayerDied;
-            }
-
-            if (_players.Count == 0)
-            {
-                Debug.LogWarning(
-                    "[ゲーム] シーンに PlayerHealth がないため、失敗の判定ができません。",
-                    this);
-            }
-        }
-
         _exitPoint = FindAnyObjectByType<ExitPoint>();
 
         if (_exitPoint != null)
@@ -161,14 +141,6 @@ public class GameFlow : MonoBehaviour
         {
             _exitPoint.Reached -= HandleExitReached;
         }
-
-        foreach (PlayerHealth player in _players)
-        {
-            if (player != null)
-            {
-                player.Died -= HandlePlayerDied;
-            }
-        }
     }
 
     private void Update()
@@ -201,29 +173,6 @@ public class GameFlow : MonoBehaviour
         {
             Finish(GameState.Cleared);
         }
-    }
-
-    private void HandlePlayerDied()
-    {
-        if (!_isNetworkControlled &&
-            CanDecideResult &&
-            AreAllPlayersDead())
-        {
-            Finish(GameState.Failed);
-        }
-    }
-
-    private bool AreAllPlayersDead()
-    {
-        foreach (PlayerHealth player in _players)
-        {
-            if (player != null && !player.IsDead)
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private bool CanDecideResult =>
@@ -293,48 +242,12 @@ public class GameFlow : MonoBehaviour
         CurrentState = result;
         _isNetworkPlaying = false;
 
-        if (!_isNetworkControlled)
-        {
-            StopPlayers();
-            StopEnemies();
-        }
-
         string resultLabel =
             result == GameState.Cleared ? "成功" : "失敗";
 
         Debug.Log($"[ゲーム] ゲーム終了: {resultLabel}");
 
         Finished?.Invoke(result);
-    }
-
-    private void StopPlayers()
-    {
-        foreach (PlayerHealth player in _players)
-        {
-            if (player == null)
-            {
-                continue;
-            }
-
-            if (player.TryGetComponent(out PlayerMovement movement))
-            {
-                movement.IsControlEnabled = false;
-            }
-
-            if (player.TryGetComponent(out PlayerLook look))
-            {
-                look.IsControlEnabled = false;
-            }
-        }
-    }
-
-    private void StopEnemies()
-    {
-        foreach (EnemyAI enemy in
-            FindObjectsByType<EnemyAI>(FindObjectsSortMode.None))
-        {
-            enemy.Stun(Mathf.Infinity);
-        }
     }
 
     private void ReloadScene()
