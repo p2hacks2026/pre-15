@@ -10,6 +10,12 @@ public class WordCondition : GimmickCondition
     /// <summary>言う言葉。</summary>
     public string Word => _word;
 
+    /// <summary>言葉を差し替える。ランダム配置で、生成直後(Awakeより前)に使う。</summary>
+    public void SetWord(string word)
+    {
+        _word = word;
+    }
+
     public override bool IsSatisfied(in GimmickContext context, out string reason)
     {
         if (GimmickText.Normalize(context.Text) != GimmickText.Normalize(_word))

@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// ギミックのランダム配置を扱う。ホストの抽選・計画の検証と、計画に沿ったオブジェクトの生成・片付けを行う。
+/// 先頭の前方 SpawnAhead m で生成し、後方 KeepBehind m を過ぎた突破済みだけを片付ける。
+/// 進捗・突破の状態は RunnerVoiceSync が持つため、片付けても失われない。
+/// </summary>
+public class GimmickSpawner : MonoBehaviour
+{
+    private const int MaxGimmicks = 64;
+
+    [Tooltip("候補・確率・配置数・区間などの設定データ")]
+    [SerializeField] private GimmickPlacementSettings _settings;
+    [SerializeField] private StageGenerator _stage;
+    [SerializeField] private RunnerTrain _train;
+    [SerializeField] private LeaderSwitch _leaderSwitch;
+    [Tooltip("生成したギミックに渡す声の入口")]
+    [SerializeField] private VoiceAbilityInput _voiceInput;
+    [Tooltip("生成・片付けを知らせる先")]
+    [SerializeField] private RunnerVoiceSync _voiceSync;
+
+    private readonly Dictionary<int, Gimmick> _spawned = new Dictionary<int, Gimmick>();
+    private GameObject _holder;
+    private GimmickPlacementPlan _plan;
+
+    public GimmickPlacementPlan Plan => _plan;
+
+    /// <summary>参照が足りているか。</summary>
+    public bool IsConfiguredFor(RunnerTrain train, LeaderSwitch leaderSwitch) =>
+        _settings != null && _stage != null && _voiceSync != null && _voiceInput != null &&
+        _train == train && _leaderSwitch == leaderSwitch;
+
+    /// <summary>設定が使えるか確認する。</summary>
+    public bool ValidateSettings(out string error)
+    {
+        if (_settings == null)
+        {
+            error = "配置の設定データが空です";
+            return false;
+        }
+
+        return _settings.Validate(out error);
+    }
+
+    /// <summary>抽選で使われうる全ての言葉を追加する。</summary>
+    public void CollectRecognitionWords(List<string> words)
+    {
+        if (_settings != null) _settings.CollectRecognitionWords(words);
+    }
+
+    /// <summary>ホストが計画を抽選する。colorSlots は参加者がいる色の番号。</summary>
+    public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, IReadOnlyList<(int id, float position)> fixedGimmicks,
+        ulong roundId, out GimmickPlacementPlan plan, out string error)
+    {
+        plan = null;
+        if (_settings == null || _stage == null)
+        {
+            error = "配置の設定が不足しています";
+            return false;
+        }
+
+        int seed = _settings.FixedSeed;
+        if (seed == 0)
+        {
+            unchecked
+            {
+                seed = (int)(DateTime.UtcNow.Ticks ^ Guid.NewGuid().GetHashCode());
+            }
+
+            if (seed == 0) seed = 1;
+        }
+
+        GimmickPlacementRules rules = _settings.CreateRules(_stage.TotalLength);
+        bool isGenerated = GimmickPlacementGenerator.TryGenerate(rules, colorSlots, fixedGimmicks, seed, roundId,
+            _settings.Signature(), out plan, out error);
+        if (isGenerated)
+        {
+            Debug.Log("[ランダム配置] 抽選しました: シード " + seed + " / " + plan.Items.Count + " 個", this);
+        }
+
+        return isGenerated;
+    }
+
+    /// <summary>受け取った計画が使えるか確認する（ゲスト用）。capacity は色表の人数。</summary>
+    public bool ValidatePlan(GimmickPlacementPlan plan, int capacity, IReadOnlyList<(int id, float position)> fixedGimmicks, out string error)
+    {
+        if (_settings == null || _stage == null || plan == null)
+        {
+            error = "配置の設定が不足しています";
+            return false;
+        }
+
+        if (plan.Signature != _settings.Signature())
+        {
+            error = "ホストと配置の設定が違います";
+            return false;
+        }
+
+        if (plan.Items.Count + fixedGimmicks.Count > MaxGimmicks)
+        {
+            error = "ギミックの数が多すぎます";
+            return false;
+        }
+
+        var ids = new HashSet<int>();
+        foreach (var fixedGimmick in fixedGimmicks) ids.Add(fixedGimmick.id);
+        float previous = 0f;
+        foreach (GimmickPlacement item in plan.Items)
+        {
+            if (item.EntryIndex < 0 || item.EntryIndex >= _settings.Entries.Count)
+            {
+                error = "候補の番号が不正です";
+                return false;
+            }
+
+            GimmickSpawnEntry entry = _settings.Entries[item.EntryIndex];
+            bool isWordValid = entry.Words.Count > 0
+                ? item.WordIndex >= 0 && item.WordIndex < entry.Words.Count
+                : item.WordIndex == -1;
+            bool isColorValid = entry.UsePlayerColor
+                ? item.ColorSlot >= 0 && item.ColorSlot < capacity
+                : item.ColorSlot == -1;
+            if (!isWordValid || !isColorValid)
+            {
+                error = "言葉または担当色の番号が不正です";
+                return false;
+            }
+
+            bool isPositionValid = !float.IsNaN(item.TrackPosition) && !float.IsInfinity(item.TrackPosition) &&
+                item.TrackPosition >= entry.Prefab.StopDistance && item.TrackPosition <= _stage.TotalLength &&
+                item.TrackPosition >= previous;
+            if (item.Id < 0 || item.Id >= MaxGimmicks || !ids.Add(item.Id) || !isPositionValid)
+            {
+                error = "番号または位置が不正です";
+                return false;
+            }
+
+            previous = item.TrackPosition;
+        }
+
+        error = null;
+        return true;
+    }
+
+    /// <summary>候補の停止距離（m）。</summary>
+    public float GetStopDistance(int entryIndex) => _settings.Entries[entryIndex].Prefab.StopDistance;
+
+    /// <summary>計画を使い始める。以前の計画のオブジェクトは片付ける。</summary>
+    public void SetPlan(GimmickPlacementPlan plan)
+    {
+        Clear();
+        _plan = plan;
+        Refresh();
+    }
+
+    /// <summary>生成済みを全て片付け、計画を空にする。</summary>
+    public void Clear()
+    {
+        foreach (KeyValuePair<int, Gimmick> pair in _spawned)
+        {
+            if (_voiceSync != null) _voiceSync.DetachGimmick(pair.Key);
+            if (pair.Value != null) Destroy(pair.Value.gameObject);
+        }
+
+        _spawned.Clear();
+        _plan = null;
+    }
+
+    private void Awake()
+    {
+        // 非アクティブな親の下で生成し、設定を入れてからステージへ移す（Awakeを設定後にするため）。
+        _holder = new GameObject("GimmickSpawnHolder");
+        _holder.SetActive(false);
+        _holder.transform.SetParent(transform, false);
+    }
+
+    private void LateUpdate()
+    {
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        if (_plan == null || _stage == null) return;
+        float leader = _stage.LeaderTrackPosition;
+        foreach (GimmickPlacement item in _plan.Items)
+        {
+            bool isVisible = item.TrackPosition < leader + _settings.SpawnAhead &&
+                item.TrackPosition > leader - _settings.KeepBehind;
+            bool exists = _spawned.TryGetValue(item.Id, out Gimmick gimmick);
+            if (isVisible && !exists)
+            {
+                Spawn(item);
+            }
+            else if (exists && item.TrackPosition <= leader - _settings.KeepBehind &&
+                (gimmick == null || gimmick.IsResolved))
+            {
+                _voiceSync.DetachGimmick(item.Id);
+                if (gimmick != null) Destroy(gimmick.gameObject);
+                _spawned.Remove(item.Id);
+            }
+        }
+    }
+
+    private void Spawn(GimmickPlacement item)
+    {
+        GimmickSpawnEntry entry = _settings.Entries[item.EntryIndex];
+        Gimmick instance = Instantiate(entry.Prefab, _holder.transform);
+        instance.name = "Gimmick_" + item.Id;
+        instance.Setup(_train, _leaderSwitch, _voiceInput, item.Id, item.TrackPosition);
+
+        if (item.WordIndex >= 0)
+        {
+            WordCondition word = instance.GetComponent<WordCondition>();
+            if (word != null) word.SetWord(entry.Words[item.WordIndex]);
+        }
+
+        if (item.ColorSlot >= 0 && _leaderSwitch.TryGetColorEntry(item.ColorSlot, out Color color, out _))
+        {
+            ColorCondition colorCondition = instance.GetComponent<ColorCondition>();
+            if (colorCondition != null) colorCondition.SetRequiredColor(color);
+        }
+
+        // ステージ直下へ移すとAwakeが走る。位置は道上の位置から決まる。
+        instance.transform.SetParent(_stage.StageRoot, false);
+        _spawned[item.Id] = instance;
+        _voiceSync.AttachGimmick(item.Id, instance);
+    }
+
+    private void OnDestroy()
+    {
+        _spawned.Clear();
+        _plan = null;
+    }
+}

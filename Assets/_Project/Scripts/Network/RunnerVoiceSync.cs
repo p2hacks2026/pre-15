@@ -12,18 +12,34 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     [SerializeField] private StageGenerator _stage;
     [Tooltip("通信で共有するギミック。番号と道上の位置を全端末でそろえる")]
     [SerializeField] private Gimmick[] _gimmicks = Array.Empty<Gimmick>();
+    [Tooltip("ランダム配置を使う場合に設定する。空なら固定配置だけ")]
+    [SerializeField] private GimmickSpawner _spawner;
     [Tooltip("担当色の順に割り当てる認識用の仮名")]
     [SerializeField] private string[] _playerNames = { "リンゴ", "ハワイ", "バナナ", "レモン" };
+
+    // 道上のギミック1個ぶんの記録。生成・片付けでGimmickの実体が変わっても、番号と位置は残る。
+    private sealed class Slot
+    {
+        public int Id;
+        public float TrackPosition;
+        public float StopDistance;
+        public Gimmick Gimmick;
+        public float StopPosition => TrackPosition - StopDistance;
+    }
 
     private readonly Dictionary<ulong, ulong> _lastSequenceByClient = new();
     private RunnerNetworkSync _network;
     private LeaderSwitch _leaderSwitch;
     private RunnerTrain _train;
     private readonly List<Gimmick> _registeredGimmicks = new();
-    private Gimmick[] _orderedGimmicks = Array.Empty<Gimmick>();
+    private readonly List<Slot> _fixedSlots = new();
+    private List<Slot> _slots = new();
+    private ulong _fixedGimmickMask;
+    private int _capacity;
     private bool _isConfigured;
     private bool _isSeeded;
     private bool _isListening;
+    private bool _isWarmedUp;
     private ulong _validGimmickMask;
     private ulong _resolvedGimmickMask;
     private ulong _lastLocalSequence;
@@ -31,7 +47,11 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public ulong OpenedObstacleMask => _resolvedGimmickMask;
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
     public bool IsRecognizerReady => _voiceInput != null && _voiceInput.IsRecognizerReady;
-    public IReadOnlyList<Gimmick> Gimmicks => _orderedGimmicks;
+    public bool HasSpawner => _spawner != null;
+    public IReadOnlyList<Gimmick> Gimmicks => _slots.Where(slot => slot.Gimmick != null).Select(slot => slot.Gimmick).ToArray();
+
+    private IReadOnlyList<(int id, float position)> FixedPositions =>
+        _fixedSlots.Select(slot => (slot.Id, slot.TrackPosition)).ToArray();
 
     // RunnerNetworkSync.Awake から Configure が先に呼ばれることがあるため、Awake ではなく初回利用時に取り込む。
     private void SeedFromInspector()
@@ -81,7 +101,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         SeedFromInspector();
         if (_voiceInput == null || _stage == null || capacity < 2 || capacity > 4 ||
             _playerNames == null || _playerNames.Length < capacity ||
-            _registeredGimmicks.Count == 0 || _registeredGimmicks.Count > 64) return false;
+            (_registeredGimmicks.Count == 0 && _spawner == null) || _registeredGimmicks.Count > 64) return false;
 
         var calls = new HashSet<string>();
         var words = new List<string>();
@@ -120,12 +140,106 @@ public sealed class RunnerVoiceSync : MonoBehaviour
                 words.Add(word);
             }
         }
+
+        if (_spawner != null)
+        {
+            // 抽選で使われうる言葉を全て登録する（認識の開始後は足せないため）。
+            string spawnerError = null;
+            if (!_spawner.IsConfiguredFor(train, leaderSwitch) || !_spawner.ValidateSettings(out spawnerError))
+            {
+                Debug.LogWarning("[発話同期] ランダム配置の設定が不正です: " + spawnerError, this);
+                return false;
+            }
+
+            var poolWords = new List<string>();
+            _spawner.CollectRecognitionWords(poolWords);
+            foreach (string word in poolWords)
+            {
+                if (!RunnerVoiceRequest.IsValid(1, word) || Normalize(word).Length == 0 ||
+                    calls.Contains(Normalize(word)))
+                {
+                    Debug.LogWarning("[発話同期] ランダム配置の言葉が使えません: " + word, this);
+                    return false;
+                }
+
+                words.Add(word);
+            }
+        }
+
         _validGimmickMask = mask;
-        _orderedGimmicks = _registeredGimmicks.OrderBy(gimmick => gimmick.TrackPosition - gimmick.StopDistance)
-            .ThenBy(gimmick => gimmick.GimmickId).ToArray();
+        _fixedGimmickMask = mask;
+        _capacity = capacity;
+        _fixedSlots.Clear();
+        foreach (Gimmick gimmick in _registeredGimmicks)
+        {
+            _fixedSlots.Add(new Slot
+            {
+                Id = gimmick.GimmickId, TrackPosition = gimmick.TrackPosition,
+                StopDistance = gimmick.StopDistance, Gimmick = gimmick
+            });
+        }
+
+        _slots = SortSlots(_fixedSlots);
         _voiceInput.AddExtraWords(words);
         _isConfigured = true;
         return true;
+    }
+
+    private static List<Slot> SortSlots(IEnumerable<Slot> slots) =>
+        slots.OrderBy(slot => slot.StopPosition).ThenBy(slot => slot.Id).ToList();
+
+    /// <summary>ホストが配置計画を抽選する。colorSlots は参加者がいる色の番号。</summary>
+    public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, ulong roundId, out GimmickPlacementPlan plan, out string error)
+    {
+        plan = null;
+        error = "ランダム配置が設定されていません";
+        return _isConfigured && _spawner != null &&
+            _spawner.TryGeneratePlan(colorSlots, FixedPositions, roundId, out plan, out error);
+    }
+
+    /// <summary>受け取った計画が使えるか確認する。</summary>
+    public bool ValidatePlan(GimmickPlacementPlan plan, out string error)
+    {
+        error = "ランダム配置が設定されていません";
+        return _isConfigured && _spawner != null && _spawner.ValidatePlan(plan, _capacity, FixedPositions, out error);
+    }
+
+    /// <summary>計画を使い始める。突破状態は空に戻り、固定配置と計画のギミックが道上に並ぶ。</summary>
+    public void ApplyPlan(GimmickPlacementPlan plan)
+    {
+        if (!_isConfigured || _spawner == null || plan == null) return;
+        var slots = new List<Slot>(_fixedSlots);
+        ulong mask = _fixedGimmickMask;
+        foreach (GimmickPlacement item in plan.Items)
+        {
+            slots.Add(new Slot
+            {
+                Id = item.Id, TrackPosition = item.TrackPosition,
+                StopDistance = _spawner.GetStopDistance(item.EntryIndex)
+            });
+            mask |= 1UL << item.Id;
+        }
+
+        _slots = SortSlots(slots);
+        _validGimmickMask = mask;
+        _resolvedGimmickMask = 0;
+        _spawner.SetPlan(plan);
+    }
+
+    /// <summary>スポナーが生成したギミックを登録する。突破済みなら見た目を反映する。</summary>
+    public void AttachGimmick(int id, Gimmick gimmick)
+    {
+        Slot slot = _slots.Find(item => item.Id == id);
+        if (slot == null) return;
+        slot.Gimmick = gimmick;
+        if (gimmick != null && (_resolvedGimmickMask & (1UL << id)) != 0) gimmick.ApplyRemoteResolved();
+    }
+
+    /// <summary>スポナーが片付けたギミックの参照を外す。番号・位置・突破状態は残る。</summary>
+    public void DetachGimmick(int id)
+    {
+        Slot slot = _slots.Find(item => item.Id == id);
+        if (slot != null && !_fixedSlots.Contains(slot)) slot.Gimmick = null;
     }
 
     public string GetPlayerName(int colorSlot) => _playerNames[colorSlot];
@@ -152,6 +266,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _isListening = listening;
         if (listening)
         {
+            _isWarmedUp = false;
             _voiceInput.Heard += HandleHeard;
             _voiceInput.SetNetworkListening(true);
         }
@@ -160,6 +275,22 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             _voiceInput.Heard -= HandleHeard;
             _voiceInput.SetNetworkListening(false);
         }
+    }
+
+    /// <summary>開始前に音声認識を先に準備する（発話はまだ受け付けない）。IsRecognizerReady で完了を見る。</summary>
+    public void WarmUpRecognizer()
+    {
+        if (!_isConfigured || _isListening || _isWarmedUp) return;
+        _isWarmedUp = true;
+        _voiceInput.SetNetworkListening(true);
+    }
+
+    /// <summary>開始しなかった場合などに、先に準備した音声認識を止める。</summary>
+    public void CancelWarmUp()
+    {
+        if (!_isWarmedUp) return;
+        _isWarmedUp = false;
+        if (!_isListening) _voiceInput.SetNetworkListening(false);
     }
 
     private void HandleHeard(VoiceHeard heard) => SubmitLocalUtterance(heard.Text);
@@ -191,7 +322,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
 
         // 一つの発話を二つの操作に使わない。呼びかけを優先し、残りは停止中の障害物へ渡す。
         if (_leaderSwitch.IsCallWord(word)) return _leaderSwitch.TrySwitchTo(word, speaker);
-        Gimmick gimmick = _orderedGimmicks.FirstOrDefault(item => item != null && item.IsWaiting && !item.IsResolved);
+        Gimmick gimmick = _slots.Select(slot => slot.Gimmick)
+            .FirstOrDefault(item => item != null && item.IsWaiting && !item.IsResolved);
         if (gimmick == null)
         {
             Debug.Log("[発話同期] 無効な呼びかけ、または判定待ちのギミックがありません: " + word, this);
@@ -206,10 +338,12 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public void TickHost(float leaderTrackPosition)
     {
         if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsPlaying || _network.IsEnding) return;
-        foreach (Gimmick gimmick in _orderedGimmicks)
+        foreach (Slot slot in _slots)
         {
-            if (gimmick == null || gimmick.IsResolved) continue;
-            if (!gimmick.IsWaiting) gimmick.TryWaitAtTrackPosition(leaderTrackPosition);
+            if ((_resolvedGimmickMask & (1UL << slot.Id)) != 0) continue;
+            // まだ生成されていない（遠い）ギミックは待つ。生成距離は停止距離より大きい。
+            Gimmick gimmick = slot.Gimmick;
+            if (gimmick != null && !gimmick.IsResolved && !gimmick.IsWaiting) gimmick.TryWaitAtTrackPosition(leaderTrackPosition);
             break;
         }
     }
@@ -219,9 +353,9 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     {
         if (!_isConfigured || _network == null || _network.IsHost || !IsValidMask(mask) ||
             (_resolvedGimmickMask & ~mask) != 0) return;
-        foreach (Gimmick gimmick in _orderedGimmicks)
-            if (gimmick != null && (mask & (1UL << gimmick.GimmickId)) != 0) gimmick.ApplyRemoteResolved();
         _resolvedGimmickMask = mask;
+        foreach (Slot slot in _slots)
+            if (slot.Gimmick != null && (mask & (1UL << slot.Id)) != 0) slot.Gimmick.ApplyRemoteResolved();
     }
 
     public void ResetRound() => ResetSession();
@@ -232,8 +366,12 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _lastSequenceByClient.Clear();
         _lastLocalSequence = 0;
         _resolvedGimmickMask = 0;
-        foreach (Gimmick gimmick in _orderedGimmicks)
-            if (gimmick != null) gimmick.ResetNetworkState();
+        foreach (Slot slot in _slots)
+            if (slot.Gimmick != null) slot.Gimmick.ResetNetworkState();
+        // 計画のギミックは片付け、固定配置だけに戻す。次の計画は ApplyPlan で入れる。
+        if (_spawner != null) _spawner.Clear();
+        _slots = SortSlots(_fixedSlots);
+        _validGimmickMask = _fixedGimmickMask;
     }
 
     private void OnDestroy()
