@@ -1,32 +1,46 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>
-/// タイトル画面（ビュー）。開始前だけ表示し、「スタート」ボタンで GameFlow に開始を頼むだけ。
-/// 判定・データの変更はしない。
-/// </summary>
+/// <summary>タイトル画面。オフライン開始とオンラインのルーム操作を接続する。</summary>
 public class TitleScreen : MonoBehaviour
 {
     [Tooltip("ゲームの流れ（空ならシーンから探す）")]
     [SerializeField] private GameFlow _gameFlow;
-
-    [Tooltip("タイトルの表示一式")]
     [SerializeField] private GameObject _panel;
-
-    [Tooltip("「スタート」ボタン")]
     [SerializeField] private Button _startButton;
-
-    [Tooltip("設定画面（空ならシーンから探す。なければ設定ボタンを使わない）")]
     [SerializeField] private SettingsScreen _settingsScreen;
-
-    [Tooltip("「設定」ボタン")]
     [SerializeField] private Button _settingsButton;
+
+    [SerializeField] private GameObject _onlineControls;
+    [SerializeField] private Button _createButton;
+    [SerializeField] private TMP_InputField _joinCodeInput;
+    [SerializeField] private Button _joinButton;
+    [SerializeField] private TMP_Text _statusText;
+
+    private OnlineRoomUI _online;
 
     private void Start()
     {
-        if (_gameFlow == null)
+        _online = FindAnyObjectByType<OnlineRoomUI>();
+        if (_gameFlow == null) _gameFlow = FindAnyObjectByType<GameFlow>();
+        if (_settingsScreen == null) _settingsScreen = FindAnyObjectByType<SettingsScreen>();
+
+        bool isOnline = _online != null;
+        if (_onlineControls != null) _onlineControls.SetActive(isOnline);
+        if (_startButton != null) _startButton.gameObject.SetActive(!isOnline);
+        if (_settingsButton != null)
         {
-            _gameFlow = FindAnyObjectByType<GameFlow>();
+            _settingsButton.interactable = _settingsScreen != null;
+            _settingsButton.onClick.AddListener(HandleSettings);
+        }
+
+        if (isOnline)
+        {
+            if (_createButton != null) _createButton.onClick.AddListener(HandleCreateRoom);
+            if (_joinButton != null) _joinButton.onClick.AddListener(HandleJoinRoom);
+            SetPanelActive(false); // 初回の表示も通信管理から受け取る。
+            return;
         }
 
         if (_gameFlow == null)
@@ -38,21 +52,7 @@ public class TitleScreen : MonoBehaviour
 
         SetPanelActive(_gameFlow.CurrentState == GameState.BeforeStart);
         _gameFlow.Started += HandleStarted;
-
-        if (_startButton != null)
-        {
-            _startButton.onClick.AddListener(_gameFlow.StartGame);
-        }
-
-        if (_settingsScreen == null)
-        {
-            _settingsScreen = FindAnyObjectByType<SettingsScreen>();
-        }
-
-        if (_settingsButton != null && _settingsScreen != null)
-        {
-            _settingsButton.onClick.AddListener(_settingsScreen.Open);
-        }
+        if (_startButton != null) _startButton.onClick.AddListener(_gameFlow.StartGame);
     }
 
     private void OnDestroy()
@@ -60,29 +60,43 @@ public class TitleScreen : MonoBehaviour
         if (_gameFlow != null)
         {
             _gameFlow.Started -= HandleStarted;
-
-            if (_startButton != null)
-            {
-                _startButton.onClick.RemoveListener(_gameFlow.StartGame);
-            }
+            if (_startButton != null) _startButton.onClick.RemoveListener(_gameFlow.StartGame);
         }
-
-        if (_settingsButton != null && _settingsScreen != null)
-        {
-            _settingsButton.onClick.RemoveListener(_settingsScreen.Open);
-        }
+        if (_settingsButton != null) _settingsButton.onClick.RemoveListener(HandleSettings);
+        if (_createButton != null) _createButton.onClick.RemoveListener(HandleCreateRoom);
+        if (_joinButton != null) _joinButton.onClick.RemoveListener(HandleJoinRoom);
     }
 
-    private void HandleStarted()
+    public void RefreshOnline(bool isVisible, bool canOperate, string status)
     {
-        SetPanelActive(false);
+        SetPanelActive(isVisible);
+        if (_createButton != null) _createButton.interactable = canOperate;
+        if (_joinButton != null) _joinButton.interactable = canOperate;
+        if (_joinCodeInput != null) _joinCodeInput.interactable = canOperate;
+        if (_settingsButton != null) _settingsButton.interactable = canOperate;
+        if (_statusText != null) _statusText.text = status;
     }
+
+    private void HandleCreateRoom()
+    {
+        if (_online != null) _ = _online.CreateRoomAsync();
+    }
+
+    private void HandleJoinRoom()
+    {
+        if (_online != null) _ = _online.JoinRoomAsync(_joinCodeInput != null ? _joinCodeInput.text : "");
+    }
+
+    private void HandleSettings()
+    {
+        if (_online != null) _online.OpenSettings();
+        else if (_settingsScreen != null) _settingsScreen.Open();
+    }
+
+    private void HandleStarted() => SetPanelActive(false);
 
     private void SetPanelActive(bool isActive)
     {
-        if (_panel != null)
-        {
-            _panel.SetActive(isActive);
-        }
+        if (_panel != null && _panel.activeSelf != isActive) _panel.SetActive(isActive);
     }
 }

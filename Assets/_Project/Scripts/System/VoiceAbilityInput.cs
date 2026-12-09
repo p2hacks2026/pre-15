@@ -33,6 +33,7 @@ public class VoiceAbilityInput : MonoBehaviour
 
     private readonly List<string> _extraWords = new List<string>();
     private VoiceMeter _meter;
+    private VoiceMeter _previewMeter;
     private VoskKeywordRecognizer _recognizer;
     private float _normalDbfs;
     private float _shoutDbfs;
@@ -42,7 +43,8 @@ public class VoiceAbilityInput : MonoBehaviour
     public event Action<VoiceHeard> Heard;
 
     /// <summary>直近のブロックの音量（dBFS）。</summary>
-    public float LiveDbfs => _meter != null ? _meter.CurrentDbfs : SilenceDbfs;
+    public float LiveDbfs => _previewMeter != null ? _previewMeter.CurrentDbfs :
+        _meter != null ? _meter.CurrentDbfs : SilenceDbfs;
 
     /// <summary>声が出ているとみなす音量（dBFS）。設定がなければ -35。</summary>
     public float VoiceThresholdDbfs => _thresholdOverride ?? (_settings != null ? _settings.VoiceThresholdDbfs : -35f);
@@ -87,7 +89,8 @@ public class VoiceAbilityInput : MonoBehaviour
         if (_isRecognitionOnly)
         {
             if (_microphone == null) _microphone = GetComponent<MicrophoneSource>();
-            if (!_isNetworkListening && _microphone != null) _microphone.enabled = false;
+            if (!_isNetworkListening && _previewMeter == null && _microphone != null)
+                _microphone.enabled = false;
             return;
         }
         StartRecognition();
@@ -98,9 +101,47 @@ public class VoiceAbilityInput : MonoBehaviour
     {
         if (!_isRecognitionOnly || _isNetworkListening == enabled) return;
         if (enabled && !isActiveAndEnabled) return;
+        if (enabled) SetMeterPreview(false);
         _isNetworkListening = enabled;
         if (enabled) StartRecognition();
         else StopRecognition();
+    }
+
+    /// <summary>認識専用モードの設定画面で、発話判定を行わずマイクの音量だけを測る。</summary>
+    public void SetMeterPreview(bool enabled)
+    {
+        if (!_isRecognitionOnly) return;
+        if (enabled)
+        {
+            if (!isActiveAndEnabled || _isNetworkListening || _recognizer != null || _previewMeter != null) return;
+            if (_microphone == null) _microphone = GetComponent<MicrophoneSource>();
+            if (_microphone == null)
+            {
+                Debug.LogWarning("[音声] マイク測定用の MicrophoneSource がありません。", this);
+                return;
+            }
+            _previewMeter = new VoiceMeter(VoiceThresholdDbfs);
+            _microphone.SamplesCaptured += OnPreviewSamplesCaptured;
+            _microphone.enabled = true;
+        }
+        else
+        {
+            if (_previewMeter == null) return;
+            if (_microphone != null)
+            {
+                _microphone.SamplesCaptured -= OnPreviewSamplesCaptured;
+                if (!_isNetworkListening && _recognizer == null) _microphone.enabled = false;
+            }
+            _previewMeter = null;
+        }
+    }
+
+    private void OnPreviewSamplesCaptured(float[] samples, int sampleRate, int channels)
+    {
+        if (_previewMeter == null) return;
+        _previewMeter.Feed(samples);
+        // 発話区間を蓄積しない。表示に使う直近の音量は残る。
+        _previewMeter.Reset();
     }
 
     private void StartRecognition()
@@ -174,11 +215,13 @@ public class VoiceAbilityInput : MonoBehaviour
 
     private void OnDisable()
     {
+        SetMeterPreview(false);
         if (_isRecognitionOnly) SetNetworkListening(false);
     }
 
     private void OnDestroy()
     {
+        SetMeterPreview(false);
         StopRecognition();
     }
 
@@ -208,6 +251,7 @@ public class VoiceAbilityInput : MonoBehaviour
     {
         _thresholdOverride = Mathf.Clamp(dbfs, -80f, 0f);
         _meter?.SetVoiceThreshold(_thresholdOverride.Value);
+        _previewMeter?.SetVoiceThreshold(_thresholdOverride.Value);
         _recognizer?.SetVoiceThreshold(_thresholdOverride.Value);
     }
 

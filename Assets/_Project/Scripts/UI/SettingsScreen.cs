@@ -31,6 +31,8 @@ public class SettingsScreen : MonoBehaviour
     [Tooltip("「戻る」ボタン")]
     [SerializeField] private Button _backButton;
 
+    public bool IsOpen => _panel != null && _panel.activeInHierarchy;
+
     private void Start()
     {
         if (_voiceInput == null)
@@ -76,6 +78,11 @@ public class SettingsScreen : MonoBehaviour
         SetPanelActive(false);
     }
 
+    private void OnDisable()
+    {
+        Close();
+    }
+
     private void OnDestroy()
     {
         if (_thresholdSlider != null)
@@ -109,11 +116,13 @@ public class SettingsScreen : MonoBehaviour
     public void Open()
     {
         SetPanelActive(true);
+        if (IsOpen && _voiceInput != null) _voiceInput.SetMeterPreview(true);
     }
 
     /// <summary>設定画面を閉じる（タイトルへ戻る）。</summary>
     public void Close()
     {
+        if (_voiceInput != null) _voiceInput.SetMeterPreview(false);
         SetPanelActive(false);
     }
 

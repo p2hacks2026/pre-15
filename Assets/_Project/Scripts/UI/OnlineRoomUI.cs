@@ -1,0 +1,150 @@
+using System;
+using System.Threading.Tasks;
+using UnityEngine;
+
+/// <summary>既存の通信処理と各画面を接続する。勝敗・参加者・開始条件は通信側が決める。</summary>
+[DisallowMultipleComponent]
+public sealed class OnlineRoomUI : MonoBehaviour
+{
+    [SerializeField] private RelaySessionController _session;
+    [SerializeField] private RunnerNetworkSync _network;
+    [SerializeField] private RunnerGameSync _game;
+    [SerializeField] private TitleScreen _title;
+    [SerializeField] private RoomWaitingScreen _waiting;
+    [SerializeField] private ResultScreen _result;
+    [SerializeField] private SettingsScreen _settings;
+
+    private bool _isConfigured;
+    private bool _isOperationRunning;
+    private string _operationError = string.Empty;
+
+    private bool IsBusy => _isOperationRunning || _session.IsBusy ||
+        _network.IsStarting || _network.IsEnding;
+    private bool HasRoom => _session.HasSession || _network.IsConnected;
+    private bool HasLiveRoom => _session.HasSession && _network.IsConnected && !_network.IsEnding;
+    private bool CanEnter => _isConfigured && !HasRoom && !IsBusy && !_settings.IsOpen;
+    private bool CanLeave => _isConfigured && _session.HasSession && !IsBusy &&
+        (!HasLiveRoom || _game.State != RunnerGameSync.Phase.Playing);
+
+    private void Awake()
+    {
+        _isConfigured = _session != null && _network != null && _game != null &&
+            _title != null && _waiting != null && _result != null && _settings != null;
+        if (!_isConfigured)
+            Debug.LogError("[オンラインUI] 通信と画面の参照を設定してください。", this);
+    }
+
+    private void LateUpdate()
+    {
+        if (_isConfigured) RefreshScreens();
+    }
+
+    public Task CreateRoomAsync() =>
+        CanEnter ? RunOperationAsync(_session.CreateRoomAsync) : Task.CompletedTask;
+
+    public Task JoinRoomAsync(string joinCode) =>
+        CanEnter ? RunOperationAsync(() => _session.JoinRoomAsync(joinCode)) : Task.CompletedTask;
+
+    public Task LeaveRoomAsync() =>
+        CanLeave ? RunOperationAsync(_session.LeaveRoomAsync) : Task.CompletedTask;
+
+    public Task StartGameAsync()
+    {
+        if (!_isConfigured || IsBusy || !HasLiveRoom || !_network.CanStart)
+            return Task.CompletedTask;
+        return RunOperationAsync(async () =>
+        {
+            if (!await _network.TryStartAsync() && this != null)
+                _operationError = "開始できませんでした。人数と同期状態を確認してください。";
+        });
+    }
+
+    public void RestartGame()
+    {
+        if (!_isConfigured || IsBusy || !HasLiveRoom || !_network.CanRestart) return;
+        _ = RunOperationAsync(() =>
+        {
+            if (!_game.TryRestart())
+                _operationError = "リスタートできませんでした。";
+            return Task.CompletedTask;
+        });
+    }
+
+    public Task ReturnToTitleAsync()
+    {
+        if (!_isConfigured || IsBusy || !HasLiveRoom || !_network.CanRestart)
+            return Task.CompletedTask;
+        return RunOperationAsync(async () =>
+        {
+            if (!await _game.TryReturnToTitleAsync() && this != null)
+                _operationError = "待機画面に戻れませんでした。もう一度お試しください。";
+        });
+    }
+
+    public void OpenSettings()
+    {
+        if (!CanEnter) return;
+        _settings.Open();
+        RefreshScreens();
+    }
+
+    private async Task RunOperationAsync(Func<Task> operation)
+    {
+        if (!_isConfigured || IsBusy) return;
+        _isOperationRunning = true;
+        _operationError = string.Empty;
+        try
+        {
+            RefreshScreens();
+            await operation();
+        }
+        catch (Exception exception)
+        {
+            if (this != null)
+            {
+                _operationError = "操作に失敗しました。もう一度お試しください。";
+                Debug.LogWarning("[オンラインUI] " + exception.Message, this);
+            }
+        }
+        finally
+        {
+            if (this != null)
+            {
+                _isOperationRunning = false;
+                RefreshScreens();
+            }
+        }
+    }
+
+    private void RefreshScreens()
+    {
+        bool hasRoom = HasRoom;
+        bool hasLiveRoom = HasLiveRoom;
+        bool isPlaying = hasLiveRoom && _game.State == RunnerGameSync.Phase.Playing;
+        bool isFinished = hasLiveRoom && _game.IsFinished;
+        bool isWaiting = hasRoom && !isPlaying && !isFinished;
+
+        // 接続と設定を同時に操作させない。設定を閉じれば未接続タイトルに戻る。
+        if (hasRoom && _settings.IsOpen) _settings.Close();
+
+        string status = _session.StatusMessage;
+        if (hasRoom) status += "\n" + _network.StatusMessage;
+        if (!string.IsNullOrEmpty(_operationError)) status += "\n" + _operationError;
+
+        _title.RefreshOnline(!hasRoom && !_settings.IsOpen, CanEnter, status);
+        _waiting.SetVisible(isWaiting);
+        if (isWaiting)
+        {
+            var members = hasLiveRoom
+                ? _network.JoinedMembers
+                : Array.Empty<RunnerSyncSnapshot.Member>();
+            _waiting.Refresh(_session.RoomCode, _session.MaxPlayers, members,
+                _network.LocalClientId, hasLiveRoom && _network.IsHost,
+                !IsBusy && hasLiveRoom && _network.CanStart, CanLeave, status);
+        }
+
+        _result.RefreshOnline(isFinished,
+            _game.State == RunnerGameSync.Phase.Cleared ? GameState.Cleared : GameState.Failed,
+            hasLiveRoom && _network.IsHost, !IsBusy && _network.CanRestart, CanLeave, status);
+    }
+}
