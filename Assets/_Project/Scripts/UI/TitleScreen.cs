@@ -16,6 +16,12 @@ public class TitleScreen : MonoBehaviour
     [Tooltip("「スタート」ボタン")]
     [SerializeField] private Button _startButton;
 
+    [Tooltip("設定画面（空ならシーンから探す。なければ設定ボタンを使わない）")]
+    [SerializeField] private SettingsScreen _settingsScreen;
+
+    [Tooltip("「設定」ボタン")]
+    [SerializeField] private Button _settingsButton;
+
     private void Start()
     {
         if (_gameFlow == null)
@@ -37,6 +43,16 @@ public class TitleScreen : MonoBehaviour
         {
             _startButton.onClick.AddListener(_gameFlow.StartGame);
         }
+
+        if (_settingsScreen == null)
+        {
+            _settingsScreen = FindAnyObjectByType<SettingsScreen>();
+        }
+
+        if (_settingsButton != null && _settingsScreen != null)
+        {
+            _settingsButton.onClick.AddListener(_settingsScreen.Open);
+        }
     }
 
     private void OnDestroy()
@@ -49,6 +65,11 @@ public class TitleScreen : MonoBehaviour
             {
                 _startButton.onClick.RemoveListener(_gameFlow.StartGame);
             }
+        }
+
+        if (_settingsButton != null && _settingsScreen != null)
+        {
+            _settingsButton.onClick.RemoveListener(_settingsScreen.Open);
         }
     }
 
