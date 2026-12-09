@@ -117,6 +117,17 @@ public class GameFlow : MonoBehaviour
     }
 
     /// <summary>
+    /// 失敗にする（化け物に追いつかれたときなど、外から呼ぶ）。終わっていれば何もしない。
+    /// </summary>
+    public void Fail()
+    {
+        if (!IsFinished)
+        {
+            Finish(GameState.Failed);
+        }
+    }
+
+    /// <summary>
     /// 結果を決め、プレイヤーと敵を止めて知らせる。以後は判定しない。
     /// </summary>
     private void Finish(GameState result)
