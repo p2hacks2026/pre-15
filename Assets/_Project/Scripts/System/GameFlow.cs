@@ -48,6 +48,14 @@ public class GameFlow : MonoBehaviour
     /// <summary>成功か失敗で終わったか。</summary>
     public bool IsFinished => CurrentState == GameState.Cleared || CurrentState == GameState.Failed;
 
+    private void Awake()
+    {
+        // 他のスクリプトの Start より前に状態を決めておく（タイトル画面が Start で参照するため）
+        bool waitForStart = _requireStart && !s_skipTitle;
+        s_skipTitle = false;
+        CurrentState = waitForStart ? GameState.BeforeStart : GameState.Playing;
+    }
+
     private void Start()
     {
         _players.AddRange(FindObjectsByType<PlayerHealth>(FindObjectsSortMode.None));
@@ -71,12 +79,8 @@ public class GameFlow : MonoBehaviour
             Debug.LogWarning("[ゲーム] シーンに ExitPoint がないため、成功の判定ができません。", this);
         }
 
-        bool waitForStart = _requireStart && !s_skipTitle;
-        s_skipTitle = false;
-
-        if (waitForStart)
+        if (CurrentState == GameState.BeforeStart)
         {
-            CurrentState = GameState.BeforeStart;
             _train = FindAnyObjectByType<RunnerTrain>();
             if (_train != null)
             {
