@@ -1,0 +1,570 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using Unity.Collections;
+using Unity.Netcode;
+using UnityEngine;
+
+/// <summary>Relay/NGOと列のロジックを接続する。表示用プレイヤーは各端末で生成する。</summary>
+[DefaultExecutionOrder(-50)]
+[RequireComponent(typeof(NetworkManager), typeof(RelaySessionController))]
+public sealed class RunnerNetworkSync : MonoBehaviour
+{
+    private const string SnapshotMessage = "RunnerSync.Snapshot.v1";
+    private const string ReadyMessage = "RunnerSync.Ready.v1";
+    private const int MinPlayers = 2;
+    private const float SendInterval = 0.05f;
+    private const float ReadyInterval = 0.5f;
+
+    [SerializeField] private RunnerTrain _train;
+    [SerializeField] private LeaderSwitch _leaderSwitch;
+    [SerializeField] private RunnerMember _runnerPrefab;
+
+    private NetworkManager _networkManager;
+    private RelaySessionController _session;
+    private CustomMessagingManager _messageManager;
+    private string _registeredMessage;
+    private readonly Dictionary<ulong, RunnerSyncSnapshot.Member> _members = new();
+    private readonly Dictionary<ulong, RunnerMember> _localMembers = new();
+    private readonly Dictionary<ulong, int> _colorSlots = new();
+    private readonly Dictionary<ulong, float> _pendingApprovals = new();
+    private readonly HashSet<ulong> _readyClients = new();
+    private readonly List<ulong> _connectionOrder = new();
+    private readonly List<ulong> _rejectedClients = new();
+    private RunnerSyncSnapshot _lastSnapshot;
+    private ulong _revision;
+    private int _nextJoinNumber;
+    private int _roomGeneration;
+    private bool _isConfigured;
+    private bool _hasConnection;
+    private bool _isStarted;
+    private bool _isStarting;
+    private bool _isEnding;
+    private bool _hasPendingSnapshot;
+    private float _nextSendTime;
+    private float _nextReadyTime;
+    private float _interpolationFrom;
+    private float _interpolationTo;
+    private float _interpolationElapsed;
+    private bool _isInterpolating;
+
+    public bool IsHost => _hasConnection && _networkManager != null && _networkManager.IsHost && _networkManager.IsConnectedClient;
+    public bool IsConnected => _hasConnection;
+    public bool IsStarted => _isStarted;
+    public bool IsStarting => _isStarting;
+    public bool IsEnding => _isEnding;
+    public bool HasSnapshot => _lastSnapshot != null;
+    public bool CanStart => IsHost && !_isStarted && !_isStarting && !_isEnding && _session.HasSession && !_session.IsBusy && CanStartCore();
+    public int PlayerCount => _members.Count;
+    public int ReadyCount => IsHost ? _readyClients.Count : 0;
+    public ulong LocalClientId => _networkManager != null ? _networkManager.LocalClientId : 0;
+    public float Distance => _train != null ? _train.DistanceTravelled : 0f;
+    public bool IsStopped => _train == null || _train.IsStopped;
+    public string StatusMessage { get; private set; } = "未接続";
+    public IReadOnlyList<RunnerSyncSnapshot.Member> OrderedMembers => _lastSnapshot?.Members ?? Array.Empty<RunnerSyncSnapshot.Member>();
+    public IReadOnlyList<RunnerSyncSnapshot.Member> JoinedMembers => _members.Values.OrderBy(member => member.JoinNumber).ToArray();
+
+    private void Awake()
+    {
+        _networkManager = GetComponent<NetworkManager>();
+        _session = GetComponent<RelaySessionController>();
+        _isConfigured = _train != null && _train.IsNetworkControlled && _train.Members.Count == 0 &&
+            _leaderSwitch != null && _runnerPrefab != null && _runnerPrefab.GetComponent<RunnerIdentity>() != null &&
+            _runnerPrefab.GetComponent<NetworkObject>() == null && _networkManager.NetworkConfig != null &&
+            _networkManager.NetworkConfig.ConnectionApproval && _networkManager.NetworkConfig.PlayerPrefab == null &&
+            !_networkManager.NetworkConfig.EnableSceneManagement && !_networkManager.NetworkConfig.AutoSpawnPlayerPrefabClientSide && ValidatePalette();
+        if (!_isConfigured)
+        {
+            StatusMessage = "RunnerSyncの設定を確認してください。";
+            Debug.LogError("[列同期] 参照・列のモード・NetworkManager・担当色の設定が不正です。", this);
+        }
+        // MPSの接続開始より先に、参加受付を設定する。
+        _networkManager.ConnectionApprovalCallback += ApproveConnection;
+        _networkManager.OnClientConnectedCallback += HandleClientConnected;
+        _networkManager.OnClientDisconnectCallback += HandleClientDisconnected;
+        if (_train != null)
+        {
+            _train.StoppedChanged += HandleStoppedChanged;
+            _train.OrderChanged += HandleOrderChanged;
+        }
+    }
+
+    private bool ValidatePalette()
+    {
+        var words = new HashSet<string>();
+        var colors = new HashSet<Color>();
+        for (int i = 0; i < _session.MaxPlayers; i++)
+        {
+            if (!_leaderSwitch.TryGetColorEntry(i, out Color color, out string word) ||
+                Encoding.UTF8.GetByteCount(word) > 61 || !words.Add(NormalizeWord(word)) || !colors.Add(color)) return false;
+            for (int channel = 0; channel < 4; channel++)
+                if (float.IsNaN(color[channel]) || color[channel] < 0f || color[channel] > 1f) return false;
+        }
+        return true;
+    }
+
+    private static string NormalizeWord(string word) => new string(word.Where(c => !char.IsWhiteSpace(c) && c != '！' && c != '!').ToArray());
+
+    private void LateUpdate()
+    {
+        if (!_isConfigured || !_networkManager.IsListening || _networkManager.ShutdownInProgress || !_networkManager.IsConnectedClient)
+        {
+            if (_hasConnection) ResetState();
+            else if (!_networkManager.IsListening) _pendingApprovals.Clear();
+            return;
+        }
+
+        if (!_hasConnection)
+        {
+            _hasConnection = true;
+            RegisterMessageHandlers();
+            if (_networkManager.IsHost)
+            {
+                _train.ConfigureNetworkHost(this);
+                StatusMessage = "待機中";
+            }
+            else StatusMessage = "初期同期中";
+        }
+        if (!ReferenceEquals(_messageManager, _networkManager.CustomMessagingManager)) RegisterMessageHandlers();
+
+        if (IsHost)
+        {
+            ReconcileHostMembers();
+            if (_isEnding)
+            {
+                if (!_session.IsBusy && _session.HasSession) _ = _session.LeaveRoomAsync();
+                return;
+            }
+            if (_isStarted && _members.Count < MinPlayers)
+            {
+                BeginEnding("2人未満のためルームを終了します。");
+                return;
+            }
+            if (_hasPendingSnapshot || Time.unscaledTime >= _nextSendTime) SendSnapshot();
+        }
+        else
+        {
+            if (!HasSnapshot && _messageManager != null && Time.unscaledTime >= _nextReadyTime)
+            {
+                // ホストの受信ハンドラーが登録されるまで再試行する。
+                using (var writer = new FastBufferWriter(1, Allocator.Temp))
+                {
+                    writer.WriteValueSafe((byte)1);
+                    _messageManager.SendNamedMessage(ReadyMessage, NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
+                }
+                _nextReadyTime = Time.unscaledTime + ReadyInterval;
+            }
+            if (_isInterpolating)
+            {
+                _interpolationElapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(_interpolationElapsed / SendInterval);
+                _train.ApplyRemoteProgress(Mathf.Lerp(_interpolationFrom, _interpolationTo, t), false);
+                _isInterpolating = t < 1f;
+            }
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (_networkManager != null)
+        {
+            _networkManager.ConnectionApprovalCallback -= ApproveConnection;
+            _networkManager.OnClientConnectedCallback -= HandleClientConnected;
+            _networkManager.OnClientDisconnectCallback -= HandleClientDisconnected;
+        }
+        if (_train != null)
+        {
+            _train.StoppedChanged -= HandleStoppedChanged;
+            _train.OrderChanged -= HandleOrderChanged;
+        }
+        ResetState();
+    }
+
+    private void ApproveConnection(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
+    {
+        ulong id = request.ClientNetworkId;
+        bool isHostSelf = id == NetworkManager.ServerClientId;
+        bool canJoin = _isConfigured && (isHostSelf || (!_isStarted && !_isStarting && !_isEnding && HasFreeSlot(id)));
+        response.Approved = canJoin;
+        response.CreatePlayerObject = false;
+        response.Pending = false;
+        if (!canJoin)
+        {
+            response.Reason = _isStarted || _isStarting || _isEnding ? "開始後は参加できません。" : "ルームに空きがありません。";
+            return;
+        }
+        if (!isHostSelf) _pendingApprovals[id] = Time.unscaledTime;
+    }
+
+    private bool HasFreeSlot(ulong requestingId)
+    {
+        // 承認済みだが接続完了前の枠も確保する。ホストの1枠を必ず含める。
+        var reserved = new HashSet<ulong> { NetworkManager.ServerClientId };
+        if (_networkManager.IsServer)
+            foreach (ulong id in _networkManager.ConnectedClientsIds) reserved.Add(id);
+        foreach (ulong id in _pendingApprovals.Keys) reserved.Add(id);
+        return reserved.Contains(requestingId) || reserved.Count < _session.MaxPlayers;
+    }
+
+    private void HandleClientConnected(ulong clientId)
+    {
+        if (!_networkManager.IsHost) return;
+        _pendingApprovals.Remove(clientId);
+        if (!_connectionOrder.Contains(clientId)) _connectionOrder.Add(clientId);
+        _hasPendingSnapshot = true;
+    }
+
+    private void HandleClientDisconnected(ulong clientId)
+    {
+        _pendingApprovals.Remove(clientId);
+        _readyClients.Remove(clientId);
+        _connectionOrder.Remove(clientId);
+        if (!IsHost || clientId == NetworkManager.ServerClientId) return;
+        RemoveMember(clientId);
+        ApplyHostRoster();
+        _hasPendingSnapshot = true;
+        if (_isStarted && _members.Count < MinPlayers) BeginEnding("2人未満のためルームを終了します。");
+    }
+
+    private void ReconcileHostMembers()
+    {
+        var connected = new HashSet<ulong>(_networkManager.ConnectedClientsIds);
+        // 完了しなかった承認枠を接続タイムアウト後に解放する。
+        float timeout = _networkManager.NetworkConfig.ClientConnectionBufferTimeout + 1f;
+        foreach (ulong id in _pendingApprovals.Keys.ToArray())
+            if (connected.Contains(id) || Time.unscaledTime - _pendingApprovals[id] > timeout) _pendingApprovals.Remove(id);
+
+        bool changed = false;
+        foreach (ulong id in _members.Keys.ToArray())
+        {
+            if (connected.Contains(id)) continue;
+            RemoveMember(id);
+            _connectionOrder.Remove(id);
+            changed = true;
+        }
+        if (_isEnding) return;
+        if (!_members.ContainsKey(NetworkManager.ServerClientId) && connected.Contains(NetworkManager.ServerClientId))
+        {
+            CreateMember(NetworkManager.ServerClientId);
+            changed = true;
+        }
+        // OnClientConnectedの順を優先し、イベントの取りこぼしは接続一覧で補完する。
+        foreach (ulong id in _networkManager.ConnectedClientsIds)
+            if (!_connectionOrder.Contains(id)) _connectionOrder.Add(id);
+        _rejectedClients.Clear();
+        foreach (ulong id in _connectionOrder.ToArray())
+        {
+            if (id == NetworkManager.ServerClientId || !connected.Contains(id) || _members.ContainsKey(id)) continue;
+            // MPS側からの開始競合も、確定前に切断して列には加えない。
+            if (_isStarted || _isStarting || _members.Count >= _session.MaxPlayers)
+            {
+                _rejectedClients.Add(id);
+                continue;
+            }
+            CreateMember(id);
+            changed = true;
+        }
+        foreach (ulong id in _rejectedClients.ToArray())
+            if (_networkManager.IsHost && _networkManager.ConnectedClientsIds.Contains(id))
+                _networkManager.DisconnectClient(id);
+        if (changed)
+        {
+            ApplyHostRoster();
+            _hasPendingSnapshot = true;
+        }
+    }
+
+    private void RegisterMessageHandlers()
+    {
+        var manager = _networkManager.CustomMessagingManager;
+        if (manager == null || ReferenceEquals(manager, _messageManager)) return;
+        UnregisterMessageHandlers();
+        _messageManager = manager;
+        if (IsHost)
+        {
+            manager.RegisterNamedMessageHandler(ReadyMessage, HandleReady);
+            _registeredMessage = ReadyMessage;
+        }
+        else
+        {
+            manager.RegisterNamedMessageHandler(SnapshotMessage, ReceiveSnapshot);
+            _registeredMessage = SnapshotMessage;
+        }
+    }
+
+    private void UnregisterMessageHandlers()
+    {
+        if (_messageManager == null) return;
+        if (_registeredMessage != null) _messageManager.UnregisterNamedMessageHandler(_registeredMessage);
+        _messageManager = null;
+        _registeredMessage = null;
+    }
+
+    private void HandleReady(ulong senderId, FastBufferReader reader)
+    {
+        if (!IsHost || senderId == NetworkManager.ServerClientId || !_members.ContainsKey(senderId) ||
+            !_networkManager.ConnectedClientsIds.Contains(senderId)) return;
+        if (!reader.TryBeginRead(1)) return;
+        reader.ReadValueSafe(out byte version);
+        if (version != 1 || reader.Position != reader.Length) return;
+        _readyClients.Add(senderId);
+        _hasPendingSnapshot = true;
+    }
+
+    private void CreateMember(ulong clientId)
+    {
+        if (_members.ContainsKey(clientId)) return;
+        int colorSlot = -1;
+        for (int i = 0; i < _session.MaxPlayers; i++)
+        {
+            if (_colorSlots.ContainsValue(i)) continue;
+            colorSlot = i;
+            break;
+        }
+        if (colorSlot < 0 || !_leaderSwitch.TryGetColorEntry(colorSlot, out Color color, out string callWord)) return;
+        int joinNumber = ++_nextJoinNumber;
+        var data = new RunnerSyncSnapshot.Member
+        {
+            ClientId = clientId, JoinNumber = joinNumber, Color = color,
+            PlayerName = new FixedString64Bytes($"プレイヤー{joinNumber}"), CallWord = new FixedString64Bytes(callWord)
+        };
+        _members.Add(clientId, data);
+        _colorSlots.Add(clientId, colorSlot);
+        CreateLocalMember(data);
+        if (clientId == NetworkManager.ServerClientId) _readyClients.Add(clientId);
+    }
+
+    private void CreateLocalMember(RunnerSyncSnapshot.Member data)
+    {
+        RunnerMember member = Instantiate(_runnerPrefab, _train.transform, false);
+        RunnerIdentity identity = member.GetComponent<RunnerIdentity>();
+        identity.SetPlayerName(data.PlayerName.ToString());
+        identity.Assign(data.Color, data.CallWord.ToString());
+        member.gameObject.name = identity.PlayerName;
+        _localMembers.Add(data.ClientId, member);
+    }
+
+    private void RemoveMember(ulong clientId)
+    {
+        _members.Remove(clientId);
+        _colorSlots.Remove(clientId);
+        _readyClients.Remove(clientId);
+        if (_localMembers.TryGetValue(clientId, out RunnerMember member))
+        {
+            _localMembers.Remove(clientId);
+            if (member != null)
+            {
+                member.gameObject.SetActive(false);
+                Destroy(member.gameObject);
+            }
+        }
+    }
+
+    private void ApplyHostRoster()
+    {
+        var joined = _members.Values.OrderBy(data => data.JoinNumber).Select(data => _localMembers[data.ClientId]).ToList();
+        // 既存の相対順序を維持し、新規参加者だけを末尾に加える。
+        var order = _train.Order.Where(joined.Contains).ToList();
+        foreach (RunnerMember member in joined)
+            if (!order.Contains(member)) order.Add(member);
+        _leaderSwitch.RefreshNetworkIdentities(joined);
+        _train.ApplyNetworkRoster(joined, order, _train.Order.Count == 0);
+    }
+
+    private RunnerSyncSnapshot BuildSnapshot()
+    {
+        var ordered = new List<RunnerSyncSnapshot.Member>(_members.Count);
+        foreach (RunnerMember member in _train.Order)
+        {
+            foreach (var pair in _localMembers)
+            {
+                if (pair.Value != member) continue;
+                ordered.Add(_members[pair.Key]);
+                break;
+            }
+        }
+        return new RunnerSyncSnapshot(++_revision, _train.DistanceTravelled, _train.IsStopped, _isStarted, ordered.ToArray());
+    }
+
+    private void SendSnapshot()
+    {
+        if (!IsHost || _isEnding || _members.Count == 0 || _messageManager == null) return;
+        RunnerSyncSnapshot snapshot = BuildSnapshot();
+        _lastSnapshot = snapshot;
+        _hasPendingSnapshot = false;
+        _nextSendTime = Time.unscaledTime + SendInterval;
+        var recipients = _readyClients.Where(id => id != NetworkManager.ServerClientId && _networkManager.ConnectedClientsIds.Contains(id)).ToList();
+        if (recipients.Count == 0) return;
+        var writer = new FastBufferWriter(RunnerSyncSnapshot.BufferSize, Allocator.Temp);
+        try
+        {
+            snapshot.Write(ref writer);
+            _messageManager.SendNamedMessage(SnapshotMessage, recipients, writer, NetworkDelivery.ReliableSequenced);
+        }
+        finally
+        {
+            writer.Dispose();
+        }
+    }
+
+    private void ReceiveSnapshot(ulong senderId, FastBufferReader reader)
+    {
+        if (IsHost || !_hasConnection || senderId != NetworkManager.ServerClientId ||
+            !RunnerSyncSnapshot.TryRead(ref reader, _session.MaxPlayers, out RunnerSyncSnapshot snapshot)) return;
+        if (!snapshot.Members.Any(member => member.ClientId == LocalClientId)) return;
+        if (_lastSnapshot != null && (snapshot.Revision <= _lastSnapshot.Revision ||
+            (_isStarted && !snapshot.IsStarted) || snapshot.Distance < _lastSnapshot.Distance)) return;
+        ApplySnapshot(snapshot);
+    }
+
+    private void ApplySnapshot(RunnerSyncSnapshot snapshot)
+    {
+        bool isFirst = !HasSnapshot;
+        bool wasStopped = _lastSnapshot == null || _lastSnapshot.IsStopped;
+        var ids = new HashSet<ulong>(snapshot.Members.Select(member => member.ClientId));
+        bool changed = false;
+        foreach (ulong id in _members.Keys.ToArray())
+        {
+            if (ids.Contains(id)) continue;
+            RemoveMember(id);
+            changed = true;
+        }
+        foreach (RunnerSyncSnapshot.Member data in snapshot.Members)
+        {
+            if (!_members.TryGetValue(data.ClientId, out RunnerSyncSnapshot.Member previous))
+            {
+                _members.Add(data.ClientId, data);
+                CreateLocalMember(data);
+                changed = true;
+            }
+            else if (previous.JoinNumber != data.JoinNumber || previous.Color != data.Color ||
+                !previous.PlayerName.Equals(data.PlayerName) || !previous.CallWord.Equals(data.CallWord))
+            {
+                _members[data.ClientId] = data;
+                RunnerIdentity identity = _localMembers[data.ClientId].GetComponent<RunnerIdentity>();
+                identity.SetPlayerName(data.PlayerName.ToString());
+                identity.Assign(data.Color, data.CallWord.ToString());
+                identity.gameObject.name = identity.PlayerName;
+                changed = true;
+            }
+        }
+        var joined = snapshot.Members.OrderBy(member => member.JoinNumber).Select(member => _localMembers[member.ClientId]).ToList();
+        var order = snapshot.Members.Select(member => _localMembers[member.ClientId]).ToList();
+        if (changed) _leaderSwitch.RefreshNetworkIdentities(joined);
+        _isStarted = snapshot.IsStarted;
+        _lastSnapshot = snapshot;
+        _train.ApplyNetworkRoster(joined, order, isFirst);
+        if (snapshot.IsStopped || isFirst || wasStopped)
+        {
+            _isInterpolating = false;
+            _train.ApplyRemoteProgress(snapshot.Distance, snapshot.IsStopped);
+        }
+        else
+        {
+            _interpolationFrom = _train.DistanceTravelled;
+            _interpolationTo = snapshot.Distance;
+            _interpolationElapsed = 0f;
+            _isInterpolating = true;
+            _train.ApplyRemoteProgress(_interpolationFrom, false);
+        }
+        StatusMessage = _isStarted ? "開始済み" : "待機中";
+    }
+
+    private bool CanStartCore()
+    {
+        if (!IsHost || _pendingApprovals.Count != 0 || _members.Count < MinPlayers || _members.Count > _session.MaxPlayers) return false;
+        var connected = _networkManager.ConnectedClientsIds;
+        return connected.Count == _members.Count && _members.Keys.All(id => connected.Contains(id) && _readyClients.Contains(id));
+    }
+
+    public async Task<bool> TryStartAsync()
+    {
+        if (!CanStart) return false;
+        int generation = _roomGeneration;
+        // 先にNGOの参加受付を閉じ、非同期のMPSロック処理中も新規接続を拒否する。
+        _isStarting = true;
+        StatusMessage = "開始準備中…";
+        try
+        {
+            bool locked = await _session.TrySetRoomLockedAsync(true);
+            if (this == null || generation != _roomGeneration || !IsHost) return false;
+            if (!locked || !CanStartCore())
+            {
+                // 人数が減った場合などは待機に戻す。ロック復旧できなければ終了する。
+                bool unlocked = await _session.TrySetRoomLockedAsync(false);
+                if (this == null || generation != _roomGeneration || !IsHost) return false;
+                if (!unlocked) BeginEnding("参加受付を復旧できなかったためルームを終了します。");
+                else StatusMessage = "開始できませんでした。人数・同期状態を確認してください。";
+                return false;
+            }
+            _isStarted = true;
+            _train.Resume(this);
+            _hasPendingSnapshot = true;
+            StatusMessage = "開始済み";
+            return true;
+        }
+        finally
+        {
+            if (this != null && generation == _roomGeneration) _isStarting = false;
+        }
+    }
+
+    public void SetPaused(bool paused)
+    {
+        if (!IsHost || !_isStarted || _isEnding) return;
+        if (paused) _train.Stop(this);
+        else _train.Resume(this);
+        _hasPendingSnapshot = true;
+    }
+
+    public bool TrySwitchLeader(ulong clientId)
+    {
+        if (!IsHost || !_isStarted || _isEnding || !_members.TryGetValue(clientId, out RunnerSyncSnapshot.Member member)) return false;
+        return _leaderSwitch.TrySwitchTo(member.CallWord.ToString());
+    }
+
+    private void HandleStoppedChanged(bool stopped) => _hasPendingSnapshot = true;
+    private void HandleOrderChanged() => _hasPendingSnapshot = true;
+
+    private void BeginEnding(string message)
+    {
+        _isEnding = true;
+        _train.Stop(this);
+        StatusMessage = message;
+    }
+
+    private void ResetState()
+    {
+        ++_roomGeneration;
+        UnregisterMessageHandlers();
+        _hasConnection = false;
+        _isStarted = false;
+        _isStarting = false;
+        _isEnding = false;
+        _lastSnapshot = null;
+        _revision = 0;
+        _nextJoinNumber = 0;
+        _nextReadyTime = 0f;
+        _nextSendTime = 0f;
+        _isInterpolating = false;
+        _pendingApprovals.Clear();
+        _connectionOrder.Clear();
+        _rejectedClients.Clear();
+        _readyClients.Clear();
+        _colorSlots.Clear();
+        if (_leaderSwitch != null) _leaderSwitch.RefreshNetworkIdentities(Array.Empty<RunnerMember>());
+        if (_train != null) _train.ResetNetworkState();
+        foreach (RunnerMember member in _localMembers.Values)
+        {
+            if (member == null) continue;
+            member.gameObject.SetActive(false);
+            Destroy(member.gameObject);
+        }
+        _localMembers.Clear();
+        _members.Clear();
+        _hasPendingSnapshot = false;
+        StatusMessage = "未接続";
+    }
+}

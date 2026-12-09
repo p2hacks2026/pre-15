@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// 列のプレイヤー1人分の担当色・色の呼び方・名前（データ）と、担当色の表示（ビュー）。
-/// 色と呼び方は LeaderSwitch が割り当てる。名前はインスペクターで入れる（通信での名前は別Issue）。
+/// 色と呼び方は LeaderSwitch または通信管理が割り当てる。
 /// </summary>
 public class RunnerIdentity : MonoBehaviour
 {
@@ -17,12 +17,15 @@ public class RunnerIdentity : MonoBehaviour
 
     /// <summary>プレイヤーの名前。</summary>
     public string PlayerName => _playerName;
-
     /// <summary>担当色。</summary>
     public Color Color { get; private set; } = Color.white;
-
     /// <summary>色の呼び方。</summary>
     public string CallWord { get; private set; } = "";
+
+    public void SetPlayerName(string playerName)
+    {
+        _playerName = playerName ?? "";
+    }
 
     /// <summary>担当色と呼び方を割り当て、見た目に反映する。</summary>
     public void Assign(Color color, string callWord)

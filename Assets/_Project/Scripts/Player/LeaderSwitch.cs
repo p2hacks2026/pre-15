@@ -3,8 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 担当色の割り当てと先頭交代（ロジック）。聞き取った言葉が誰かの色の呼び方か名前と一致したら、その人を列の先頭にする。
-/// 色の表示は RunnerIdentity、並び替えは RunnerTrain。誰が呼んでもよく、言い直しは何度でもできる。
+/// 担当色の割り当てと先頭交代（ロジック）。オフラインの割り当てを維持し、通信時は受信した担当情報を使う。
 /// </summary>
 public class LeaderSwitch : MonoBehaviour
 {
@@ -37,11 +36,9 @@ public class LeaderSwitch : MonoBehaviour
 
     private readonly Dictionary<string, RunnerMember> _membersByWord = new Dictionary<string, RunnerMember>();
     private readonly Dictionary<RunnerMember, RunnerIdentity> _identities = new Dictionary<RunnerMember, RunnerIdentity>();
+    private RunnerMember _lastNetworkLeader;
 
-    /// <summary>先頭が替わったときに呼ばれる（引数: 新しい先頭）。</summary>
     public event Action<RunnerMember> LeaderChanged;
-
-    /// <summary>今の先頭。列がなければ null。</summary>
     public RunnerMember Leader => _train != null && _train.Order.Count > 0 ? _train.Order[0] : null;
 
     private void Awake()
@@ -52,17 +49,23 @@ public class LeaderSwitch : MonoBehaviour
             return;
         }
 
-        Assign();
-
-        if (_voiceInput != null)
+        // 通信モードではホストから割り当てられた色・名前を使用する。
+        if (!_train.IsNetworkControlled)
         {
-            _voiceInput.AddExtraWords(new List<string>(_membersByWord.Keys));
+            Assign();
+            if (_voiceInput != null)
+                _voiceInput.AddExtraWords(new List<string>(_membersByWord.Keys));
         }
     }
 
     private void OnEnable()
     {
-        if (_voiceInput != null)
+        if (_train != null && _train.IsNetworkControlled)
+        {
+            _lastNetworkLeader = Leader;
+            _train.OrderChanged += HandleOrderChanged;
+        }
+        else if (_voiceInput != null)
         {
             _voiceInput.Heard += HandleHeard;
         }
@@ -70,37 +73,60 @@ public class LeaderSwitch : MonoBehaviour
 
     private void OnDisable()
     {
-        if (_voiceInput != null)
-        {
-            _voiceInput.Heard -= HandleHeard;
-        }
+        if (_train != null) _train.OrderChanged -= HandleOrderChanged;
+        if (_voiceInput != null) _voiceInput.Heard -= HandleHeard;
     }
 
-    /// <summary>指定したプレイヤーの担当色・名前。列にいなければ null。</summary>
     public RunnerIdentity GetIdentity(RunnerMember member)
     {
         return member != null && _identities.TryGetValue(member, out RunnerIdentity identity) ? identity : null;
     }
 
-    /// <summary>
-    /// 言葉が誰かの色の呼び方か名前なら、その人を先頭にして true を返す。
-    /// 表にない言葉・既に先頭の人なら何もせず false を返す。
-    /// </summary>
     public bool TrySwitchTo(string word)
     {
-        if (_train == null || !_membersByWord.TryGetValue(Normalize(word), out RunnerMember member))
-        {
+        if (_train == null || !_train.HasLocalAuthority || !_membersByWord.TryGetValue(Normalize(word), out RunnerMember member))
             return false;
-        }
-
-        if (Leader == member)
-        {
-            return false;
-        }
-
+        if (Leader == member) return false;
         _train.MoveToFront(member);
-        LeaderChanged?.Invoke(member);
+        if (Leader != member) return false;
+        // 通信時は OrderChanged から一度だけ通知する。
+        if (!_train.IsNetworkControlled) LeaderChanged?.Invoke(member);
         return true;
+    }
+
+    public bool TryGetColorEntry(int index, out Color color, out string callWord)
+    {
+        color = Color.white;
+        callWord = "";
+        if (_colors == null || index < 0 || index >= _colors.Count || _colors[index] == null) return false;
+        color = _colors[index].Color;
+        callWord = _colors[index].CallWord ?? "";
+        return Normalize(callWord).Length > 0;
+    }
+
+    /// <summary>通信時の対応表だけを更新する。色・名前を上書きしない。</summary>
+    public void RefreshNetworkIdentities(IReadOnlyList<RunnerMember> members)
+    {
+        if (_train == null || !_train.IsNetworkControlled) return;
+        _membersByWord.Clear();
+        _identities.Clear();
+        foreach (RunnerMember member in members)
+        {
+            RunnerIdentity identity = member != null ? member.GetComponent<RunnerIdentity>() : null;
+            if (identity == null) continue;
+            _identities[member] = identity;
+            Register(identity.CallWord, member);
+            Register(identity.PlayerName, member);
+        }
+    }
+
+    private void HandleOrderChanged()
+    {
+        RunnerMember leader = Leader;
+        if (_lastNetworkLeader == leader) return;
+        _lastNetworkLeader = leader;
+        // 列が空になったときは従来の非nullの先頭通知の契約を維持する。
+        if (leader != null) LeaderChanged?.Invoke(leader);
     }
 
     private void Assign()
@@ -137,17 +163,12 @@ public class LeaderSwitch : MonoBehaviour
     private void Register(string word, RunnerMember member)
     {
         string key = Normalize(word);
-        if (key.Length == 0)
-        {
-            return;
-        }
-
+        if (key.Length == 0) return;
         if (_membersByWord.TryGetValue(key, out RunnerMember existing) && existing != member)
         {
             Debug.LogWarning("[先頭交代] 呼び方か名前が重複しているので外しました: " + word, this);
             return;
         }
-
         _membersByWord[key] = member;
     }
 
@@ -158,22 +179,13 @@ public class LeaderSwitch : MonoBehaviour
 
     private static string Normalize(string word)
     {
-        if (string.IsNullOrEmpty(word))
-        {
-            return "";
-        }
-
+        if (string.IsNullOrEmpty(word)) return "";
         var builder = new System.Text.StringBuilder(word.Length);
         foreach (char c in word)
         {
-            if (char.IsWhiteSpace(c) || c == '！' || c == '!')
-            {
-                continue;
-            }
-
+            if (char.IsWhiteSpace(c) || c == '！' || c == '!') continue;
             builder.Append(c);
         }
-
         return builder.ToString();
     }
 }

@@ -14,12 +14,13 @@ using Unity.Multiplayer.PlayMode;
 [RequireComponent(typeof(NetworkManager), typeof(UnityTransport))]
 public sealed class RelaySessionController : MonoBehaviour
 {
-    internal const int MaxPlayers = 5;
-    private const int MaxClients = MaxPlayers - 1;
+    // 5人目の拒否を検証する追加Editorにも、独立した認証プロファイルを許可する。
+    private const int MaxTestClientProfiles = 4;
     private const string HostProfile = "relay-host";
     private const string ClientProfilePrefix = "relay-client-";
 
     [SerializeField] private string _environmentName = string.Empty;
+    [SerializeField, Range(2, 4)] private int _maxPlayers = 4;
 
     private NetworkManager _networkManager;
     private ISession _session;
@@ -29,6 +30,7 @@ public sealed class RelaySessionController : MonoBehaviour
     private bool _isRoomCreator;
     private bool _isSessionRemoved;
 
+    public int MaxPlayers => Mathf.Clamp(_maxPlayers, 2, 4);
     public string StatusMessage { get; private set; } = "待機中";
     public string JoinCode => _isRoomCreator && _networkManager != null && _networkManager.IsConnectedClient
         ? _session?.Code ?? string.Empty
@@ -96,6 +98,35 @@ public sealed class RelaySessionController : MonoBehaviour
         return EndRoomAsync(_isRoomCreator ? "ルームを閉じました。" : "退出しました。", _isSessionRemoved);
     }
 
+    /// <summary>ホストだけがMPS側の参加受付を変更できる。NGO側の承認は別途行う。</summary>
+    public async Task<bool> TrySetRoomLockedAsync(bool locked)
+    {
+        if (IsBusy || _session == null || !_isRoomCreator || !_session.IsHost) return false;
+        ISession session = _session;
+        _isBusy = true;
+        try
+        {
+            var host = session.AsHost();
+            host.IsLocked = locked;
+            await host.SavePropertiesAsync();
+            return this != null && _session == session && !_isSessionRemoved &&
+                _pendingEndMessage == null && _networkManager.IsConnectedClient && session.IsHost;
+        }
+        catch (Exception exception)
+        {
+            if (this != null)
+            {
+                StatusMessage = "ルームの参加受付設定に失敗しました。";
+                Debug.LogWarning($"Relayの参加受付設定に失敗しました ({GetErrorCode(exception)})。", this);
+            }
+            return false;
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
     private async Task ConnectAsync(string joinCode)
     {
         if (IsBusy || HasSession)
@@ -120,7 +151,7 @@ public sealed class RelaySessionController : MonoBehaviour
         var profile = GetAuthenticationProfile();
         if (profile == null)
         {
-            StatusMessage = $"追加Editorに {ClientProfilePrefix}1〜{ClientProfilePrefix}{MaxClients} のいずれかのPlayer Tagを設定してください。";
+            StatusMessage = $"追加Editorに {ClientProfilePrefix}1〜{ClientProfilePrefix}{MaxTestClientProfiles} のいずれかのPlayer Tagを設定してください。";
             return;
         }
 
@@ -215,7 +246,7 @@ public sealed class RelaySessionController : MonoBehaviour
 
         foreach (var tag in CurrentPlayer.Tags)
         {
-            for (var clientNumber = 1; clientNumber <= MaxClients; clientNumber++)
+            for (var clientNumber = 1; clientNumber <= MaxTestClientProfiles; clientNumber++)
             {
                 if (tag == $"{ClientProfilePrefix}{clientNumber}")
                 {
@@ -259,7 +290,8 @@ public sealed class RelaySessionController : MonoBehaviour
 
     private void OnLocalClientStopped(bool wasHost)
     {
-        if (_session != null && !_isBusy && _pendingEndMessage == null)
+        // ロック操作中に切断されても、操作完了後の後処理を予約する。
+        if (_session != null && _pendingEndMessage == null)
         {
             _pendingEndMessage = "通信が切断されました。";
         }
@@ -273,15 +305,12 @@ public sealed class RelaySessionController : MonoBehaviour
         }
 
         _isSessionRemoved = true;
-        if (!_isBusy)
-        {
-            _pendingEndMessage = "ルームから切断されました。";
-        }
+        _pendingEndMessage = "ルームから切断されました。";
     }
 
     private void OnSessionHostChanged(string playerId)
     {
-        if (_session != null && !_isBusy && playerId != _initialHostId && !_isSessionRemoved)
+        if (_session != null && playerId != _initialHostId && !_isSessionRemoved)
         {
             _pendingEndMessage = "ホストが切断されました。";
         }
@@ -319,6 +348,8 @@ public sealed class RelaySessionController : MonoBehaviour
         }
         catch (Exception exception)
         {
+            // 失敗時は自動で繰り返さず、既存の退出操作から再試行する。
+            _pendingEndMessage = null;
             StatusMessage = "ルームの後処理に失敗しました。「退出」で再試行してください。";
             if (this != null)
             {
@@ -328,6 +359,7 @@ public sealed class RelaySessionController : MonoBehaviour
         finally
         {
             await StopLocalNetworkAsync();
+            _pendingEndMessage = null;
             _isBusy = false;
         }
     }
