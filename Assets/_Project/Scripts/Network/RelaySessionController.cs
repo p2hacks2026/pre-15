@@ -35,6 +35,10 @@ public sealed class RelaySessionController : MonoBehaviour
     public string JoinCode => _isRoomCreator && _networkManager != null && _networkManager.IsConnectedClient
         ? _session?.Code ?? string.Empty
         : string.Empty;
+    /// <summary>接続中の参加者全員に表示する参加コード。既存のホスト用JoinCodeは維持する。</summary>
+    public string RoomCode => _networkManager != null && _networkManager.IsConnectedClient
+        ? _session?.Code ?? string.Empty
+        : string.Empty;
     public bool IsBusy => _isBusy || _pendingEndMessage != null ||
         (_networkManager != null && _networkManager.ShutdownInProgress);
     public bool HasSession => _session != null;
