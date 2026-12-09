@@ -10,6 +10,8 @@ using UnityEditor.SceneManagement;
 /// <summary>ゲームの状態。</summary>
 public enum GameState
 {
+    /// <summary>開始前（タイトル画面の間）</summary>
+    BeforeStart,
     /// <summary>プレイ中</summary>
     Playing,
     /// <summary>成功</summary>
@@ -24,17 +26,27 @@ public enum GameState
 /// </summary>
 public class GameFlow : MonoBehaviour
 {
+    // リスタートで読み直したときだけ、タイトルを飛ばして始めるための印（シーンをまたいで残す）
+    private static bool s_skipTitle;
+
+    [Tooltip("true ならタイトル画面で開始を待つ。false なら最初からプレイ中（タイトルのない確認シーン用）")]
+    [SerializeField] private bool _requireStart;
+
     private readonly List<PlayerHealth> _players = new List<PlayerHealth>();
     private ExitPoint _exitPoint;
+    private RunnerTrain _train;
 
     /// <summary>成功か失敗が決まった瞬間に1回だけ呼ばれる（引数: Cleared か Failed）。</summary>
     public event Action<GameState> Finished;
+
+    /// <summary>開始前からプレイ中になった瞬間に1回だけ呼ばれる。</summary>
+    public event Action Started;
 
     /// <summary>今の状態。</summary>
     public GameState CurrentState { get; private set; } = GameState.Playing;
 
     /// <summary>成功か失敗で終わったか。</summary>
-    public bool IsFinished => CurrentState != GameState.Playing;
+    public bool IsFinished => CurrentState == GameState.Cleared || CurrentState == GameState.Failed;
 
     private void Start()
     {
@@ -59,7 +71,61 @@ public class GameFlow : MonoBehaviour
             Debug.LogWarning("[ゲーム] シーンに ExitPoint がないため、成功の判定ができません。", this);
         }
 
+        bool waitForStart = _requireStart && !s_skipTitle;
+        s_skipTitle = false;
+
+        if (waitForStart)
+        {
+            CurrentState = GameState.BeforeStart;
+            _train = FindAnyObjectByType<RunnerTrain>();
+            if (_train != null)
+            {
+                _train.Stop(this);
+            }
+
+            Debug.Log("[ゲーム] 開始前(タイトル)");
+            return;
+        }
+
         Debug.Log("[ゲーム] ゲーム開始");
+    }
+
+    /// <summary>
+    /// 開始前からプレイ中にする。列を動かし始め、開始の知らせを出す。開始前以外では何もしない。
+    /// </summary>
+    public void StartGame()
+    {
+        if (CurrentState != GameState.BeforeStart)
+        {
+            return;
+        }
+
+        CurrentState = GameState.Playing;
+        if (_train != null)
+        {
+            _train.Resume(this);
+        }
+
+        Debug.Log("[ゲーム] ゲーム開始");
+        Started?.Invoke();
+    }
+
+    /// <summary>
+    /// タイトルを出さずに、最初から始め直す。
+    /// </summary>
+    public void Restart()
+    {
+        s_skipTitle = true;
+        ReloadScene();
+    }
+
+    /// <summary>
+    /// 読み込み直して、タイトルから始める。
+    /// </summary>
+    public void ReturnToTitle()
+    {
+        s_skipTitle = false;
+        ReloadScene();
     }
 
     private void OnDestroy()
@@ -180,7 +246,7 @@ public class GameFlow : MonoBehaviour
     /// <summary>
     /// 今のシーンを最初から読み込み直す。Build Settings にないシーンはエディタでの再生中だけ読み込み直せる。
     /// </summary>
-    private void Restart()
+    private void ReloadScene()
     {
         Scene scene = SceneManager.GetActiveScene();
 
