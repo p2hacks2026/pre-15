@@ -8,7 +8,7 @@ using UnityEngine;
 /// <summary>列の全状態。配列の順序が先頭からの並び順を表す。</summary>
 public sealed class RunnerSyncSnapshot
 {
-    private const byte FormatVersion = 1;
+    private const byte FormatVersion = 2;
     public const int BufferSize = 1024;
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
@@ -25,14 +25,16 @@ public sealed class RunnerSyncSnapshot
     public float Distance { get; }
     public bool IsStopped { get; }
     public bool IsStarted { get; }
+    public ulong OpenedObstacleMask { get; }
     public IReadOnlyList<Member> Members { get; }
 
-    public RunnerSyncSnapshot(ulong revision, float distance, bool stopped, bool started, Member[] members)
+    public RunnerSyncSnapshot(ulong revision, float distance, bool stopped, bool started, Member[] members, ulong openedObstacleMask = 0)
     {
         Revision = revision;
         Distance = distance;
         IsStopped = stopped;
         IsStarted = started;
+        OpenedObstacleMask = openedObstacleMask;
         Members = Array.AsReadOnly(members);
     }
 
@@ -43,6 +45,7 @@ public sealed class RunnerSyncSnapshot
         writer.WriteValueSafe(Distance);
         writer.WriteValueSafe((byte)(IsStopped ? 1 : 0));
         writer.WriteValueSafe((byte)(IsStarted ? 1 : 0));
+        writer.WriteValueSafe(OpenedObstacleMask);
         writer.WriteValueSafe(Members.Count);
         foreach (Member member in Members)
         {
@@ -72,6 +75,8 @@ public sealed class RunnerSyncSnapshot
             if (stoppedValue > 1 || startedValue > 1) return false;
             bool stopped = stoppedValue == 1;
             bool started = startedValue == 1;
+            reader.ReadValueSafe(out ulong openedObstacleMask);
+            if (!started && openedObstacleMask != 0) return false;
             reader.ReadValueSafe(out int count);
             if (revision == 0 || !IsFinite(distance) || distance < 0f || count < 1 || count > capacity ||
                 (started && count < 2) || (!started && (!stopped || distance != 0f))) return false;
@@ -101,7 +106,7 @@ public sealed class RunnerSyncSnapshot
                 };
             }
             if (!ids.Contains(NetworkManager.ServerClientId) || reader.Position != reader.Length) return false;
-            snapshot = new RunnerSyncSnapshot(revision, distance, stopped, started, members);
+            snapshot = new RunnerSyncSnapshot(revision, distance, stopped, started, members, openedObstacleMask);
             return true;
         }
         catch (OverflowException)

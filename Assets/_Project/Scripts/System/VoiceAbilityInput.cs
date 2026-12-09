@@ -25,6 +25,12 @@ public class VoiceAbilityInput : MonoBehaviour
     [Tooltip("マイクの入力。空ならこのオブジェクトから探す")]
     [SerializeField] private MicrophoneSource _microphone;
 
+    [Tooltip("通信専用。旧能力を発動せず、セッション開始後のみ認識する")]
+    [SerializeField] private bool _isRecognitionOnly;
+
+    private bool _isNetworkListening;
+    public bool IsRecognitionOnly => _isRecognitionOnly;
+
     private readonly List<string> _extraWords = new List<string>();
     private VoiceMeter _meter;
     private VoskKeywordRecognizer _recognizer;
@@ -78,13 +84,35 @@ public class VoiceAbilityInput : MonoBehaviour
 
     private void Start()
     {
-        if (_settings == null || _abilityTable == null)
+        if (_isRecognitionOnly)
+        {
+            if (_microphone == null) _microphone = GetComponent<MicrophoneSource>();
+            if (!_isNetworkListening && _microphone != null) _microphone.enabled = false;
+            return;
+        }
+        StartRecognition();
+    }
+
+    /// <summary>認識専用モードで、ルームごとに認識器・音量測定・マイクを初期化する。</summary>
+    public void SetNetworkListening(bool enabled)
+    {
+        if (!_isRecognitionOnly || _isNetworkListening == enabled) return;
+        if (enabled && !isActiveAndEnabled) return;
+        _isNetworkListening = enabled;
+        if (enabled) StartRecognition();
+        else StopRecognition();
+    }
+
+    private void StartRecognition()
+    {
+        if (_recognizer != null) return;
+        if (_settings == null || (!_isRecognitionOnly && _abilityTable == null))
         {
             Debug.LogWarning("[音声] VoiceSettings または AbilityTable が設定されていません。音声入力を使いません", this);
             return;
         }
 
-        if (_abilityActivator == null)
+        if (!_isRecognitionOnly && _abilityActivator == null)
         {
             _abilityActivator = GetComponent<AbilityActivator>();
         }
@@ -94,25 +122,21 @@ public class VoiceAbilityInput : MonoBehaviour
             _microphone = GetComponent<MicrophoneSource>();
         }
 
-        if (_abilityActivator == null || _microphone == null)
+        if ((!_isRecognitionOnly && _abilityActivator == null) || _microphone == null)
         {
             Debug.LogWarning("[音声] AbilityActivator または MicrophoneSource が見つかりません。音声入力を使いません", this);
             return;
         }
 
         var words = new List<string>();
-        foreach (AbilityEntry entry in _abilityTable.Entries)
+        if (!_isRecognitionOnly)
         {
-            if (entry == null)
+            foreach (AbilityEntry entry in _abilityTable.Entries)
             {
-                continue;
-            }
-
-            foreach (string keyword in entry.Keywords)
-            {
-                if (!string.IsNullOrWhiteSpace(keyword))
+                if (entry == null) continue;
+                foreach (string keyword in entry.Keywords)
                 {
-                    words.Add(keyword);
+                    if (!string.IsNullOrWhiteSpace(keyword)) words.Add(keyword);
                 }
             }
         }
@@ -133,16 +157,29 @@ public class VoiceAbilityInput : MonoBehaviour
             words, VoiceThresholdDbfs, _settings.EndSilenceSeconds);
         _recognizer.Start();
         _microphone.SamplesCaptured += OnSamplesCaptured;
+        if (_isRecognitionOnly) _microphone.enabled = true;
     }
 
-    private void OnDestroy()
+    private void StopRecognition()
     {
         if (_microphone != null)
         {
             _microphone.SamplesCaptured -= OnSamplesCaptured;
+            if (_isRecognitionOnly) _microphone.enabled = false;
         }
-
         _recognizer?.Dispose();
+        _recognizer = null;
+        _meter = null;
+    }
+
+    private void OnDisable()
+    {
+        if (_isRecognitionOnly) SetNetworkListening(false);
+    }
+
+    private void OnDestroy()
+    {
+        StopRecognition();
     }
 
     private void Update()
@@ -157,7 +194,7 @@ public class VoiceAbilityInput : MonoBehaviour
             Debug.LogWarning("[音声] " + message, this);
         }
 
-        while (_recognizer.TryDequeueUtterance(out string text))
+        while (_recognizer != null && _recognizer.TryDequeueUtterance(out string text))
         {
             HandleUtterance(text);
         }
@@ -192,6 +229,7 @@ public class VoiceAbilityInput : MonoBehaviour
 
     private void OnSamplesCaptured(float[] samples, int sampleRate, int channels)
     {
+        if (_meter == null || _recognizer == null) return;
         _meter.Feed(samples);
         _recognizer.Feed(samples, sampleRate, channels);
     }
@@ -208,7 +246,7 @@ public class VoiceAbilityInput : MonoBehaviour
         float passion = Mathf.InverseLerp(_normalDbfs, _shoutDbfs, dbfs);
         string keyword = RemoveWhitespace(text);
         bool activated = false;
-        if (!text.Contains(UnknownWord))
+        if (!_isRecognitionOnly && !text.Contains(UnknownWord))
         {
             activated = _abilityActivator.TryActivate(keyword, passion);
         }

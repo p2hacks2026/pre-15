@@ -82,6 +82,26 @@ public class LeaderSwitch : MonoBehaviour
         return member != null && _identities.TryGetValue(member, out RunnerIdentity identity) ? identity : null;
     }
 
+    /// <summary>既存の呼び方・名前の表に含まれるか。</summary>
+    public bool IsCallWord(string word) => _membersByWord.ContainsKey(Normalize(word));
+
+    /// <summary>発話による交代は現在の先頭だけが指示できる。</summary>
+    public bool TrySwitchTo(string word, RunnerMember speaker)
+    {
+        if (_train == null || !_train.HasLocalAuthority) return false;
+        if (speaker == null || speaker != Leader)
+        {
+            Debug.Log("[先頭交代] 拒否: 話者が先頭ではありません", this);
+            return false;
+        }
+        if (!TrySwitchTo(word))
+        {
+            Debug.Log("[先頭交代] 変化なし: 自分自身または無効な呼びかけ", this);
+            return false;
+        }
+        return true;
+    }
+
     public bool TrySwitchTo(string word)
     {
         if (_train == null || !_train.HasLocalAuthority || !_membersByWord.TryGetValue(Normalize(word), out RunnerMember member))

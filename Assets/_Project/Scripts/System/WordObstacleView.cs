@@ -28,6 +28,8 @@ public class WordObstacleView : MonoBehaviour
     private WordObstacle _obstacle;
     private float _elapsed;
     private float _startY;
+    private Collider[] _colliders;
+    private bool[] _initialColliderStates;
 
     private void Awake()
     {
@@ -43,13 +45,20 @@ public class WordObstacleView : MonoBehaviour
         }
 
         _startY = _door.localPosition.y;
+        _colliders = GetComponentsInChildren<Collider>(true);
+        _initialColliderStates = new bool[_colliders.Length];
+        for (int i = 0; i < _colliders.Length; i++) _initialColliderStates[i] = _colliders[i].enabled;
         _obstacle.Opened += HandleOpened;
-        enabled = false;
-    }
-
-    private void Start()
-    {
+        _obstacle.ViewReset += ResetView;
+        if (_obstacle.IsNetworkControlled)
+        {
+            // 通信検証の障害物はStage直下に置き、道上の位置から表示位置を決める。
+            Vector3 position = transform.localPosition;
+            position.x = _obstacle.TrackPosition;
+            transform.localPosition = position;
+        }
         ApplyLook();
+        enabled = false;
     }
 
     private void OnDestroy()
@@ -57,6 +66,7 @@ public class WordObstacleView : MonoBehaviour
         if (_obstacle != null)
         {
             _obstacle.Opened -= HandleOpened;
+            _obstacle.ViewReset -= ResetView;
         }
     }
 
@@ -92,11 +102,24 @@ public class WordObstacleView : MonoBehaviour
         }
     }
 
+    /// <summary>通信終了時、扉の見た目と当たり判定を復元する。</summary>
+    public void ResetView()
+    {
+        if (_door == null || _colliders == null) return;
+        Vector3 position = _door.localPosition;
+        position.y = _startY;
+        _door.localPosition = position;
+        for (int i = 0; i < _colliders.Length; i++)
+            if (_colliders[i] != null) _colliders[i].enabled = _initialColliderStates[i];
+        _elapsed = 0f;
+        enabled = false;
+    }
+
     private void HandleOpened(WordObstacle obstacle)
     {
-        foreach (Collider collider in GetComponentsInChildren<Collider>())
+        foreach (Collider collider in _colliders)
         {
-            collider.enabled = false;
+            if (collider != null) collider.enabled = false;
         }
 
         _elapsed = 0f;

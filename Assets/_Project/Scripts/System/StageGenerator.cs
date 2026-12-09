@@ -29,6 +29,9 @@ public class StageGenerator : MonoBehaviour
     /// <summary>道の全長（m）。</summary>
     public float TotalLength => _sequence.Count * _panelLength;
 
+    /// <summary>ステージ原点から測った先頭の道上の位置（m）。</summary>
+    public float LeaderTrackPosition => _train.DistanceTravelled + _leaderStart;
+
     private void Start()
     {
         if (_train == null)
