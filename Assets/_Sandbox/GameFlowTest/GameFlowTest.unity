@@ -130,6 +130,7 @@ GameObject:
   - component: {fileID: 61776219}
   - component: {fileID: 61776218}
   - component: {fileID: 61776217}
+  - component: {fileID: 61776220}
   m_Layer: 0
   m_Name: GameSystem
   m_TagString: Untagged
@@ -149,8 +150,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 45400e64f94385a489208600eeebe87a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GameFlow
-  _targetDeliveryCount: 3
-  _deliveryCounter: {fileID: 0}
+  _requireStart: 0
 --- !u!114 &61776218
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -178,6 +178,18 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &61776220
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 61776216}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 93aa246415fd8774fad9edb683e3a024, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LegacyGameFlowAdapter
 --- !u!1001 &608723954
 PrefabInstance:
   m_ObjectHideFlags: 0

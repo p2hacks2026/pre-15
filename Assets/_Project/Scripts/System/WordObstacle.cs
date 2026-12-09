@@ -35,6 +35,8 @@ public class WordObstacle : MonoBehaviour
     [Tooltip("マイクの声を言ったことにする人。空なら今の先頭")]
     [SerializeField] private RunnerMember _localSpeaker;
 
+    private GameFlow _gameFlow;
+
     /// <summary>開いたときに呼ばれる。</summary>
     public event Action<WordObstacle> Opened;
     public event Action ViewReset;
@@ -63,6 +65,7 @@ public class WordObstacle : MonoBehaviour
 
     private void Awake()
     {
+        _gameFlow = FindAnyObjectByType<GameFlow>();
         if (_train == null || _leaderSwitch == null)
         {
             Debug.LogWarning("[障害物] RunnerTrain または LeaderSwitch が設定されていません", this);
@@ -126,7 +129,8 @@ public class WordObstacle : MonoBehaviour
 
     private void Update()
     {
-        if (IsNetworkControlled || IsOpen || IsWaiting || _train == null)
+        if (IsNetworkControlled || IsOpen || IsWaiting || _train == null ||
+            (_gameFlow != null && _gameFlow.CurrentState != GameState.Playing))
         {
             return;
         }
@@ -145,6 +149,7 @@ public class WordObstacle : MonoBehaviour
     public bool TryWaitAtTrackPosition(float leaderTrackPosition)
     {
         if (!IsNetworkControlled || !_train.HasLocalAuthority || IsOpen || IsWaiting ||
+            (_gameFlow != null && _gameFlow.CurrentState != GameState.Playing) ||
             float.IsNaN(leaderTrackPosition) || float.IsInfinity(leaderTrackPosition) ||
             leaderTrackPosition < _trackPosition - _stopDistance) return false;
         BeginWaiting();
@@ -183,7 +188,8 @@ public class WordObstacle : MonoBehaviour
     /// </summary>
     public bool TryOpen(string word, RunnerMember speaker)
     {
-        if (_train == null || !_train.HasLocalAuthority || !IsWaiting || IsOpen)
+        if (_train == null || !_train.HasLocalAuthority || !IsWaiting || IsOpen ||
+            (_gameFlow != null && _gameFlow.CurrentState != GameState.Playing))
         {
             return false;
         }
