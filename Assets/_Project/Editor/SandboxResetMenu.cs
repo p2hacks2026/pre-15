@@ -22,6 +22,11 @@ public static class SandboxResetMenu
     private const string Title = Project + "Prefabs/UI/TitleScreen.prefab";
     private const string Result = Project + "Prefabs/UI/ResultScreen.prefab";
     private const string AbilityViewPath = Project + "Scripts/UI/AbilityView.cs";
+    private const string HealthViewPath = Project + "Scripts/UI/HealthView.cs";
+    private const string RunnerPrefab = Project + "Prefabs/Player/RunnerPlayer.prefab";
+    private const string RunnerMaterialSource = Sandbox + "/RunnerTest/M_RunnerTest_Member1.mat";
+    private const string RunnerMaterialTarget = Project + "Art/Materials/M_Runner_Member1.mat";
+    private const string RunnerMaterialGuid = "6b56adf83f3e60240a8555145e587865";
     private const string NetworkList = "Assets/DefaultNetworkPrefabs.asset";
     private const string RelayProfile = "Assets/Settings/Build Profiles/RelayValidation.asset";
     private const string VoskSource = Sandbox + "/SpeechRecognitionTest/Plugins";
@@ -62,7 +67,7 @@ public static class SandboxResetMenu
         Project + "Scripts/Player/AbilityKeyboardInput.cs",
         Project + "Scripts/Enemy/EnemyAI.cs",
         Project + "Scripts/Common/IDamageable.cs",
-        Project + "Scripts/UI/HealthView.cs",
+        HealthViewPath,
         AbilityViewPath,
         Project + "Prefabs/Player/Player.prefab",
         Project + "Prefabs/Enemy/Enemy.prefab",
@@ -111,18 +116,20 @@ public static class SandboxResetMenu
             if (plan.Blockers.Count != 0) return;
 
             if (!EditorUtility.DisplayDialog("#65 Sandbox Reset",
-                "Voskを保護し、本番の参照と設定を整理してから、Consoleに表示した旧資産を削除します。" +
+                "Voskと本番で必要なマテリアルを保護し、本番の参照と設定を整理してから、Consoleに表示した旧資産を削除します。" +
                 "\nSandboxの未コミット資産も対象です。必要なものがないことを確認してください。" +
                 "\n旧能力の6クラスと設定データは次の工程まで残します。",
                 "実行", "中止")) return;
 
             MoveVosk();
+            MoveRunnerMaterial();
             RepairNetworkList();
             RepairScenarios();
             RepairBuildScenes();
 
             Scene scene = SceneManager.GetActiveScene();
             RemovePrefabParts(scene, Hud, "AbilityView", null);
+            RemovePrefabParts(scene, Hud, "HealthView", null);
             RemovePrefabParts(scene, Title, null, "StartButton");
             RemovePrefabParts(scene, Result, null, "HintText");
             EditorSceneManager.MarkSceneDirty(scene);
@@ -180,6 +187,8 @@ public static class SandboxResetMenu
                 plan.Blockers.Add("未削除: " + string.Join(", ", plan.DeletePaths));
             if (Exists(VoskSource) || !VoskFilesPresent(VoskTarget))
                 plan.Blockers.Add("Voskの移設を確認できません。");
+            if (Exists(RunnerMaterialSource) || !IsRunnerMaterial(RunnerMaterialTarget))
+                plan.Blockers.Add("RunnerPlayerのマテリアル移設を確認できません。");
 
             EditorBuildSettingsScene[] scenes = EditorBuildSettings.globalScenes;
             if (!scenes.Any(s => s.path == ScenePath && s.enabled) ||
@@ -264,6 +273,12 @@ public static class SandboxResetMenu
             plan.Blockers.Add("Voskの移設元・移設先のどちらか一方だけが存在する必要があります。");
         else if (!VoskFilesPresent(Exists(VoskSource) ? VoskSource : VoskTarget))
             plan.Blockers.Add("Voskの必要ファイルが不足しています。");
+        if (Exists(RunnerMaterialSource) == Exists(RunnerMaterialTarget))
+            plan.Blockers.Add("RunnerPlayerのマテリアルの移設元・移設先のどちらか一方だけが存在する必要があります。");
+        else if (!IsRunnerMaterial(Exists(RunnerMaterialSource) ? RunnerMaterialSource : RunnerMaterialTarget))
+            plan.Blockers.Add("RunnerPlayerのマテリアルの種類またはGUIDが一致しません。");
+        else if (Exists(RunnerMaterialSource))
+            plan.Keep.Add("GUIDを維持して移設: " + RunnerMaterialSource + " -> " + RunnerMaterialTarget);
         if (AssetDatabase.GetAssetPath(BuildProfile.GetActiveBuildProfile()) == RelayProfile)
             plan.Blockers.Add("RelayValidationが有効です。Build Profilesで通常のプラットフォームに切り替えてください。");
         return plan;
@@ -293,7 +308,9 @@ public static class SandboxResetMenu
 
     private static bool IsPlannedRepair(string path, string dependency)
     {
-        if ((path == Hud || path == ScenePath) && dependency == AbilityViewPath) return true;
+        if ((path == Hud || path == ScenePath) &&
+            (dependency == AbilityViewPath || dependency == HealthViewPath)) return true;
+        if (path == RunnerPrefab && dependency == RunnerMaterialSource) return true;
         if (path == NetworkList && IsSandbox(dependency) &&
             dependency.EndsWith(".prefab", StringComparison.Ordinal)) return true;
         return Scenarios.Contains(path) && IsSandbox(dependency) &&
@@ -343,6 +360,29 @@ public static class SandboxResetMenu
         if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException(error);
         if (!VoskFilesPresent(VoskTarget)) throw new InvalidOperationException("Vosk移設の確認に失敗しました。");
         Debug.Log("[#65] Vosk移設: " + VoskTarget);
+    }
+
+    private static bool IsRunnerMaterial(string path) =>
+        Exists(path) && AssetDatabase.AssetPathToGUID(path) == RunnerMaterialGuid &&
+        AssetDatabase.LoadAssetAtPath<Material>(path) != null;
+
+    private static void MoveRunnerMaterial()
+    {
+        if (!Exists(RunnerMaterialSource))
+        {
+            if (!IsRunnerMaterial(RunnerMaterialTarget))
+                throw new InvalidOperationException("RunnerPlayerのマテリアルが見つかりません。");
+            return;
+        }
+        if (!IsRunnerMaterial(RunnerMaterialSource) || Exists(RunnerMaterialTarget))
+            throw new InvalidOperationException("RunnerPlayerのマテリアルの移設条件が不正です。");
+        string validation = AssetDatabase.ValidateMoveAsset(RunnerMaterialSource, RunnerMaterialTarget);
+        if (!string.IsNullOrEmpty(validation)) throw new InvalidOperationException(validation);
+        string error = AssetDatabase.MoveAsset(RunnerMaterialSource, RunnerMaterialTarget);
+        if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException(error);
+        if (!IsRunnerMaterial(RunnerMaterialTarget))
+            throw new InvalidOperationException("RunnerPlayerのマテリアルのGUID維持を確認できません。");
+        Debug.Log("[#65] マテリアル移設: " + RunnerMaterialTarget);
     }
 
     private static void RepairNetworkList()
@@ -475,7 +515,7 @@ public static class SandboxResetMenu
     {
         Debug.Log("[#65] 削除予定 (" + plan.DeletePaths.Count + "):\n" +
             string.Join("\n", plan.DeletePaths) + "\n維持・保留:\n" + string.Join("\n", plan.Keep) +
-            "\nVoskを保護し、HUD・旧UI・Netcode登録・Play Mode設定・Global Scene Listを整理します。");
+            "\nVoskとRunnerPlayerのマテリアルを保護し、HUD・旧UI・Netcode登録・Play Mode設定・Global Scene Listを整理します。");
         if (plan.Blockers.Count != 0)
             Debug.LogError("[#65] 中断条件:\n" + string.Join("\n", plan.Blockers.Distinct()));
     }
