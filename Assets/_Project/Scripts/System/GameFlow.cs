@@ -10,6 +10,8 @@ using UnityEditor.SceneManagement;
 /// <summary>ゲームの状態。</summary>
 public enum GameState
 {
+    /// <summary>開始前（タイトル画面の間）</summary>
+    BeforeStart,
     /// <summary>プレイ中</summary>
     Playing,
     /// <summary>成功</summary>
@@ -24,33 +26,47 @@ public enum GameState
 /// </summary>
 public class GameFlow : MonoBehaviour
 {
+    // リスタートで読み直したときだけ、タイトルを飛ばして始めるための印（シーンをまたいで残す）
+    private static bool s_skipTitle;
+
+    [Tooltip("true ならタイトル画面で開始を待つ。false なら最初からプレイ中（タイトルのない確認シーン用）")]
+    [SerializeField] private bool _requireStart;
+
     private readonly List<PlayerHealth> _players = new List<PlayerHealth>();
     private ExitPoint _exitPoint;
-    private bool _isNetworkControlled;
-    private bool _hasNetworkAuthority;
-    private bool _isNetworkPlaying;
+    private RunnerTrain _train;
 
     /// <summary>成功か失敗が決まった瞬間に1回だけ呼ばれる（引数: Cleared か Failed）。</summary>
     public event Action<GameState> Finished;
+
+    /// <summary>開始前からプレイ中になった瞬間に1回だけ呼ばれる。</summary>
+    public event Action Started;
 
     /// <summary>今の状態。</summary>
     public GameState CurrentState { get; private set; } = GameState.Playing;
 
     /// <summary>成功か失敗で終わったか。</summary>
-    public bool IsFinished => CurrentState != GameState.Playing;
+    public bool IsFinished => CurrentState == GameState.Cleared || CurrentState == GameState.Failed;
+
+    private void Awake()
+    {
+        // 他のスクリプトの Start より前に状態を決めておく（タイトル画面が Start で参照するため）
+        bool waitForStart = _requireStart && !s_skipTitle;
+        s_skipTitle = false;
+        CurrentState = waitForStart ? GameState.BeforeStart : GameState.Playing;
+    }
 
     private void Start()
     {
-        if (!_isNetworkControlled)
+        _players.AddRange(FindObjectsByType<PlayerHealth>(FindObjectsSortMode.None));
+        foreach (PlayerHealth player in _players)
         {
-            _players.AddRange(FindObjectsByType<PlayerHealth>(FindObjectsSortMode.None));
-            foreach (PlayerHealth player in _players)
-            {
-                player.Died += HandlePlayerDied;
-            }
+            player.Died += HandlePlayerDied;
+        }
 
-            if (_players.Count == 0)
-                Debug.LogWarning("[ゲーム] シーンに PlayerHealth がないため、失敗の判定ができません。", this);
+        if (_players.Count == 0)
+        {
+            Debug.LogWarning("[ゲーム] シーンに PlayerHealth がないため、失敗の判定ができません。", this);
         }
 
         _exitPoint = FindAnyObjectByType<ExitPoint>();
@@ -63,7 +79,57 @@ public class GameFlow : MonoBehaviour
             Debug.LogWarning("[ゲーム] シーンに ExitPoint がないため、成功の判定ができません。", this);
         }
 
-        if (!_isNetworkControlled) Debug.Log("[ゲーム] ゲーム開始");
+        if (CurrentState == GameState.BeforeStart)
+        {
+            _train = FindAnyObjectByType<RunnerTrain>();
+            if (_train != null)
+            {
+                _train.Stop(this);
+            }
+
+            Debug.Log("[ゲーム] 開始前(タイトル)");
+            return;
+        }
+
+        Debug.Log("[ゲーム] ゲーム開始");
+    }
+
+    /// <summary>
+    /// 開始前からプレイ中にする。列を動かし始め、開始の知らせを出す。開始前以外では何もしない。
+    /// </summary>
+    public void StartGame()
+    {
+        if (CurrentState != GameState.BeforeStart)
+        {
+            return;
+        }
+
+        CurrentState = GameState.Playing;
+        if (_train != null)
+        {
+            _train.Resume(this);
+        }
+
+        Debug.Log("[ゲーム] ゲーム開始");
+        Started?.Invoke();
+    }
+
+    /// <summary>
+    /// タイトルを出さずに、最初から始め直す。
+    /// </summary>
+    public void Restart()
+    {
+        s_skipTitle = true;
+        ReloadScene();
+    }
+
+    /// <summary>
+    /// 読み込み直して、タイトルから始める。
+    /// </summary>
+    public void ReturnToTitle()
+    {
+        s_skipTitle = false;
+        ReloadScene();
     }
 
     private void OnDestroy()
@@ -84,7 +150,6 @@ public class GameFlow : MonoBehaviour
 
     private void Update()
     {
-        if (_isNetworkControlled) return; // 通信時はホストの操作に任せる。
         // 終わった後だけ、Rキーで最初からやり直す
         if (IsFinished && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
         {
@@ -92,20 +157,9 @@ public class GameFlow : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 失敗にする（化け物に追いつかれたときなど、外から呼ぶ）。終わっていれば何もしない。
-    /// </summary>
-    public void Fail()
-    {
-        if (CanDecideResult)
-        {
-            Finish(GameState.Failed);
-        }
-    }
-
     private void HandleExitReached()
     {
-        if (CanDecideResult)
+        if (!IsFinished)
         {
             Finish(GameState.Cleared);
         }
@@ -113,7 +167,7 @@ public class GameFlow : MonoBehaviour
 
     private void HandlePlayerDied()
     {
-        if (!_isNetworkControlled && !IsFinished && AreAllPlayersDead())
+        if (!IsFinished && AreAllPlayersDead())
         {
             Finish(GameState.Failed);
         }
@@ -133,49 +187,24 @@ public class GameFlow : MonoBehaviour
     }
 
     /// <summary>
+    /// 失敗にする（化け物に追いつかれたときなど、外から呼ぶ）。終わっていれば何もしない。
+    /// </summary>
+    public void Fail()
+    {
+        if (!IsFinished)
+        {
+            Finish(GameState.Failed);
+        }
+    }
+
+    /// <summary>
     /// 結果を決め、プレイヤーと敵を止めて知らせる。以後は判定しない。
     /// </summary>
-    private bool CanDecideResult => !IsFinished &&
-        (!_isNetworkControlled || (_hasNetworkAuthority && _isNetworkPlaying));
-
-    /// <summary>通信時はホストの判定だけを有効にする。</summary>
-    public void SetNetworkControlled(bool enabled, bool hasAuthority)
-    {
-        _isNetworkControlled = enabled;
-        _hasNetworkAuthority = enabled && hasAuthority;
-        if (enabled && !hasAuthority) _isNetworkPlaying = false;
-    }
-
-    public void SetNetworkPlaying(bool playing)
-    {
-        if (_isNetworkControlled) _isNetworkPlaying = playing && !IsFinished;
-    }
-
-    /// <summary>ゲストで確定済みの結果を一度だけ反映する。</summary>
-    public void ApplyNetworkResult(GameState state)
-    {
-        if (!_isNetworkControlled || _hasNetworkAuthority || IsFinished ||
-            (state != GameState.Cleared && state != GameState.Failed)) return;
-        Finish(state);
-    }
-
-    /// <summary>シーンの再読込なしで次のプレイに備える。</summary>
-    public void ResetNetworkRound()
-    {
-        if (!_isNetworkControlled) return;
-        _isNetworkPlaying = false;
-        CurrentState = GameState.Playing;
-    }
-
     private void Finish(GameState result)
     {
         CurrentState = result;
-        _isNetworkPlaying = false;
-        if (!_isNetworkControlled)
-        {
-            StopPlayers();
-            StopEnemies();
-        }
+        StopPlayers();
+        StopEnemies();
 
         string resultLabel = result == GameState.Cleared ? "成功" : "失敗";
         Debug.Log($"[ゲーム] ゲーム終了: {resultLabel}");
@@ -221,7 +250,7 @@ public class GameFlow : MonoBehaviour
     /// <summary>
     /// 今のシーンを最初から読み込み直す。Build Settings にないシーンはエディタでの再生中だけ読み込み直せる。
     /// </summary>
-    private void Restart()
+    private void ReloadScene()
     {
         Scene scene = SceneManager.GetActiveScene();
 
