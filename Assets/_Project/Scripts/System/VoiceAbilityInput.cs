@@ -36,6 +36,7 @@ public class VoiceAbilityInput : MonoBehaviour
     private VoskKeywordRecognizer _recognizer;
     private float _normalDbfs;
     private float _shoutDbfs;
+    private float? _thresholdOverride;
 
     /// <summary>発話を1回聞き取るたびに呼ばれる。能力が発動しなかった場合も届く。</summary>
     public event Action<VoiceHeard> Heard;
@@ -44,7 +45,7 @@ public class VoiceAbilityInput : MonoBehaviour
     public float LiveDbfs => _meter != null ? _meter.CurrentDbfs : SilenceDbfs;
 
     /// <summary>声が出ているとみなす音量（dBFS）。設定がなければ -35。</summary>
-    public float VoiceThresholdDbfs => _settings != null ? _settings.VoiceThresholdDbfs : -35f;
+    public float VoiceThresholdDbfs => _thresholdOverride ?? (_settings != null ? _settings.VoiceThresholdDbfs : -35f);
 
     /// <summary>いまのパッション0%の音量（dBFS）。</summary>
     public float NormalDbfs => _normalDbfs;
@@ -150,10 +151,10 @@ public class VoiceAbilityInput : MonoBehaviour
 
         _normalDbfs = _settings.NormalVoiceDbfs;
         _shoutDbfs = _settings.ShoutVoiceDbfs;
-        _meter = new VoiceMeter(_settings.VoiceThresholdDbfs);
+        _meter = new VoiceMeter(VoiceThresholdDbfs);
         _recognizer = new VoskKeywordRecognizer(
             Path.Combine(Application.streamingAssetsPath, _settings.ModelFolderName),
-            words, _settings.VoiceThresholdDbfs, _settings.EndSilenceSeconds);
+            words, VoiceThresholdDbfs, _settings.EndSilenceSeconds);
         _recognizer.Start();
         _microphone.SamplesCaptured += OnSamplesCaptured;
         if (_isRecognitionOnly) _microphone.enabled = true;
@@ -197,6 +198,17 @@ public class VoiceAbilityInput : MonoBehaviour
         {
             HandleUtterance(text);
         }
+    }
+
+    /// <summary>
+    /// 実行中だけ、声が出ているとみなす音量（dBFS、-80〜0）を差し替える（設定のデータは書き換えない）。
+    /// 開始前に呼んでも、開始時にこの値を使う。
+    /// </summary>
+    public void SetVoiceThreshold(float dbfs)
+    {
+        _thresholdOverride = Mathf.Clamp(dbfs, -80f, 0f);
+        _meter?.SetVoiceThreshold(_thresholdOverride.Value);
+        _recognizer?.SetVoiceThreshold(_thresholdOverride.Value);
     }
 
     /// <summary>
