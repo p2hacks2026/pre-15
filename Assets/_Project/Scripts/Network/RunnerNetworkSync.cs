@@ -17,7 +17,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     private const string ReadyMessage = "RunnerSync.Ready.v3";
     private const string PlacementMessage = "RunnerSync.Placement.v1";
     private const string PlacementAckMessage = "RunnerSync.PlacementAck.v1";
-    private const float PlacementTimeout = 15f;
+    private const float PlacementTimeout = 30f;
     private const int MinPlayers = 2;
     private const float SendInterval = 0.05f;
     private const float ReadyInterval = 0.5f;
@@ -458,14 +458,29 @@ public sealed class RunnerNetworkSync : MonoBehaviour
             if (this == null || generation != _roomGeneration || !IsHost || _isEnding) return (false, "中断しました");
             if (Time.unscaledTime > deadline)
             {
+                string missing = DescribeMissingPlacement();
                 FailPlacement();
-                return (false, "全員の音声認識の準備が完了しませんでした。もう一度お試しください。");
+                Debug.LogWarning("[ランダム配置] 準備が完了しませんでした: " + missing, this);
+                return (false, "全員の音声認識の準備が完了しませんでした(" + missing + ")。もう一度お試しください。");
             }
             await Task.Yield();
         }
 
         _awaitingPlacementRound = 0;
         return (true, null);
+    }
+
+    // 準備が整っていない相手を示す（原因の切り分け用）。
+    private string DescribeMissingPlacement()
+    {
+        var missing = new List<string>();
+        if (!_voiceSync.IsRecognizerReady) missing.Add("ホストの音声認識");
+        foreach (KeyValuePair<ulong, RunnerSyncSnapshot.Member> pair in _members)
+        {
+            if (pair.Key != NetworkManager.ServerClientId && !_placementAcks.Contains(pair.Key))
+                missing.Add(pair.Value.PlayerName.ToString() + "の応答");
+        }
+        return string.Join("、", missing);
     }
 
     private void FailPlacement()
