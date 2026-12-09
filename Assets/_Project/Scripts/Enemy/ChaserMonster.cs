@@ -40,6 +40,8 @@ public class ChaserMonster : MonoBehaviour
     private float _nextLogTime;
     private bool _stopped;
     private bool _warnedNoTrain;
+    private bool _isNetworkControlled;
+    private bool _hasHostSimulation;
 
     /// <summary>追いついた瞬間に1回だけ呼ばれる。</summary>
     public event Action Caught;
@@ -90,7 +92,7 @@ public class ChaserMonster : MonoBehaviour
 
     private void Update()
     {
-        if (HasCaught || _stopped)
+        if (HasCaught || _stopped || (_isNetworkControlled && !_hasHostSimulation))
         {
             return;
         }
@@ -123,8 +125,7 @@ public class ChaserMonster : MonoBehaviour
         Gap = Mathf.Clamp(Gap + (trainSpeed - CurrentSpeed) * dt, 0f, _maxGap);
 
         // 見た目だけ、最後尾の後ろに差の分だけ置く
-        Transform tail = _train.Order[_train.Order.Count - 1].transform;
-        transform.position = tail.position + _backDirection.normalized * Gap;
+        if (!_isNetworkControlled) ApplyPosition();
 
         LogStatus();
 
@@ -132,6 +133,53 @@ public class ChaserMonster : MonoBehaviour
         {
             Catch();
         }
+    }
+
+    private void LateUpdate()
+    {
+        if (_isNetworkControlled) ApplyPosition();
+    }
+
+    private void ApplyPosition()
+    {
+        if (_train == null || _train.Order.Count == 0) return;
+        Transform tail = _train.Order[_train.Order.Count - 1].transform;
+        transform.position = tail.position + _backDirection.normalized * Gap;
+    }
+
+    public void SetNetworkControlled(bool enabled)
+    {
+        _isNetworkControlled = enabled;
+        _hasHostSimulation = false;
+    }
+
+    public void SetHostSimulation(bool enabled)
+    {
+        _hasHostSimulation = _isNetworkControlled && enabled;
+    }
+
+    /// <summary>ゲストはホストが確定した距離を反映するだけ。追いつき判定は行わない。</summary>
+    public void ApplyRemoteState(float gap, float elapsedTime, float speed, bool caught)
+    {
+        if (!_isNetworkControlled || _hasHostSimulation) return;
+        Gap = gap;
+        ElapsedTime = elapsedTime;
+        CurrentSpeed = speed;
+        HasCaught = caught;
+        ApplyPosition();
+    }
+
+    public void ResetRound()
+    {
+        if (!_isNetworkControlled) return;
+        Gap = Mathf.Min(_startGap, _maxGap);
+        CurrentSpeed = _minSpeed;
+        ElapsedTime = 0f;
+        HasCaught = false;
+        _stopped = false;
+        _nextLogTime = 0f;
+        _warnedNoTrain = false;
+        ApplyPosition();
     }
 
     /// <summary>追いついたので、知らせて失敗にする。</summary>

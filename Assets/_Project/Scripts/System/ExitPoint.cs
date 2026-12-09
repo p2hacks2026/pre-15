@@ -14,6 +14,25 @@ public class ExitPoint : MonoBehaviour
     [Tooltip("届いたかを見る列（空ならシーンから探す）")]
     [SerializeField] private RunnerTrain _train;
 
+    private bool _isNetworkControlled;
+    private bool _hasHostSimulation;
+
+    public void SetNetworkControlled(bool enabled)
+    {
+        _isNetworkControlled = enabled;
+        _hasHostSimulation = false;
+    }
+
+    public void SetHostSimulation(bool enabled)
+    {
+        _hasHostSimulation = _isNetworkControlled && enabled;
+    }
+
+    public void ResetRound()
+    {
+        if (_isNetworkControlled) HasReached = false;
+    }
+
     /// <summary>列の最後尾まで出口に届いた瞬間に1回だけ呼ばれる。</summary>
     public event Action Reached;
 
@@ -38,7 +57,7 @@ public class ExitPoint : MonoBehaviour
 
     private void Update()
     {
-        if (HasReached || _train == null)
+        if (HasReached || _train == null || (_isNetworkControlled && !_hasHostSimulation))
         {
             return;
         }
