@@ -20,11 +20,12 @@ public enum GameState
 
 /// <summary>
 /// ゲームの流れ（ロジック）。死亡の知らせを受けて失敗を判定し、
-/// 終わったらプレイヤーと敵を止めて知らせを出す。成功は脱出の実装で追加する。表示は受け取る側が行う。
+/// 終わったらプレイヤーと敵を止めて知らせを出す。成功は脱出地点の知らせで判定する。表示は受け取る側が行う。
 /// </summary>
 public class GameFlow : MonoBehaviour
 {
     private readonly List<PlayerHealth> _players = new List<PlayerHealth>();
+    private ExitPoint _exitPoint;
 
     /// <summary>成功か失敗が決まった瞬間に1回だけ呼ばれる（引数: Cleared か Failed）。</summary>
     public event Action<GameState> Finished;
@@ -48,11 +49,26 @@ public class GameFlow : MonoBehaviour
             Debug.LogWarning("[ゲーム] シーンに PlayerHealth がないため、失敗の判定ができません。", this);
         }
 
+        _exitPoint = FindAnyObjectByType<ExitPoint>();
+        if (_exitPoint != null)
+        {
+            _exitPoint.Reached += HandleExitReached;
+        }
+        else
+        {
+            Debug.LogWarning("[ゲーム] シーンに ExitPoint がないため、成功の判定ができません。", this);
+        }
+
         Debug.Log("[ゲーム] ゲーム開始");
     }
 
     private void OnDestroy()
     {
+        if (_exitPoint != null)
+        {
+            _exitPoint.Reached -= HandleExitReached;
+        }
+
         foreach (PlayerHealth player in _players)
         {
             if (player != null)
@@ -68,6 +84,14 @@ public class GameFlow : MonoBehaviour
         if (IsFinished && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
         {
             Restart();
+        }
+    }
+
+    private void HandleExitReached()
+    {
+        if (!IsFinished)
+        {
+            Finish(GameState.Cleared);
         }
     }
 

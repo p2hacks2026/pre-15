@@ -50,6 +50,9 @@ public class RunnerTrain : MonoBehaviour
     /// <summary>最初に登録された並び順。確認用に「誰を先頭にするか」を指すのに使う。</summary>
     public IReadOnlyList<RunnerMember> Members => _members;
 
+    /// <summary>列の長さ（m）。先頭から最後尾までの間隔の合計。</summary>
+    public float Length => Mathf.Max(0, _order.Count - 1) * _spacing;
+
     /// <summary>列の中心（ワールド座標）。並び順が変わっても動かない。</summary>
     public Vector3 CenterPosition
     {
