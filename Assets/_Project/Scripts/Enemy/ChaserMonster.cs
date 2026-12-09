@@ -97,6 +97,12 @@ public class ChaserMonster : MonoBehaviour
             return;
         }
 
+        // タイトル画面の間は動かない
+        if (_gameFlow != null && _gameFlow.CurrentState == GameState.BeforeStart)
+        {
+            return;
+        }
+
         if (_train == null || _train.Order.Count == 0)
         {
             if (!_warnedNoTrain)
