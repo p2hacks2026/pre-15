@@ -184,8 +184,6 @@ GameObject:
   - component: {fileID: 1156543800205223831}
   - component: {fileID: 4657942706727204603}
   - component: {fileID: 8363518398036147105}
-  - component: {fileID: 3572641059659634106}
-  - component: {fileID: 6199884397186593916}
   m_Layer: 0
   m_Name: HUD
   m_TagString: Untagged
@@ -260,38 +258,6 @@ MonoBehaviour:
   m_DefaultSpriteDPI: 96
   m_DynamicPixelsPerUnit: 1
   m_PresetInfoIsWorld: 0
---- !u!114 &3572641059659634106
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5439261444527652447}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f4a4079f28013834bb4753a8be0963fb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::HealthView
-  _playerHealth: {fileID: 0}
-  _fillImage: {fileID: 0}
-  _valueText: {fileID: 0}
---- !u!114 &6199884397186593916
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5439261444527652447}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 227b9481906edf443844ef56ecd8a51b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::AbilityView
-  _abilityActivator: {fileID: 0}
-  _keywordText: {fileID: 0}
-  _keywordDisplaySeconds: 2
-  _passionFillImage: {fileID: 0}
-  _passionText: {fileID: 0}
 --- !u!1 &6211740982259625393
 GameObject:
   m_ObjectHideFlags: 0

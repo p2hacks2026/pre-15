@@ -1012,17 +1012,9 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: 3572641059659634106, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
-      propertyPath: m_Enabled
-      value: 0
-      objectReference: {fileID: 0}
     - target: {fileID: 5439261444527652447, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
       propertyPath: m_Name
       value: HUD
-      objectReference: {fileID: 0}
-    - target: {fileID: 6199884397186593916, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
-      propertyPath: m_Enabled
-      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6211740982259625393, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
       propertyPath: m_IsActive
@@ -1539,6 +1531,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 1605087193221859479, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
+      objectReference: {fileID: 0}
     - target: {fileID: 2119795496165789995, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_Name
       value: TitleScreen
@@ -1554,6 +1550,10 @@ PrefabInstance:
     - target: {fileID: 4349725801403952187, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_AdditionalShaderChannelsFlag
       value: 25
+      objectReference: {fileID: 0}
+    - target: {fileID: 5984465698913115559, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
       objectReference: {fileID: 0}
     - target: {fileID: 8435332657042503761, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_Pivot.x
