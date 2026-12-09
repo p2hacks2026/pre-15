@@ -49,14 +49,14 @@ public class RunnerTrain : MonoBehaviour
     /// <summary>進む速さ（m/秒）。</summary>
     public float Speed => _speed;
 
+    /// <summary>先頭から最後尾までの距離（m）。</summary>
+    public float Length => Mathf.Max(0, _order.Count - 1) * _spacing;
+
     /// <summary>今の並び順（先頭が0番目）。</summary>
     public IReadOnlyList<RunnerMember> Order => _order;
 
     /// <summary>参加順。確認用に「誰を先頭にするか」を指すのに使う。</summary>
     public IReadOnlyList<RunnerMember> Members => _members;
-
-    /// <summary>列の長さ（m）。先頭から最後尾までの間隔の合計。</summary>
-    public float Length => Mathf.Max(0, _order.Count - 1) * _spacing;
 
     /// <summary>列の中心（ワールド座標）。並び順が変わっても動かない。</summary>
     public Vector3 CenterPosition
@@ -173,7 +173,11 @@ public class RunnerTrain : MonoBehaviour
         var orderSet = new HashSet<RunnerMember>(order);
         if (memberSet.Contains(null) || memberSet.Count != members.Count ||
             orderSet.Count != order.Count || !memberSet.SetEquals(orderSet)) return;
-        if (SameOrder(_members, members) && SameOrder(_order, order)) return;
+        if (SameOrder(_members, members) && SameOrder(_order, order))
+        {
+            if (immediate) ApplySlots(true);
+            return;
+        }
         var oldMembers = new HashSet<RunnerMember>(_members);
         _members.Clear();
         _members.AddRange(members);
@@ -197,6 +201,18 @@ public class RunnerTrain : MonoBehaviour
         bool wasStopped = IsStopped;
         DistanceTravelled = Mathf.Clamp(distance, 0f, _maxDistance);
         _isRemoteStopped = stopped;
+        NotifyStoppedChanged(wasStopped);
+    }
+
+    /// <summary>接続・参加者を保ったまま、距離と停止要求を初期化する。</summary>
+    public void ResetRound()
+    {
+        if (!_isNetworkControlled) return;
+        bool wasStopped = IsStopped;
+        DistanceTravelled = 0f;
+        _stopRequesters.Clear();
+        _isRemoteStopped = true;
+        ApplySlots(true);
         NotifyStoppedChanged(wasStopped);
     }
 
