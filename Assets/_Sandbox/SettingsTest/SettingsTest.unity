@@ -606,6 +606,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 125243638514694985, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
+      propertyPath: m_AnchorMax.y
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 444064687230690300, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
       propertyPath: m_Name
       value: SettingsScreen
@@ -689,6 +693,42 @@ PrefabInstance:
     - target: {fileID: 1321834095872303433, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1406990394083099136, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
+      propertyPath: m_AdditionalShaderChannelsFlag
+      value: 25
+      objectReference: {fileID: 0}
+    - target: {fileID: 1611236638720960358, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
+      propertyPath: m_AnchorMax.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3106425052916692951, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
+      propertyPath: m_AnchorMax.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3817861822732106641, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
+      objectReference: {fileID: 0}
+    - target: {fileID: 3852468920033100528, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
+      propertyPath: m_AnchorMax.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3886869519880916635, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
+      objectReference: {fileID: 0}
+    - target: {fileID: 4782854048957448375, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
+      objectReference: {fileID: 0}
+    - target: {fileID: 5692102396878192546, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
+      objectReference: {fileID: 0}
+    - target: {fileID: 5818923131204421868, guid: 9fc634d5c8e9d014893ebe8b0db90b40, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -1166,9 +1206,25 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 1605087193221859479, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
+      objectReference: {fileID: 0}
     - target: {fileID: 2119795496165789995, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_Name
       value: TitleScreen
+      objectReference: {fileID: 0}
+    - target: {fileID: 2248263263139059376, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
+      objectReference: {fileID: 0}
+    - target: {fileID: 4349725801403952187, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
+      propertyPath: m_AdditionalShaderChannelsFlag
+      value: 25
+      objectReference: {fileID: 0}
+    - target: {fileID: 5984465698913115559, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
       objectReference: {fileID: 0}
     - target: {fileID: 8435332657042503761, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_Pivot.x
