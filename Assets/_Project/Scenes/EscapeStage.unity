@@ -1307,10 +1307,6 @@ PrefabInstance:
       propertyPath: m_IsActive
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: 6541015578281721666, guid: 9e94dab8ef3ceec48aa21b39e0c337f9, type: 3}
-      propertyPath: _gameFlow
-      value: 
-      objectReference: {fileID: 2072167007}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -1358,10 +1354,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::VoiceAbilityInput
   _settings: {fileID: 11400000, guid: a937ebb2ec58f2b41ab6ed044d82f1ad, type: 2}
-  _abilityTable: {fileID: 0}
-  _abilityActivator: {fileID: 0}
   _microphone: {fileID: 1289123250}
-  _isRecognitionOnly: 1
 --- !u!114 &1289123250
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1539,14 +1532,6 @@ PrefabInstance:
       propertyPath: m_Name
       value: TitleScreen
       objectReference: {fileID: 0}
-    - target: {fileID: 2442650067197226295, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
-      propertyPath: _gameFlow
-      value: 
-      objectReference: {fileID: 2072167007}
-    - target: {fileID: 2442650067197226295, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
-      propertyPath: _settingsScreen
-      value: 
-      objectReference: {fileID: 1582323657}
     - target: {fileID: 4349725801403952187, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_AdditionalShaderChannelsFlag
       value: 25
@@ -1839,7 +1824,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 45400e64f94385a489208600eeebe87a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GameFlow
-  _requireStart: 1
 --- !u!4 &2072167008
 Transform:
   m_ObjectHideFlags: 0
