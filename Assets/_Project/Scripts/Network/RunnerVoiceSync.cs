@@ -25,13 +25,10 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     private ulong _validObstacleMask;
     private ulong _openedObstacleMask;
     private ulong _lastLocalSequence;
-    private string _lastLocalWord = "";
 
     public ulong OpenedObstacleMask => _openedObstacleMask;
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
     public bool IsRecognizerReady => _voiceInput != null && _voiceInput.IsRecognizerReady;
-    public string LastLocalWord => _lastLocalWord;
-    public ulong LastLocalSequence => _lastLocalSequence;
     public IReadOnlyList<WordObstacle> Obstacles => _orderedObstacles;
 
     /// <summary>接続前に設定を検証し、認識語を登録する。</summary>
@@ -40,7 +37,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _network = network;
         _train = train;
         _leaderSwitch = leaderSwitch;
-        if (_voiceInput == null || !_voiceInput.IsRecognitionOnly || _stage == null || capacity < 2 || capacity > 4 ||
+        if (_voiceInput == null || _stage == null || capacity < 2 || capacity > 4 ||
             _playerNames == null || _playerNames.Length < capacity ||
             _obstacles == null || _obstacles.Length == 0 || _obstacles.Length > 64) return false;
 
@@ -119,15 +116,10 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         if (!_isConfigured || _network == null || !_network.IsConnected || !_network.IsPlaying ||
             _network.IsEnding || _lastLocalSequence == ulong.MaxValue ||
             !RunnerVoiceRequest.IsValid(_lastLocalSequence + 1, word)) return false;
-        _lastLocalWord = word;
         _lastLocalSequence++;
         Debug.Log("[発話同期] 発話 #" + _lastLocalSequence + ": " + word, this);
         return _network.SendVoiceRequest(_lastLocalSequence, word);
     }
-
-    /// <summary>検証用。同じ番号・言葉を再送する。通常の発話は新しい番号を使用する。</summary>
-    public bool ResendLastUtterance() => _network != null && _lastLocalSequence != 0 &&
-        _network.SendVoiceRequest(_lastLocalSequence, _lastLocalWord);
 
     /// <summary>送信元IDから特定された話者だけを受け取る。重複は判定前に除外する。</summary>
     public bool ProcessRequest(ulong clientId, ulong sequence, string word, RunnerMember speaker)
@@ -185,7 +177,6 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         UpdateListening(false);
         _lastSequenceByClient.Clear();
         _lastLocalSequence = 0;
-        _lastLocalWord = "";
         _openedObstacleMask = 0;
         foreach (WordObstacle obstacle in _orderedObstacles)
             if (obstacle != null) obstacle.ResetNetworkState();
