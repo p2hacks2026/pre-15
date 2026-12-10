@@ -134,10 +134,27 @@ MonoBehaviour:
   _stopDistance: 2
   _gimmickId: 0
   _trackPosition: 0
+  _conditionRoot:
+    rid: 6466434820043964502
   _train: {fileID: 0}
   _leaderSwitch: {fileID: 0}
   _voiceInput: {fileID: 0}
   _localSpeaker: {fileID: 0}
+  references:
+    version: 2
+    RefIds:
+    - rid: 6466434820043964502
+      type: {class: GimmickSpeechCondition, ns: , asm: Assembly-CSharp}
+      data:
+        _requiredCount: 3
+        _requiresContinuousInput: 1
+        _timeLimitSeconds: 10
+        _word: "\u3072\u3089\u3051"
+        _speakerMode: 0
+        _requiredColor: {r: 1, g: 1, b: 1, a: 1}
+        _speakerKey: 
+        _volume: 2
+        _position: 1
 --- !u!114 &6990875871531419617
 MonoBehaviour:
   m_ObjectHideFlags: 0

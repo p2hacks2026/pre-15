@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+
+/// <summary>条件ツリーを評価する。1発話は1つの末端にだけ割り当てる。</summary>
+public sealed class GimmickConditionEvaluator
+{
+    private readonly List<GimmickConditionRuntime> _nodes = new();
+    private readonly List<GimmickNodeProgress> _remote = new();
+    private float _maxInterval;
+    private bool _isRemote;
+    public GimmickConditionRuntime Root { get; }
+    public GimmickEvaluationContext Shared { get; }
+    public bool IsValid => Root != null;
+    public bool IsComplete => Root != null && Root.IsComplete;
+
+    public GimmickConditionEvaluator(GimmickConditionNode root, float maxInterval, Gimmick gimmick)
+    {
+        SetMaxInterval(maxInterval);
+        Shared = new GimmickEvaluationContext(gimmick);
+        if (TryFlatten(root, out var definitions, out _))
+        {
+            int index = 0;
+            Root = Build(root, ref index);
+        }
+    }
+
+    public void SetMaxInterval(float seconds)
+    {
+        _maxInterval = float.IsNaN(seconds) || float.IsInfinity(seconds)
+            ? VoiceSettings.DefaultMaxGimmickIntervalSeconds : Math.Max(0f, seconds);
+    }
+
+    /// <summary>循環・参照の再利用・過大なツリーを拒否する。番号はすべての端末で同じ。</summary>
+    public static bool TryFlatten(GimmickConditionNode root, out List<GimmickConditionNode> nodes, out string error)
+    {
+        nodes = new List<GimmickConditionNode>();
+        return Flatten(root, nodes, new HashSet<GimmickConditionNode>(), out error);
+    }
+
+    private static bool Flatten(GimmickConditionNode node, List<GimmickConditionNode> nodes,
+        HashSet<GimmickConditionNode> seen, out string error)
+    {
+        if (node == null || !seen.Add(node) || nodes.Count >= GimmickNodeProgress.MaxNodes)
+        { error = "条件が空、重複、循環、または32個を超えています"; return false; }
+        if (!node.Validate(out error)) return false;
+        nodes.Add(node);
+        if (node.Children == null) { error = "子条件が空です"; return false; }
+        foreach (var child in node.Children)
+            if (!Flatten(child, nodes, seen, out error)) return false;
+        error = null;
+        return true;
+    }
+
+    private GimmickConditionRuntime Build(GimmickConditionNode node, ref int index)
+    {
+        var runtime = new GimmickConditionRuntime(index++, node);
+        _nodes.Add(runtime);
+        foreach (var child in node.Children) runtime.AddChild(Build(child, ref index));
+        return runtime;
+    }
+
+    public bool Advance(in GimmickContext context, float now) => Advance(context, now, out _);
+
+    public bool Advance(in GimmickContext context, float now, out string reason)
+    {
+        reason = "一致する未完了条件がありません";
+        if (!IsValid || _isRemote || IsComplete) return false;
+        Tick(now);
+        if (!AdvanceNode(Root, context, now, out reason)) return false;
+        Shared.Record(context, now);
+        return true;
+    }
+
+    private bool AdvanceNode(GimmickConditionRuntime node, in GimmickContext context, float now, out string reason)
+    {
+        reason = "一致する未完了条件がありません";
+        if (node.IsComplete) return false;
+        bool cycle = false;
+        if (node.Children.Count == 0)
+        {
+            if (!node.Definition.Matches(context, Shared, out reason)) return false;
+            node.Record(context.Speaker, now, true);
+        }
+        else
+        {
+            bool accepted = false;
+            for (int i = 0; i < node.Children.Count; i++)
+            {
+                if (!node.Definition.CanAdvanceChild(i, node.Children)) continue;
+                if (!AdvanceNode(node.Children[i], context, now, out reason)) continue;
+                accepted = true;
+                break;
+            }
+            if (!accepted) return false;
+            cycle = node.Definition.IsCycleComplete(node.Children);
+            node.Record(context.Speaker, now, cycle);
+        }
+        node.Definition.OnAccepted(context, node, Shared, now);
+        if (node.Definition.IsGoalComplete(node)) node.Complete(now);
+        else if (cycle)
+            foreach (var child in node.Children) child.Reset();
+        reason = null;
+        return true;
+    }
+
+    /// <summary>期限切れは対象の部分木だけを初期化。ルートの期限切れは共有状態も消す。</summary>
+    public bool Tick(float now)
+    {
+        if (!IsValid || _isRemote || IsComplete) return false;
+        if (Root.IsExpired(now, _maxInterval))
+        {
+            Reset();
+            return true;
+        }
+        return TickNode(Root, now);
+    }
+
+    private bool TickNode(GimmickConditionRuntime node, float now)
+    {
+        if (node.IsComplete) return false;
+        if (node.IsExpired(now, _maxInterval)) { node.Reset(); return true; }
+        bool changed = false;
+        foreach (var child in node.Children) changed |= TickNode(child, now);
+        var before = node.Snapshot();
+        node.UpdateClock(now);
+        node.Definition.UpdateState(node, Shared, now);
+        // 後続の時間条件などがTickで完了した場合も親の進捗に反映する。
+        if (node.Children.Count > 0 && node.Definition.IsCycleComplete(node.Children))
+        {
+            node.Record(null, now, true);
+            if (!node.Definition.IsGoalComplete(node))
+                foreach (var child in node.Children) child.Reset();
+        }
+        if (node.Definition.IsGoalComplete(node)) node.Complete(now);
+        var after = node.Snapshot();
+        return changed || before.Current != after.Current || before.IsActive != after.IsActive ||
+            before.IsComplete != after.IsComplete || before.SpeakerCount != after.SpeakerCount;
+    }
+
+    public void Reset()
+    {
+        Root?.Reset();
+        _remote.Clear();
+        _isRemote = false;
+        Shared.Reset();
+    }
+
+    public IReadOnlyList<GimmickNodeProgress> GetProgress()
+    {
+        if (_isRemote) return _remote.ToArray();
+        var result = new List<GimmickNodeProgress>(_nodes.Count);
+        foreach (var node in _nodes) result.Add(node.Snapshot());
+        return result;
+    }
+
+    public bool ApplyRemoteProgress(IReadOnlyList<GimmickNodeProgress> progress)
+    {
+        bool changed = !_isRemote || _remote.Count != _nodes.Count;
+        _isRemote = true;
+        var values = new List<GimmickNodeProgress>(_nodes.Count);
+        foreach (var node in _nodes)
+        {
+            var value = new GimmickNodeProgress(node.NodeId, 0, false, false, 0f, 0);
+            foreach (var item in progress)
+                if (item.NodeId == node.NodeId) { value = item; break; }
+            if (!changed && !value.Equals(_remote[node.NodeId])) changed = true;
+            values.Add(value);
+        }
+        if (changed)
+        {
+            _remote.Clear();
+            _remote.AddRange(values);
+        }
+        return changed;
+    }
+}

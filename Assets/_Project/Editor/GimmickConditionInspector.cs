@@ -1,0 +1,130 @@
+using UnityEditor;
+using UnityEngine;
+
+/// <summary>管理参照の具象型を選び、条件とグループをInspectorで組み立てる。</summary>
+[CustomEditor(typeof(Gimmick))]
+public sealed class GimmickConditionInspector : Editor
+{
+    public override void OnInspectorGUI()
+    {
+        serializedObject.Update();
+        DrawPropertiesExcluding(serializedObject, "_conditionRoot");
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("条件ツリー", EditorStyles.boldLabel);
+        SerializedProperty root = serializedObject.FindProperty("_conditionRoot");
+        if (root.managedReferenceValue == null)
+        {
+            EditorGUILayout.HelpBox("未設定時は移行前のコンポーネント条件を使います。", MessageType.Info);
+            using (new EditorGUI.DisabledScope(Application.isPlaying))
+            {
+                if (GUILayout.Button("発話条件を作成")) Replace(root, new GimmickSpeechCondition());
+                if (GUILayout.Button("条件グループを作成")) Replace(root, new GimmickConditionGroup());
+            }
+        }
+        else
+        {
+            using (new EditorGUI.DisabledScope(Application.isPlaying))
+            {
+                int index = 0;
+                DrawNode(root, 0, ref index);
+                if (GUILayout.Button("ツリーを解除して旧条件に戻す") &&
+                    EditorUtility.DisplayDialog("条件ツリーの解除", "新しい条件設定を削除しますか？", "解除", "キャンセル"))
+                    Replace(root, null);
+            }
+            EditorGUILayout.HelpBox("ツリー設定時は同じオブジェクトの旧条件コンポーネントを判定に使いません。", MessageType.Info);
+        }
+        serializedObject.ApplyModifiedProperties();
+        var gimmick = (Gimmick)target;
+        if (gimmick.HasConditionTree &&
+            !GimmickConditionEvaluator.TryFlatten(gimmick.ConditionRoot, out _, out string error))
+            EditorGUILayout.HelpBox(error, MessageType.Warning);
+    }
+
+    private void DrawNode(SerializedProperty property, int depth, ref int index)
+    {
+        if (depth >= GimmickNodeProgress.MaxNodes || index >= GimmickNodeProgress.MaxNodes)
+        {
+            EditorGUILayout.HelpBox("条件は全体で32個までです。", MessageType.Warning);
+            return;
+        }
+        object value = property.managedReferenceValue;
+        if (value == null)
+        {
+            if (GUILayout.Button("発話条件を設定")) Replace(property, new GimmickSpeechCondition());
+            if (GUILayout.Button("グループを設定")) Replace(property, new GimmickConditionGroup());
+            return;
+        }
+        int id = index++;
+        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+        {
+            EditorGUILayout.LabelField("条件 " + id + " / " + (value is GimmickConditionGroup ? "グループ (AND)" : "発話条件"),
+                EditorStyles.boldLabel);
+            Field(property, "_requiredCount", "必要回数 (0: 上限なし)");
+            Field(property, "_requiresContinuousInput", "連続入力");
+            Field(property, "_timeLimitSeconds", "制限時間 (秒)");
+            if (value is GimmickSpeechCondition)
+            {
+                Field(property, "_word", "言葉 (空: 不問)");
+                Field(property, "_speakerMode", "担当者");
+                var mode = property.FindPropertyRelative("_speakerMode");
+                if (mode.enumValueIndex == (int)GimmickSpeechCondition.SpeakerMode.Color)
+                    Field(property, "_requiredColor", "担当色");
+                else if (mode.enumValueIndex >= (int)GimmickSpeechCondition.SpeakerMode.CallWord)
+                    Field(property, "_speakerKey", "呼びかけ語・役割");
+                Field(property, "_volume", "声量");
+                Field(property, "_position", "列の位置");
+            }
+            else if (value is GimmickConditionGroup)
+            {
+                var children = property.FindPropertyRelative("_children");
+                for (int i = 0; i < children.arraySize; i++)
+                {
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        EditorGUILayout.LabelField("子条件 " + (i + 1), EditorStyles.miniLabel);
+                        if (GUILayout.Button("削除", GUILayout.Width(52)))
+                        {
+                            int before = children.arraySize;
+                            children.DeleteArrayElementAtIndex(i);
+                            if (children.arraySize == before) children.DeleteArrayElementAtIndex(i);
+                            ApplyAndRefresh();
+                        }
+                    }
+                    DrawNode(children.GetArrayElementAtIndex(i), depth + 1, ref index);
+                }
+                if (GUILayout.Button("発話条件を追加")) Add(children, new GimmickSpeechCondition());
+                if (GUILayout.Button("グループを追加")) Add(children, new GimmickConditionGroup());
+            }
+            else
+            {
+                EditorGUILayout.PropertyField(property, true);
+            }
+        }
+    }
+
+    private static void Field(SerializedProperty node, string name, string label)
+    {
+        var field = node.FindPropertyRelative(name);
+        if (field != null) EditorGUILayout.PropertyField(field, new GUIContent(label));
+    }
+
+    private void Replace(SerializedProperty property, GimmickConditionNode value)
+    {
+        property.managedReferenceValue = value;
+        ApplyAndRefresh();
+    }
+
+    private void Add(SerializedProperty list, GimmickConditionNode value)
+    {
+        int index = list.arraySize;
+        list.InsertArrayElementAtIndex(index);
+        list.GetArrayElementAtIndex(index).managedReferenceValue = value;
+        ApplyAndRefresh();
+    }
+
+    private void ApplyAndRefresh()
+    {
+        serializedObject.ApplyModifiedProperties();
+        GUIUtility.ExitGUI();
+    }
+}

@@ -47,7 +47,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     private ulong _resolvedGimmickMask;
     private ulong _lastLocalSequence;
     // ゲストが受け取った進捗。ギミックが生成される前に届いた分も、生成時に反映する。
-    private readonly Dictionary<int, int> _remoteProgress = new();
+    private readonly Dictionary<int, List<GimmickNodeProgress>> _remoteProgress = new();
 
     public ulong OpenedObstacleMask => _resolvedGimmickMask;
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
@@ -133,6 +133,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
                 return false;
             }
 
+            gimmick.SetSharedMaxInterval(_voiceInput.MaxGimmickIntervalSeconds);
             ulong bit = 1UL << gimmick.GimmickId;
             if ((mask & bit) != 0) return false;
             mask |= bit;
@@ -150,8 +151,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         if (_spawner != null)
         {
             // 抽選で使われうる言葉を全て登録する（認識の開始後は足せないため）。
-            string spawnerError = null;
-            if (!_spawner.IsConfiguredFor(train, leaderSwitch) || !_spawner.ValidateSettings(out spawnerError))
+            if (!_spawner.IsConfiguredFor(train, leaderSwitch, out string spawnerError) ||
+                !_spawner.ValidateSettings(out spawnerError))
             {
                 Debug.LogWarning("[発話同期] ランダム配置の設定が不正です: " + spawnerError, this);
                 return false;
@@ -239,7 +240,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         Slot slot = _slots.Find(item => item.Id == id);
         if (slot == null) return;
         slot.Gimmick = gimmick;
-        if (gimmick != null && _remoteProgress.TryGetValue(id, out int progress)) gimmick.ApplyRemoteProgress(progress);
+        if (gimmick != null && _remoteProgress.TryGetValue(id, out var progress)) gimmick.ApplyRemoteProgress(progress);
         if (gimmick != null && (_resolvedGimmickMask & (1UL << id)) != 0)
         {
 #if UNITY_EDITOR
@@ -381,46 +382,68 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             Gimmick gimmick = slot.Gimmick;
             if (gimmick != null && !gimmick.IsResolved && !gimmick.IsWaiting) gimmick.TryWaitAtTrackPosition(leaderTrackPosition);
             // 時間切れの初期化は、次に定期送信されるスナップショットで全端末へ届く。
-            if (gimmick != null) gimmick.TickProgress(Time.time);
+            if (gimmick != null)
+            {
+                gimmick.TickProgress(Time.time);
+                if (gimmick.IsResolved) _resolvedGimmickMask |= 1UL << slot.Id;
+            }
             break;
         }
     }
 
-    /// <summary>未突破で進捗が1以上のギミックの(番号, 進捗)。スナップショットで全端末へ送る。</summary>
-    public IReadOnlyList<(int id, int current)> GetProgress()
+    /// <summary>待機中の1ギミックの条件別進捗。最大32ノードなので従来の送信容量に収まる。</summary>
+    public IReadOnlyList<(int id, GimmickNodeProgress progress)> GetProgress()
     {
-        var list = new List<(int, int)>();
+        var list = new List<(int, GimmickNodeProgress)>();
         foreach (Slot slot in _slots)
         {
-            if (slot.Gimmick == null || (_resolvedGimmickMask & (1UL << slot.Id)) != 0) continue;
-            int current = slot.Gimmick.ProgressCurrent;
-            if (current > 0) list.Add((slot.Id, current));
+            if ((_resolvedGimmickMask & (1UL << slot.Id)) != 0) continue;
+            if (slot.Gimmick != null && slot.Gimmick.IsWaiting)
+                foreach (var item in slot.Gimmick.GetNodeProgress())
+                    if (item.HasProgress) list.Add((slot.Id, item));
+            break;
         }
-
         return list;
     }
 
-    /// <summary>受け取った進捗が、有効なギミック番号だけか確認する。</summary>
-    public bool IsValidProgress(IReadOnlyList<(int id, int current)> progress)
+    /// <summary>受け取った進捗が有効なギミック・条件番号に対応するか確認する。</summary>
+    public bool IsValidProgress(IReadOnlyList<(int id, GimmickNodeProgress progress)> progress)
     {
-        foreach ((int id, int current) in progress)
+        if (progress.Count > GimmickNodeProgress.MaxNodes) return false;
+        var ids = new HashSet<(int, int)>();
+        foreach ((int id, GimmickNodeProgress item) in progress)
         {
-            if (id < 0 || id > 63 || (_validGimmickMask & (1UL << id)) == 0 || current < 1) return false;
+            if (id < 0 || id > 63 || (_validGimmickMask & (1UL << id)) == 0 ||
+                item.NodeId < 0 || item.NodeId >= GimmickNodeProgress.MaxNodes ||
+                item.Current < 0 || item.Current > GimmickNodeProgress.MaxCount ||
+                !IsFinite(item.Elapsed) || item.Elapsed < 0f || item.SpeakerCount < 0 || item.SpeakerCount > _capacity ||
+                !ids.Add((id, item.NodeId)) || !item.HasProgress) return false;
+            Slot slot = _slots.Find(s => s.Id == id);
+            if (slot != null && slot.Gimmick != null && item.NodeId >= slot.Gimmick.ConditionNodeCount) return false;
         }
-
         return true;
     }
 
-    /// <summary>ゲストで、受け取った進捗を表示に反映する。含まれないギミックは0に戻す。</summary>
-    public void ApplyProgress(IReadOnlyList<(int id, int current)> progress)
+    /// <summary>ゲストで条件ごとの表示を更新する。受信に含まれない条件は0に戻す。</summary>
+    public void ApplyProgress(IReadOnlyList<(int id, GimmickNodeProgress progress)> progress)
     {
         if (!_isConfigured || _network == null || _network.IsHost || !IsValidProgress(progress)) return;
         _remoteProgress.Clear();
-        foreach ((int id, int current) in progress) _remoteProgress[id] = current;
+        foreach ((int id, GimmickNodeProgress item) in progress)
+        {
+            if (!_remoteProgress.TryGetValue(id, out var list))
+            {
+                list = new List<GimmickNodeProgress>();
+                _remoteProgress[id] = list;
+            }
+            list.Add(item);
+        }
         foreach (Slot slot in _slots)
         {
             if (slot.Gimmick == null) continue;
-            slot.Gimmick.ApplyRemoteProgress(_remoteProgress.TryGetValue(slot.Id, out int current) ? current : 0);
+            IReadOnlyList<GimmickNodeProgress> values = _remoteProgress.TryGetValue(slot.Id, out var list)
+                ? list : (IReadOnlyList<GimmickNodeProgress>)Array.Empty<GimmickNodeProgress>();
+            slot.Gimmick.ApplyRemoteProgress(values);
         }
     }
 

@@ -52,6 +52,9 @@ public class VoiceAbilityInput : MonoBehaviour
     /// <summary>普通の声と大声の境目（声量%）。設定アセットの値。なければ 75。</summary>
     public float LoudThresholdPercent => _settings != null ? _settings.LoudThresholdPercent : 75f;
 
+    public float MaxGimmickIntervalSeconds => _settings != null
+        ? _settings.MaxGimmickIntervalSeconds : VoiceSettings.DefaultMaxGimmickIntervalSeconds;
+
     /// <summary>範囲の最小と最大の最低の差（dB）。逆転・同値を防ぐ。</summary>
     public const float MinRangeGapDb = 3f;
 

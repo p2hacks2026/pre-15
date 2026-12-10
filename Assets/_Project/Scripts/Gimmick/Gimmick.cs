@@ -17,6 +17,9 @@ public class Gimmick : MonoBehaviour
     [Tooltip("通信時の位置（ステージ原点からのm）")]
     [SerializeField, Min(0f)] private float _trackPosition;
 
+    [Header("条件ツリー（空なら移行前の条件を使用）")]
+    [SerializeReference] private GimmickConditionNode _conditionRoot;
+
     [Header("参照")]
     [SerializeField] private RunnerTrain _train;
     [Tooltip("担当色と先頭の確認に使う")]
@@ -32,6 +35,63 @@ public class Gimmick : MonoBehaviour
     private GimmickEffect[] _effects;
     private GimmickProgressCondition _progress;
     private GameFlow _gameFlow;
+    private GimmickConditionEvaluator _evaluator;
+    private float? _sharedMaxInterval;
+
+    public GimmickConditionNode ConditionRoot => _conditionRoot;
+    public bool HasConditionTree => _conditionRoot != null;
+    public GimmickEvaluationContext EvaluationContext => HasConditionTree ? Evaluator.Shared : null;
+
+    private GimmickConditionEvaluator Evaluator => _evaluator ??= new GimmickConditionEvaluator(
+        _conditionRoot, _sharedMaxInterval ?? (_voiceInput != null
+            ? _voiceInput.MaxGimmickIntervalSeconds : VoiceSettings.DefaultMaxGimmickIntervalSeconds), this);
+
+    /// <summary>固定配置にもゲーム全体の声の設定を渡す。音声入口が未設定でも共通値を使う。</summary>
+    public void SetSharedMaxInterval(float seconds)
+    {
+        _sharedMaxInterval = seconds;
+        _evaluator?.SetMaxInterval(seconds);
+    }
+
+    /// <summary>移行用。設定の差し替えは生成前または編集時だけ行う。</summary>
+    public void SetConditionRoot(GimmickConditionNode root)
+    {
+        _conditionRoot = root;
+        _evaluator = null;
+    }
+
+    /// <summary>設定の番号は通信の進捗番号と共通。</summary>
+    public IReadOnlyList<GimmickConditionNode> GetConditionNodes()
+    {
+        return HasConditionTree && GimmickConditionEvaluator.TryFlatten(_conditionRoot, out var nodes, out _)
+            ? nodes : (IReadOnlyList<GimmickConditionNode>)Array.Empty<GimmickConditionNode>();
+    }
+
+    public IReadOnlyList<GimmickNodeProgress> GetNodeProgress()
+    {
+        if (HasConditionTree) return Evaluator.GetProgress();
+        if (Progress == null) return Array.Empty<GimmickNodeProgress>();
+        return new[] { new GimmickNodeProgress(0, Progress.Current, Progress.Current > 0 && !Progress.IsComplete,
+            Progress.IsComplete, 0f, 0) };
+    }
+
+    public void ApplyRemoteProgress(IReadOnlyList<GimmickNodeProgress> progress)
+    {
+        if (_state.IsResolved) return;
+        if (HasConditionTree)
+        {
+            if (Evaluator.ApplyRemoteProgress(progress)) HandleProgressChanged();
+        }
+        else
+        {
+            int current = 0;
+            foreach (var item in progress) if (item.NodeId == 0) { current = item.Current; break; }
+            ApplyRemoteProgress(current);
+        }
+    }
+
+    public int ConditionNodeCount => HasConditionTree ? GetConditionNodes().Count : (Progress != null ? 1 : 0);
+
 
     /// <summary>突破したときに呼ばれる。</summary>
     public event Action<Gimmick> Resolved;
@@ -42,6 +102,9 @@ public class Gimmick : MonoBehaviour
     /// <summary>進捗付き条件の進捗が変わったときに呼ばれる。</summary>
     public event Action ProgressChanged;
 
+    /// <summary>新構造で発話を評価したときの表示用通知（判定する端末だけ）。</summary>
+    public event Action<GimmickContext, bool> SpeechEvaluated;
+
     public int GimmickId => _gimmickId;
     public float TrackPosition => _trackPosition;
     public float StopDistance => _stopDistance;
@@ -50,10 +113,10 @@ public class Gimmick : MonoBehaviour
     public bool IsResolved => _state.IsResolved;
 
     /// <summary>進捗付き条件(回数条件など)。なければ null。</summary>
-    public GimmickProgressCondition Progress => _progress ??= GetComponent<GimmickProgressCondition>();
+    public GimmickProgressCondition Progress => HasConditionTree ? null : (_progress ??= GetComponent<GimmickProgressCondition>());
 
     /// <summary>進捗付き条件のいまの進捗。なければ 0。</summary>
-    public int ProgressCurrent => Progress != null ? Progress.Current : 0;
+    public int ProgressCurrent => HasConditionTree ? (Evaluator.Root?.Current ?? 0) : (Progress != null ? Progress.Current : 0);
 
     /// <summary>進捗が変わるたびに増える番号。判定の前後で比べて、進捗が動いたかを知る。</summary>
     public int ProgressVersion { get; private set; }
@@ -82,6 +145,12 @@ public class Gimmick : MonoBehaviour
     /// <summary>付けられた条件の認識語を集める。</summary>
     public void CollectRecognitionWords(List<string> words)
     {
+        if (HasConditionTree)
+        {
+            foreach (var node in GetConditionNodes()) node.CollectRecognitionWords(words);
+            return;
+        }
+
         foreach (GimmickCondition condition in Conditions)
         {
             if (condition != null) condition.CollectRecognitionWords(words);
@@ -91,6 +160,24 @@ public class Gimmick : MonoBehaviour
     /// <summary>付けられた条件の設定が使えるか確認する。</summary>
     public bool ValidateConditions(IReadOnlyList<Color> colors, out string error)
     {
+        if (HasConditionTree)
+        {
+            if (!GimmickConditionEvaluator.TryFlatten(_conditionRoot, out var nodes, out error)) return false;
+            foreach (var node in nodes)
+            {
+                if (node.RequiredCount == 0)
+                    Debug.LogWarning("[ギミック] 上限なしの条件は現在のAND判定だけでは完了しません。継続条件として使用してください", this);
+                if (node is GimmickSpeechCondition speech && speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color)
+                {
+                    bool found = false;
+                    foreach (Color color in colors) found |= GimmickSpeechCondition.SameColor(color, speech.RequiredColor);
+                    if (!found) Debug.LogWarning("[ギミック] 担当色の参加者がいません", this);
+                }
+            }
+            error = null;
+            return true;
+        }
+
         int progressCount = 0;
         foreach (GimmickCondition condition in Conditions)
         {
@@ -110,6 +197,8 @@ public class Gimmick : MonoBehaviour
 
     private void Awake()
     {
+        if (HasConditionTree && !Evaluator.IsValid)
+            Debug.LogWarning("[ギミック] 条件ツリーの設定を確認してください", this);
         if (Progress != null) Progress.ProgressChanged += HandleProgressChanged;
         _gameFlow = FindAnyObjectByType<GameFlow>();
         if (_train == null || _leaderSwitch == null)
@@ -233,7 +322,12 @@ public class Gimmick : MonoBehaviour
         if (!IsNetworkControlled) return;
         if (_state.IsWaiting) _train.Resume(this);
         _state.Reset();
-        if (Progress != null) Progress.ResetProgress();
+        if (HasConditionTree)
+        {
+            Evaluator.Reset();
+            HandleProgressChanged();
+        }
+        else if (Progress != null) Progress.ResetProgress();
         foreach (GimmickEffect effect in Effects)
         {
             if (effect != null) effect.ResetEffect();
@@ -254,7 +348,23 @@ public class Gimmick : MonoBehaviour
             return false;
         }
 
-        // 通常の条件を先に確認し、すべて満たした発話だけを進捗に加える。
+        if (HasConditionTree)
+        {
+            float now = Time.time;
+            bool changed = Evaluator.Tick(now);
+            bool accepted = Evaluator.Advance(context, now, out string reason);
+            if (changed || accepted) HandleProgressChanged();
+            SpeechEvaluated?.Invoke(context, accepted);
+            if (!Evaluator.IsComplete)
+            {
+                if (!accepted) Debug.Log("[ギミック] 突破しません: " + reason, this);
+                return false;
+            }
+            Resolve(context.Text);
+            return true;
+        }
+
+        // 移行前の条件の互換処理。通常の条件を先に確認する。
         foreach (GimmickCondition condition in Conditions)
         {
             if (condition is GimmickProgressCondition) continue;
@@ -271,13 +381,18 @@ public class Gimmick : MonoBehaviour
             return false;
         }
 
+        Resolve(context.Text);
+        return true;
+    }
+
+    private void Resolve(string word)
+    {
         _state.IsResolved = true;
         _state.IsWaiting = false;
         _train.Resume(this);
-        Debug.Log("[ギミック] 突破しました: 「" + context.Text + "」", this);
+        Debug.Log("[ギミック] 突破しました: 「" + word + "」", this);
         PlayEffects();
         Resolved?.Invoke(this);
-        return true;
     }
 
 #if UNITY_EDITOR
@@ -296,7 +411,12 @@ public class Gimmick : MonoBehaviour
     /// <summary>待っている間の時間切れを確認する。進捗を初期化したら true。判定する端末だけで呼ぶ。</summary>
     public bool TickProgress(float now)
     {
-        return Progress != null && _state.IsWaiting && !_state.IsResolved && Progress.Tick(now);
+        if (!_state.IsWaiting || _state.IsResolved || _train == null || !_train.HasLocalAuthority) return false;
+        if (!HasConditionTree) return Progress != null && Progress.Tick(now);
+        bool changed = Evaluator.Tick(now);
+        if (changed) HandleProgressChanged();
+        if (Evaluator.IsComplete) Resolve("");
+        return changed;
     }
 
     /// <summary>ゲストなどで、受け取った進捗を表示に反映する。</summary>

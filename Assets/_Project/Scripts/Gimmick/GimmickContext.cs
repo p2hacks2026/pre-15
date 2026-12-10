@@ -13,6 +13,12 @@ public readonly struct GimmickContext
     /// <summary>発話の声量(0〜1)。話者本人がロビーで設定した最小〜最大で換算した値。渡さないときは 0。</summary>
     public float Passion { get; }
 
+    // 発話時点の情報。履歴から後で参照しても先頭交代などで変わらない。
+    public bool WasLeader { get; }
+    public UnityEngine.Color SpeakerColor { get; }
+    public string SpeakerCallWord { get; }
+    public string SpeakerName { get; }
+
     public GimmickContext(string text, RunnerMember speaker, LeaderSwitch leaderSwitch)
         : this(text, speaker, leaderSwitch, 0f)
     {
@@ -33,5 +39,10 @@ public readonly struct GimmickContext
         Speaker = speaker;
         LeaderSwitch = leaderSwitch;
         Passion = passion;
+        WasLeader = speaker != null && leaderSwitch != null && leaderSwitch.Leader == speaker;
+        RunnerIdentity identity = leaderSwitch != null ? leaderSwitch.GetIdentity(speaker) : null;
+        SpeakerColor = identity != null ? identity.Color : UnityEngine.Color.white;
+        SpeakerCallWord = identity != null ? identity.CallWord : "";
+        SpeakerName = identity != null ? identity.PlayerName : "";
     }
 }

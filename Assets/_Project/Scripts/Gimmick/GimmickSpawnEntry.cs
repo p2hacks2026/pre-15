@@ -19,6 +19,13 @@ public class GimmickSpawnEntry
     [Tooltip("オンなら担当色を参加者の色から抽選する（プレハブに ColorCondition が必要）")]
     [SerializeField] private bool _usePlayerColor = true;
 
+    [Tooltip("新構造で言葉を上書きする条件番号。-1は候補が1つの場合に自動選択")]
+    [SerializeField, Min(-1)] private int _wordNodeId = -1;
+    [Tooltip("新構造で担当色を上書きする条件番号。-1は候補が1つの場合に自動選択")]
+    [SerializeField, Min(-1)] private int _colorNodeId = -1;
+
+    public int WordNodeId => _wordNodeId;
+    public int ColorNodeId => _colorNodeId;
     public string Name => _name;
     public Gimmick Prefab => _prefab;
     public float Weight => _weight;
@@ -33,9 +40,78 @@ public class GimmickSpawnEntry
     {
         get
         {
+            if (_prefab != null && _prefab.HasConditionTree)
+                return FindTarget(_prefab, true)?.Word;
             WordCondition condition = _prefab != null ? _prefab.GetComponent<WordCondition>() : null;
             return condition != null ? condition.Word : null;
         }
+    }
+
+    // 抽選の上書き対象を明示する。複数候補を無断で一括変更しない。
+    private GimmickSpeechCondition FindTarget(Gimmick gimmick, bool word)
+    {
+        if (gimmick == null || !gimmick.HasConditionTree) return null;
+        int id = word ? _wordNodeId : _colorNodeId;
+        var nodes = gimmick.GetConditionNodes();
+        GimmickSpeechCondition target = null;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            if (id >= 0 && id != i) continue;
+            if (!(nodes[i] is GimmickSpeechCondition speech)) continue;
+            bool eligible = word ? GimmickText.Normalize(speech.Word).Length > 0
+                : speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color;
+            if (!eligible) continue;
+            if (target != null) return null;
+            target = speech;
+        }
+        return target;
+    }
+
+    public void ApplyOverrides(Gimmick instance, int wordIndex, Color? color)
+    {
+        if (instance.HasConditionTree)
+        {
+            if (wordIndex >= 0) FindTarget(instance, true)?.SetWord(Words[wordIndex]);
+            if (color.HasValue) FindTarget(instance, false)?.SetRequiredColor(color.Value);
+        }
+        else
+        {
+            if (wordIndex >= 0) instance.GetComponent<WordCondition>()?.SetWord(Words[wordIndex]);
+            if (color.HasValue) instance.GetComponent<ColorCondition>()?.SetRequiredColor(color.Value);
+        }
+    }
+
+    /// <summary>現在の参加者でAND条件を完了できる候補か。将来の特殊条件は個別に拡張する。</summary>
+    public bool CanAppear(IReadOnlyList<Color> colors, IReadOnlyList<string> aliases)
+    {
+        if (_prefab == null || colors == null || colors.Count == 0) return false;
+        if (!_prefab.HasConditionTree) return true;
+        var nodes = _prefab.GetConditionNodes();
+        if (nodes.Count == 0) return false;
+        var colorTarget = _usePlayerColor ? FindTarget(_prefab, false) : null;
+        if (_usePlayerColor && colorTarget == null) return false;
+        foreach (var node in nodes)
+        {
+            if (node.RequiredCount == 0) return false;
+            if (!(node is GimmickSpeechCondition speech)) continue;
+            if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color && speech != colorTarget)
+            {
+                bool found = false;
+                foreach (var color in colors) found |= GimmickSpeechCondition.SameColor(color, speech.RequiredColor);
+                if (!found) return false;
+            }
+            if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.CallWord)
+            {
+                bool found = false;
+                foreach (string alias in aliases)
+                    found |= GimmickText.Normalize(alias) == GimmickText.Normalize(speech.SpeakerKey);
+                if (!found) return false;
+            }
+            // 現段階には役割を割り当てる標準条件はない。
+            if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Role ||
+                speech.Speaker == GimmickSpeechCondition.SpeakerMode.ExceptRole) return false;
+        }
+        return true;
     }
 
     /// <summary>設定が使えるか確認する。</summary>
@@ -47,19 +123,27 @@ public class GimmickSpawnEntry
             return false;
         }
 
-        if (Words.Count > 0 && _prefab.GetComponent<WordCondition>() == null)
+        if (_prefab.HasConditionTree)
+        {
+            if (!GimmickConditionEvaluator.TryFlatten(_prefab.ConditionRoot, out _, out error)) return false;
+            if (Words.Count > 0 && FindTarget(_prefab, true) == null)
+            { error = "「" + _name + "」の言葉の上書き先を1つ指定してください"; return false; }
+            if (_usePlayerColor && FindTarget(_prefab, false) == null)
+            { error = "「" + _name + "」の担当色の上書き先を1つ指定してください"; return false; }
+        }
+        else if (Words.Count > 0 && _prefab.GetComponent<WordCondition>() == null)
         {
             error = "「" + _name + "」は言葉を上書きしますが、プレハブに WordCondition がありません";
             return false;
         }
 
-        if (_usePlayerColor && _prefab.GetComponent<ColorCondition>() == null)
+        if (!_prefab.HasConditionTree && _usePlayerColor && _prefab.GetComponent<ColorCondition>() == null)
         {
             error = "「" + _name + "」は担当色を抽選しますが、プレハブに ColorCondition がありません";
             return false;
         }
 
-        if (!_usePlayerColor && _prefab.GetComponent<ColorCondition>() != null)
+        if (!_prefab.HasConditionTree && !_usePlayerColor && _prefab.GetComponent<ColorCondition>() != null)
         {
             error = "「" + _name + "」は担当色を抽選しませんが、プレハブの ColorCondition の色は固定で、その色の参加者がいないと突破できません。ColorCondition を外してください";
             return false;
@@ -81,6 +165,14 @@ public class GimmickSpawnEntry
     /// <summary>音声認識に登録が必要な言葉を追加する（抽選で使われうる全て）。</summary>
     public void CollectRecognitionWords(List<string> words)
     {
+        if (_prefab != null && _prefab.HasConditionTree)
+        {
+            var target = Words.Count > 0 ? FindTarget(_prefab, true) : null;
+            foreach (var node in _prefab.GetConditionNodes())
+                if (node != target) node.CollectRecognitionWords(words);
+            if (target != null) words.AddRange(Words);
+            return;
+        }
         if (Words.Count > 0)
         {
             words.AddRange(Words);

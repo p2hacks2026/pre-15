@@ -8,9 +8,8 @@ using UnityEngine;
 /// <summary>列の全状態。配列の順序が先頭からの並び順を表す。</summary>
 public sealed class RunnerSyncSnapshot
 {
-    private const byte FormatVersion = 4;
+    private const byte FormatVersion = 5;
     public const int BufferSize = 1024;
-    private const int MaxProgress = 255;
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
     public struct Member
@@ -29,8 +28,8 @@ public sealed class RunnerSyncSnapshot
     public ulong OpenedObstacleMask { get; }
     public IReadOnlyList<Member> Members { get; }
 
-    /// <summary>未突破で進捗が1以上のギミックの(番号, 進捗)。</summary>
-    public IReadOnlyList<(int id, int current)> GimmickProgress { get; }
+    /// <summary>未突破のギミックの条件別進捗。番号は深さ優先順で固定する。</summary>
+    public IReadOnlyList<(int id, GimmickNodeProgress progress)> GimmickProgress { get; }
     public ulong RoundId { get; }
     public RunnerGameSync.Phase GamePhase { get; }
     public float MonsterGap { get; }
@@ -41,9 +40,9 @@ public sealed class RunnerSyncSnapshot
     public RunnerSyncSnapshot(ulong revision, float distance, bool stopped, bool started, Member[] members, ulong openedObstacleMask = 0,
         ulong roundId = 0, RunnerGameSync.Phase gamePhase = RunnerGameSync.Phase.Waiting,
         float monsterGap = 0f, float monsterElapsed = 0f, float monsterSpeed = 0f, bool hasCaught = false,
-        IReadOnlyList<(int id, int current)> gimmickProgress = null)
+        IReadOnlyList<(int id, GimmickNodeProgress progress)> gimmickProgress = null)
     {
-        GimmickProgress = gimmickProgress ?? Array.Empty<(int, int)>();
+        GimmickProgress = gimmickProgress ?? Array.Empty<(int, GimmickNodeProgress)>();
         Revision = revision;
         Distance = distance;
         IsStopped = stopped;
@@ -67,10 +66,14 @@ public sealed class RunnerSyncSnapshot
         writer.WriteValueSafe((byte)(IsStarted ? 1 : 0));
         writer.WriteValueSafe(OpenedObstacleMask);
         writer.WriteValueSafe((byte)GimmickProgress.Count);
-        foreach ((int id, int current) in GimmickProgress)
+        foreach ((int id, GimmickNodeProgress progress) in GimmickProgress)
         {
             writer.WriteValueSafe((byte)id);
-            writer.WriteValueSafe((byte)Math.Min(current, MaxProgress));
+            writer.WriteValueSafe((byte)progress.NodeId);
+            writer.WriteValueSafe((ushort)progress.Current);
+            writer.WriteValueSafe((byte)((progress.IsActive ? 1 : 0) | (progress.IsComplete ? 2 : 0)));
+            writer.WriteValueSafe(progress.Elapsed);
+            writer.WriteValueSafe((byte)progress.SpeakerCount);
         }
         writer.WriteValueSafe(RoundId);
         writer.WriteValueSafe((byte)GamePhase);
@@ -110,17 +113,24 @@ public sealed class RunnerSyncSnapshot
             reader.ReadValueSafe(out ulong openedObstacleMask);
             if (!started && openedObstacleMask != 0) return false;
             reader.ReadValueSafe(out byte progressCount);
-            if (progressCount > 64 || (!started && progressCount != 0)) return false;
-            var progress = new List<(int, int)>(progressCount);
-            ulong progressIds = 0;
+            if (progressCount > GimmickNodeProgress.MaxNodes || (!started && progressCount != 0)) return false;
+            var progress = new List<(int, GimmickNodeProgress)>(progressCount);
+            var progressIds = new HashSet<(int, int)>();
             for (int i = 0; i < progressCount; i++)
             {
                 reader.ReadValueSafe(out byte progressId);
-                reader.ReadValueSafe(out byte progressValue);
-                if (progressId > 63 || progressValue == 0 || (progressIds & (1UL << progressId)) != 0 ||
+                reader.ReadValueSafe(out byte nodeId);
+                reader.ReadValueSafe(out ushort current);
+                reader.ReadValueSafe(out byte flags);
+                reader.ReadValueSafe(out float elapsed);
+                reader.ReadValueSafe(out byte speakers);
+                if (progressId > 63 || nodeId >= GimmickNodeProgress.MaxNodes || flags > 2 ||
+                    !IsFinite(elapsed) || elapsed < 0f || speakers > capacity ||
+                    !progressIds.Add((progressId, nodeId)) ||
                     (openedObstacleMask & (1UL << progressId)) != 0) return false;
-                progressIds |= 1UL << progressId;
-                progress.Add((progressId, progressValue));
+                var item = new GimmickNodeProgress(nodeId, current, (flags & 1) != 0, (flags & 2) != 0, elapsed, speakers);
+                if (!item.HasProgress) return false;
+                progress.Add((progressId, item));
             }
             reader.ReadValueSafe(out ulong roundId);
             reader.ReadValueSafe(out byte phaseValue);

@@ -1654,6 +1654,18 @@ PrefabInstance:
       propertyPath: _trackPosition
       value: 15
       objectReference: {fileID: 0}
+    - target: {fileID: 8167179850315956297, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
+      propertyPath: managedReferences[6466434820043964498]._requiredColor.b
+      value: 0.9
+      objectReference: {fileID: 0}
+    - target: {fileID: 8167179850315956297, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
+      propertyPath: managedReferences[6466434820043964498]._requiredColor.g
+      value: 0.4
+      objectReference: {fileID: 0}
+    - target: {fileID: 8167179850315956297, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
+      propertyPath: managedReferences[6466434820043964498]._requiredColor.r
+      value: 0.2
+      objectReference: {fileID: 0}
     - target: {fileID: 8245976519619498811, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
       propertyPath: m_Name
       value: WordObstacle_01
@@ -1828,6 +1840,10 @@ PrefabInstance:
     - target: {fileID: 8167179850315956297, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
       propertyPath: _trackPosition
       value: 30
+      objectReference: {fileID: 0}
+    - target: {fileID: 8167179850315956297, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
+      propertyPath: managedReferences[6466434820043964498]._word
+      value: "\u3053\u308F\u308C\u308D"
       objectReference: {fileID: 0}
     - target: {fileID: 8245976519619498811, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
       propertyPath: m_Name

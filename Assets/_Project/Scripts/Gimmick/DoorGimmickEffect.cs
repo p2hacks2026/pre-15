@@ -36,6 +36,7 @@ public class DoorGimmickEffect : GimmickEffect
     private Color _volumeColor = Color.white;
     private Color _baseColor = Color.white;
     private GimmickProgressCondition _progress;
+    private Gimmick _gimmick;
     private bool _isOpened;
 
     private void Awake()
@@ -47,7 +48,15 @@ public class DoorGimmickEffect : GimmickEffect
         _colliders = GetComponentsInChildren<Collider>(true);
         _initialColliderStates = new bool[_colliders.Length];
         for (int i = 0; i < _colliders.Length; i++) _initialColliderStates[i] = _colliders[i].enabled;
+        _gimmick = GetComponent<Gimmick>();
         ApplyLook();
+        if (_gimmick != null && _gimmick.HasConditionTree)
+        {
+            _gimmick.ProgressChanged += RefreshLabel;
+            _gimmick.SpeechEvaluated += OnTreeSpeechEvaluated;
+            enabled = false;
+            return;
+        }
         _volume = GetComponent<VolumeCondition>();
         if (_volume != null) _volume.Judged += OnVolumeJudged;
         _progress = GetComponent<GimmickProgressCondition>();
@@ -62,6 +71,11 @@ public class DoorGimmickEffect : GimmickEffect
 
     private void OnDestroy()
     {
+        if (_gimmick != null)
+        {
+            _gimmick.ProgressChanged -= RefreshLabel;
+            _gimmick.SpeechEvaluated -= OnTreeSpeechEvaluated;
+        }
         if (_volume != null) _volume.Judged -= OnVolumeJudged;
         if (_progress != null) _progress.ProgressChanged -= RefreshLabel;
     }
@@ -70,7 +84,7 @@ public class DoorGimmickEffect : GimmickEffect
     private void RefreshLabel()
     {
         if (_label == null) return;
-        string text = _baseText;
+        string text = _gimmick != null && _gimmick.HasConditionTree ? DescribeTree() : _baseText;
         if (_progress != null)
         {
             int current = _isOpened ? _progress.Required : _progress.Current;
@@ -94,9 +108,73 @@ public class DoorGimmickEffect : GimmickEffect
         RefreshLabel();
     }
 
-    private static string DescribeVolume(VolumeCondition volume)
+    private void OnTreeSpeechEvaluated(GimmickContext context, bool accepted)
     {
-        switch (volume.Requirement)
+        var nodes = _gimmick.GetConditionNodes();
+        bool hasVolume = false;
+        bool isTooLoud = false;
+        foreach (var node in nodes)
+        {
+            if (!(node is GimmickSpeechCondition speech) || speech.Volume == VolumeRequirement.Any) continue;
+            hasVolume = true;
+            if (nodes.Count == 1 && speech.Volume == VolumeRequirement.Normal &&
+                context.Passion * 100f >= context.LoudThresholdPercent) isTooLoud = true;
+        }
+        if (!hasVolume) return;
+        _volumeText = "いま " + (context.Passion * 100f).ToString("F0") + "%(境目 " +
+            context.LoudThresholdPercent.ToString("F0") + "%)";
+        _volumeColor = accepted ? new Color(0.3f, 0.9f, 0.4f)
+            : isTooLoud ? new Color(1f, 0.35f, 0.3f) : new Color(1f, 0.8f, 0.2f);
+        RefreshLabel();
+    }
+
+    private string DescribeTree()
+    {
+        var nodes = _gimmick.GetConditionNodes();
+        var progress = _gimmick.GetNodeProgress();
+        var lines = new System.Collections.Generic.List<string>();
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            if (node is GimmickSpeechCondition speech)
+            {
+                string text = speech.Word.Length > 0 ? speech.Word : "";
+                if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.CallWord)
+                    text += " " + speech.SpeakerKey;
+                else if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Role ||
+                    speech.Speaker == GimmickSpeechCondition.SpeakerMode.ExceptRole)
+                    text += " " + speech.SpeakerKey + (speech.Speaker == GimmickSpeechCondition.SpeakerMode.ExceptRole ? "以外" : "");
+                if (speech.Position != GimmickSpeechCondition.PositionMode.Any)
+                    text += speech.Position == GimmickSpeechCondition.PositionMode.Leader ? " 先頭" : " 先頭以外";
+                if (speech.Volume != VolumeRequirement.Any)
+                    text += (text.Length > 0 ? (nodes.Count == 1 ? "\n" : " ") : "") + DescribeVolume(speech.Volume);
+                if (text.Length == 0) text = "発話";
+                if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color && nodes.Count > 1)
+                    text = "<color=#" + ColorUtility.ToHtmlStringRGB(speech.RequiredColor) + ">" + text + "</color>";
+                if (node.RequiredCount == 0 || node.RequiredCount > 1 || nodes.Count > 1)
+                {
+                    int current = i < progress.Count ? progress[i].Current : 0;
+                    if (_isOpened && node.RequiredCount > 0) current = node.RequiredCount;
+                    text += (nodes.Count == 1 ? "\n現在 " : " ") + current + "/" +
+                        (node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString());
+                }
+                lines.Add(text);
+            }
+            else if (node.RequiredCount != 1)
+            {
+                int current = i < progress.Count ? progress[i].Current : 0;
+                if (_isOpened && node.RequiredCount > 0) current = node.RequiredCount;
+                lines.Add("グループ " + current + "/" + (node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString()));
+            }
+        }
+        return string.Join("\n", lines);
+    }
+
+    private static string DescribeVolume(VolumeCondition volume) => DescribeVolume(volume.Requirement);
+
+    private static string DescribeVolume(VolumeRequirement requirement)
+    {
+        switch (requirement)
         {
             case VolumeRequirement.Loud: return "大声のみ";
             case VolumeRequirement.Normal: return "普通の声のみ";
@@ -151,6 +229,17 @@ public class DoorGimmickEffect : GimmickEffect
 
     private void ApplyLook()
     {
+        if (_gimmick != null && _gimmick.HasConditionTree)
+        {
+            _baseColor = Color.white;
+            var nodes = _gimmick.GetConditionNodes();
+            if (nodes.Count == 1 && nodes[0] is GimmickSpeechCondition speech &&
+                speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color)
+                _baseColor = speech.RequiredColor;
+            RefreshLabel();
+            ApplyDoorColor(_baseColor);
+            return;
+        }
         WordCondition wordCondition = GetComponent<WordCondition>();
         ColorCondition colorCondition = GetComponent<ColorCondition>();
         VolumeCondition volumeCondition = GetComponent<VolumeCondition>();
@@ -166,6 +255,11 @@ public class DoorGimmickEffect : GimmickEffect
         _baseColor = color;
         RefreshLabel();
 
+        ApplyDoorColor(color);
+    }
+
+    private void ApplyDoorColor(Color color)
+    {
         if (_doorRenderer != null)
         {
             var block = new MaterialPropertyBlock();

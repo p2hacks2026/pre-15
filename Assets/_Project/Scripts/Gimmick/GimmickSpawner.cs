@@ -32,8 +32,21 @@ public class GimmickSpawner : MonoBehaviour
 
     /// <summary>参照が足りているか。</summary>
     public bool IsConfiguredFor(RunnerTrain train, LeaderSwitch leaderSwitch) =>
-        _settings != null && _stage != null && _voiceSync != null && _voiceInput != null &&
-        _train == train && _leaderSwitch == leaderSwitch;
+        IsConfiguredFor(train, leaderSwitch, out _);
+
+    /// <summary>参照不足・不一致を個別に報告する。Awakeの順序には依存しない。</summary>
+    public bool IsConfiguredFor(RunnerTrain train, LeaderSwitch leaderSwitch, out string error)
+    {
+        var missing = new List<string>();
+        if (_settings == null) missing.Add("Settings が未設定");
+        if (_stage == null) missing.Add("Stage が未設定");
+        if (_voiceSync == null) missing.Add("Voice Sync が未設定");
+        if (_voiceInput == null) missing.Add("Voice Input が未設定");
+        if (_train == null || _train != train) missing.Add("Train が列同期と不一致");
+        if (_leaderSwitch == null || _leaderSwitch != leaderSwitch) missing.Add("Leader Switch が列同期と不一致");
+        error = missing.Count == 0 ? null : string.Join(" / ", missing);
+        return missing.Count == 0;
+    }
 
     /// <summary>設定が使えるか確認する。</summary>
     public bool ValidateSettings(out string error)
@@ -75,7 +88,24 @@ public class GimmickSpawner : MonoBehaviour
             if (seed == 0) seed = 1;
         }
 
-        GimmickPlacementRules rules = _settings.CreateRules(_stage.TotalLength);
+        var colors = new List<Color>();
+        var aliases = new List<string>();
+        foreach (int slot in colorSlots)
+        {
+            if (!_leaderSwitch.TryGetColorEntry(slot, out Color color, out string callWord))
+            { error = "参加者の担当色が不正です"; return false; }
+            colors.Add(color);
+            aliases.Add(callWord);
+            aliases.Add(_voiceSync.GetPlayerName(slot));
+        }
+
+        GimmickPlacementRules rules = _settings.CreateRules(_stage.TotalLength, entry =>
+        {
+            bool canAppear = entry.CanAppear(colors, aliases);
+            if (!canAppear && entry.Weight > 0f)
+                Debug.LogWarning("[ランダム配置] 現在の参加者では成立できない候補を除外: " + entry.Name, this);
+            return canAppear;
+        });
         bool isGenerated = GimmickPlacementGenerator.TryGenerate(rules, colorSlots, fixedGimmicks, seed, roundId,
             _settings.Signature(), out plan, out error);
         if (isGenerated)
@@ -214,17 +244,10 @@ public class GimmickSpawner : MonoBehaviour
         instance.name = "Gimmick_" + item.Id;
         instance.Setup(_train, _leaderSwitch, _voiceInput, item.Id, item.TrackPosition);
 
-        if (item.WordIndex >= 0)
-        {
-            WordCondition word = instance.GetComponent<WordCondition>();
-            if (word != null) word.SetWord(entry.Words[item.WordIndex]);
-        }
-
+        Color? colorOverride = null;
         if (item.ColorSlot >= 0 && _leaderSwitch.TryGetColorEntry(item.ColorSlot, out Color color, out _))
-        {
-            ColorCondition colorCondition = instance.GetComponent<ColorCondition>();
-            if (colorCondition != null) colorCondition.SetRequiredColor(color);
-        }
+            colorOverride = color;
+        entry.ApplyOverrides(instance, item.WordIndex, colorOverride);
 
         // ステージ直下へ移すとAwakeが走る。位置は道上の位置から決まる。
         instance.transform.SetParent(_stage.StageRoot, false);

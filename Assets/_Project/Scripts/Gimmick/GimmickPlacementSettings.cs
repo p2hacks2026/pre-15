@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 
 /// <summary>ギミックのランダム配置の設定データ。候補・確率・配置数・区間・最低間隔・シードをここで決める。</summary>
@@ -39,14 +41,15 @@ public class GimmickPlacementSettings : ScriptableObject
     public bool WaitForRecognizer => _waitForRecognizer;
 
     /// <summary>抽選用の設定を作る。stageLength はステージの全長（m）。</summary>
-    public GimmickPlacementRules CreateRules(float stageLength)
+    public GimmickPlacementRules CreateRules(float stageLength, Func<GimmickSpawnEntry, bool> canAppear = null)
     {
         var entries = new List<GimmickEntryRule>(_entries.Count);
         foreach (GimmickSpawnEntry entry in _entries)
         {
             int wordCount = entry.Words.Count;
             float stop = entry.Prefab != null ? entry.Prefab.StopDistance : 0f;
-            entries.Add(new GimmickEntryRule(entry.Weight, entry.MaxCount, wordCount, entry.UsePlayerColor, stop));
+            float weight = canAppear == null || canAppear(entry) ? entry.Weight : 0f;
+            entries.Add(new GimmickEntryRule(weight, entry.MaxCount, wordCount, entry.UsePlayerColor, stop));
         }
 
         float end = _sectionEnd > 0f ? Mathf.Min(_sectionEnd, stageLength) : stageLength;
@@ -104,11 +107,39 @@ public class GimmickPlacementSettings : ScriptableObject
                 hash = hash * 31 + (entry.UsePlayerColor ? 1 : 0);
                 foreach (string word in entry.Words) hash = hash * 31 + StableHash(GimmickText.Normalize(word));
                 hash = hash * 31 + (entry.PrefabWord != null ? StableHash(GimmickText.Normalize(entry.PrefabWord)) : 0);
+                hash = hash * 31 + entry.WordNodeId;
+                hash = hash * 31 + entry.ColorNodeId;
+                if (entry.Prefab != null && entry.Prefab.HasConditionTree)
+                {
+                    var nodes = entry.Prefab.GetConditionNodes();
+                    hash = hash * 31 + nodes.Count;
+                    foreach (var node in nodes)
+                    {
+                        hash = hash * 31 + StableHash(node.GetType().FullName);
+                        hash = hash * 31 + node.Children.Count;
+                        hash = hash * 31 + node.RequiredCount;
+                        hash = hash * 31 + (node.RequiresContinuousInput ? 1 : 0);
+                        hash = hash * 31 + HashFloat(node.TimeLimitSeconds);
+                        if (node is GimmickSpeechCondition speech)
+                        {
+                            hash = hash * 31 + StableHash(GimmickText.Normalize(speech.Word));
+                            hash = hash * 31 + (int)speech.Speaker;
+                            hash = hash * 31 + (int)speech.Volume;
+                            hash = hash * 31 + (int)speech.Position;
+                            hash = hash * 31 + StableHash(speech.SpeakerKey);
+                            hash = hash * 31 + HashFloat(speech.RequiredColor.r);
+                            hash = hash * 31 + HashFloat(speech.RequiredColor.g);
+                            hash = hash * 31 + HashFloat(speech.RequiredColor.b);
+                        }
+                    }
+                }
             }
 
             return hash;
         }
     }
+
+    private static int HashFloat(float value) => StableHash(value.ToString("R", CultureInfo.InvariantCulture));
 
     // 端末・実行ごとに変わらないハッシュ（FNV-1a）。string.GetHashCode は使わない。
     private static int StableHash(string text)
