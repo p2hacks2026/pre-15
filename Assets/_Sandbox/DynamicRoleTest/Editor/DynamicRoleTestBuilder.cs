@@ -4,7 +4,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-/// <summary>#140の検証用。共有Prefab・設定・本番シーンを変更しない。</summary>
+/// <summary>#140の検証環境生成と、確認済み条件の本番登録。</summary>
 public static class DynamicRoleTestBuilder
 {
     private const string Folder = "Assets/_Sandbox/DynamicRoleTest";
@@ -79,6 +79,86 @@ public static class DynamicRoleTestBuilder
         EditorSceneManager.SaveScene(scene);
         SoloPlayTestWindow.Open();
         Debug.Log("[役割検証] 生成完了: 3～4人で確認してください");
+    }
+
+    [MenuItem("Tools/Dynamic Role Test/Apply to Production")]
+    public static void ApplyToProduction()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+        const string sourcePath = "Assets/_Project/Prefabs/Stage/Gimmick_Door.prefab";
+        const string targetPath = "Assets/_Project/Prefabs/Stage/Gimmick_Door_DynamicRole.prefab";
+        const string settingsPath = "Assets/_Project/Data/GimmickPlacementSettings.asset";
+        const string entryName = "Door_DynamicRole";
+        var settings = AssetDatabase.LoadAssetAtPath<GimmickPlacementSettings>(settingsPath);
+        if (settings == null)
+        { Debug.LogError("[役割検証] 本番の配置設定が見つかりません"); return; }
+        var data = new SerializedObject(settings);
+        var entries = data.FindProperty("_entries");
+        if (entries == null)
+        { Debug.LogError("[役割検証] 本番の候補一覧が見つかりません"); return; }
+
+        int index = -1;
+        for (int i = 0; i < entries.arraySize; i++)
+        {
+            var existing = entries.GetArrayElementAtIndex(i);
+            var existingPrefab = existing.FindPropertyRelative("_prefab").objectReferenceValue;
+            bool sameName = existing.FindPropertyRelative("_name").stringValue == entryName;
+            bool samePrefab = existingPrefab != null && AssetDatabase.GetAssetPath(existingPrefab) == targetPath;
+            if (!sameName && !samePrefab) continue;
+            if (!sameName || !samePrefab || index >= 0)
+            { Debug.LogError("[役割検証] 同名または同一Prefabの候補が競合しています。設定を確認してください"); return; }
+            index = i;
+        }
+        if (!EditorUtility.DisplayDialog("動的役割条件の本番反映",
+            "本番用の扉Prefabを作成し、ランダム配置の候補に登録します。既存候補と全体設定は維持します。",
+            "反映する", "キャンセル")) return;
+
+        bool exists = AssetDatabase.LoadAssetAtPath<GameObject>(targetPath) != null;
+        if (!exists)
+        {
+            if (!AssetDatabase.CopyAsset(sourcePath, targetPath))
+            { Debug.LogError("[役割検証] 本番用Prefabの複製に失敗しました"); return; }
+            var root = PrefabUtility.LoadPrefabContents(targetPath);
+            try
+            {
+                var gimmick = root.GetComponent<Gimmick>();
+                if (gimmick == null)
+                { Debug.LogError("[役割検証] 本番用PrefabにGimmickがありません"); return; }
+                gimmick.SetConditionRoot(CreateCondition());
+                EditorUtility.SetDirty(gimmick);
+                PrefabUtility.SaveAsPrefabAsset(root, targetPath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+        }
+
+        var prefabRoot = AssetDatabase.LoadAssetAtPath<GameObject>(targetPath);
+        var prefab = prefabRoot != null ? prefabRoot.GetComponent<Gimmick>() : null;
+        if (prefab == null || !prefab.HasConditionTree ||
+            !prefab.GetConditionNodes().Any(node => node is GimmickRoleCondition) ||
+            !GimmickRoleCondition.ValidateRoles(prefab.ConditionRoot, 3, out _) ||
+            !GimmickRoleCondition.ValidateRoles(prefab.ConditionRoot, 4, out _) ||
+            GimmickRoleCondition.ValidateRoles(prefab.ConditionRoot, 2, out _))
+        { Debug.LogError("[役割検証] 本番用Prefabの役割条件を確認してください"); return; }
+
+        // 既存候補の設定を勝手に変更せず、再実行時は追加を省略する。
+        if (index >= 0)
+        { Debug.Log("[役割検証] 本番候補は登録済みです"); return; }
+        index = entries.arraySize;
+        entries.InsertArrayElementAtIndex(index);
+        var entry = entries.GetArrayElementAtIndex(index);
+        entry.FindPropertyRelative("_name").stringValue = entryName;
+        entry.FindPropertyRelative("_prefab").objectReferenceValue = prefab;
+        entry.FindPropertyRelative("_weight").floatValue = 1f;
+        entry.FindPropertyRelative("_maxCount").intValue = 1;
+        entry.FindPropertyRelative("_words").arraySize = 0;
+        entry.FindPropertyRelative("_usePlayerColor").boolValue = false;
+        entry.FindPropertyRelative("_wordNodeId").intValue = -1;
+        entry.FindPropertyRelative("_colorNodeId").intValue = -1;
+        data.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(settings);
+        AssetDatabase.SaveAssets();
+        Selection.activeObject = settings;
+        Debug.Log("[役割検証] 本番反映完了: " + targetPath);
     }
 
     private static bool CopyIfMissing(string source, string target) =>
