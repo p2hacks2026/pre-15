@@ -104,6 +104,7 @@ public class VoiceAbilityInput : MonoBehaviour
             }
             _previewMeter = new VoiceMeter(VoiceThresholdDbfs);
             _microphone.SamplesCaptured += OnPreviewSamplesCaptured;
+            _microphone.CaptureStarted += OnCaptureStarted;
             _microphone.enabled = true;
         }
         else
@@ -112,10 +113,19 @@ public class VoiceAbilityInput : MonoBehaviour
             if (_microphone != null)
             {
                 _microphone.SamplesCaptured -= OnPreviewSamplesCaptured;
+                _microphone.CaptureStarted -= OnCaptureStarted;
                 if (!_isNetworkListening && _recognizer == null) _microphone.enabled = false;
             }
             _previewMeter = null;
         }
+    }
+
+    /// <summary>マイクが取り直されたら、取り直し前の音声と音量の蓄積を捨てる。</summary>
+    private void OnCaptureStarted()
+    {
+        _meter?.Reset();
+        _previewMeter?.Reset();
+        _recognizer?.DiscardPending();
     }
 
     private void OnPreviewSamplesCaptured(float[] samples, int sampleRate, int channels)
@@ -160,6 +170,7 @@ public class VoiceAbilityInput : MonoBehaviour
             _extraWords, VoiceThresholdDbfs, _settings.EndSilenceSeconds);
         _recognizer.Start();
         _microphone.SamplesCaptured += OnSamplesCaptured;
+        _microphone.CaptureStarted += OnCaptureStarted;
         _microphone.enabled = true;
     }
 
@@ -168,6 +179,7 @@ public class VoiceAbilityInput : MonoBehaviour
         if (_microphone != null)
         {
             _microphone.SamplesCaptured -= OnSamplesCaptured;
+            _microphone.CaptureStarted -= OnCaptureStarted;
             _microphone.enabled = false;
         }
         _recognizer?.Dispose();
