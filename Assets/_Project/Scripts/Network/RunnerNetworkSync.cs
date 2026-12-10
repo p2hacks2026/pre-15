@@ -257,7 +257,33 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             _train.StoppedChanged -= HandleStoppedChanged;
             _train.OrderChanged -= HandleOrderChanged;
         }
-        ResetState();
+        DisposeSession();
+    }
+
+    /// <summary>破棄時はゲーム状態を初期化せず、通信と所有物だけを片付ける。</summary>
+    private void DisposeSession()
+    {
+#if UNITY_EDITOR
+        ClearSoloState();
+#endif
+        ++_roomGeneration;
+        _isConfigured = false;
+        _hasConnection = false;
+        _isStarted = false;
+        _isStarting = false;
+        _isEnding = true;
+        // NetworkManagerが先に破棄された場合、古い通信ハンドラーには触れない。
+        if (_networkManager != null && ReferenceEquals(_messageManager, _networkManager.CustomMessagingManager))
+            UnregisterMessageHandlers();
+        _messageManager = null;
+        if (_gameSync != null) _gameSync.StopSimulation();
+        // 音声認識・ギミックの購読解除はRunnerVoiceSync自身のOnDestroyに任せる。
+        foreach (RunnerMember member in _localMembers.Values)
+        {
+            if (member != null) Destroy(member.gameObject);
+        }
+        _localMembers.Clear();
+        _members.Clear();
     }
 
     private void ApproveConnection(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)

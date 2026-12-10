@@ -109,9 +109,9 @@ public sealed class RunnerGameSync : MonoBehaviour
     public void StopSimulation()
     {
         if (!_isConfigured) return;
-        _gameFlow.SetNetworkPlaying(false);
-        _chaser.SetHostSimulation(false);
-        _exitPoint.SetHostSimulation(false);
+        if (_gameFlow != null) _gameFlow.SetNetworkPlaying(false);
+        if (_chaser != null) _chaser.SetHostSimulation(false);
+        if (_exitPoint != null) _exitPoint.SetHostSimulation(false);
     }
 
     private void HandleFinished(GameState result)
@@ -127,10 +127,13 @@ public sealed class RunnerGameSync : MonoBehaviour
     {
         State = Phase.Waiting;
         StopSimulation();
-        _gameFlow.SetNetworkAuthority(false);
-        _gameFlow.ResetNetworkRound();
-        _chaser.ResetRound();
-        _exitPoint.ResetRound();
+        if (_gameFlow != null)
+        {
+            _gameFlow.SetNetworkAuthority(false);
+            _gameFlow.ResetNetworkRound();
+        }
+        if (_chaser != null) _chaser.ResetRound();
+        if (_exitPoint != null) _exitPoint.ResetRound();
     }
 
     public void ResetSession()
