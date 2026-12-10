@@ -132,6 +132,12 @@ public class GimmickPlacementSettings : ScriptableObject
                             hash = hash * 31 + HashFloat(decay.DelaySeconds);
                             hash = hash * 31 + (decay.RequiresMaintenance ? 1 : 0);
                         }
+                        if (node is GimmickTimingCondition timing)
+                        {
+                            hash = hash * 31 + HashFloat(timing.PeriodSeconds);
+                            hash = hash * 31 + HashFloat(timing.WindowSeconds);
+                            hash = hash * 31 + HashFloat(timing.InitialDelaySeconds);
+                        }
                         if (node is GimmickSpeechCondition speech)
                         {
                             hash = hash * 31 + StableHash(GimmickText.Normalize(speech.Word));

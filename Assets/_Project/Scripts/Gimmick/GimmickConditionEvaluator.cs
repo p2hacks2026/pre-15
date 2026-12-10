@@ -8,6 +8,26 @@ public sealed class GimmickConditionEvaluator
     private readonly List<GimmickNodeProgress> _remote = new();
     private float _maxInterval;
     private bool _isRemote;
+    private float _timingStart = -1f;
+
+    /// <summary>ギミックで停止した時刻を起点とする。進捗の初期化では周期をずらさない。</summary>
+    public bool BeginTiming(float now)
+    {
+        if (!IsValid || _isRemote) return false;
+        _timingStart = now;
+        return RefreshTiming(now);
+    }
+
+    private bool RefreshTiming(float now)
+    {
+        if (_timingStart < 0f) return false;
+        bool changed = false;
+        float elapsed = Math.Max(0f, now - _timingStart);
+        foreach (var node in _nodes)
+            if (node.Definition is GimmickTimingCondition timing && !node.IsComplete)
+                changed |= node.UpdateTiming(timing, elapsed);
+        return changed;
+    }
     public GimmickConditionRuntime Root { get; }
     public GimmickEvaluationContext Shared { get; }
     public bool IsValid => Root != null;
@@ -76,6 +96,7 @@ public sealed class GimmickConditionEvaluator
         if (IsComplete) return false;
         if (!AdvanceNode(Root, context, now, out reason)) return false;
         Shared.Record(context, now);
+        RefreshTiming(now);
         return true;
     }
 
@@ -86,6 +107,9 @@ public sealed class GimmickConditionEvaluator
         bool cycle = false;
         if (node.Children.Count == 0)
         {
+            if (node.Definition is GimmickTimingCondition timing &&
+                (_timingStart < 0f || !timing.IsAccepting(Math.Max(0f, now - _timingStart))))
+            { reason = "発話受付時間外です"; return false; }
             if (!node.Definition.Matches(context, Shared, out reason)) return false;
             node.Record(context.Speaker, now, true);
         }
@@ -155,11 +179,15 @@ public sealed class GimmickConditionEvaluator
         if (!IsValid || _isRemote || IsComplete) return false;
         if (Root.IsExpired(now, _maxInterval))
         {
+            float timingStart = _timingStart;
             Reset();
+            _timingStart = timingStart;
+            RefreshTiming(now);
             DidExpireDuringTick = true;
             return true;
         }
-        return TickNode(Root, now);
+        bool changed = TickNode(Root, now);
+        return RefreshTiming(now) || changed;
     }
 
     private bool TickNode(GimmickConditionRuntime node, float now)
@@ -204,6 +232,7 @@ public sealed class GimmickConditionEvaluator
 
     public void Reset()
     {
+        _timingStart = -1f;
         Root?.Reset();
         _remote.Clear();
         _isRemote = false;

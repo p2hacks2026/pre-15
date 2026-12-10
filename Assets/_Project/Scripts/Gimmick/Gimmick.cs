@@ -393,6 +393,7 @@ public class Gimmick : MonoBehaviour
     {
         _state.IsWaiting = true;
         _train.Stop(this);
+        if (HasConditionTree && Evaluator.BeginTiming(Time.time)) HandleProgressChanged();
         Debug.Log("[ギミック] 止まりました。条件を満たす発話を待っています", this);
         NotifyPresentation(GimmickPresentationPhase.Waiting);
     }

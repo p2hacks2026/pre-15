@@ -13,10 +13,17 @@ public readonly struct GimmickNodeProgress
     /// <summary>発話済みの担当色の番号(0〜3)をビットで表した値。</summary>
     public int SpokenMask { get; }
 
-    public bool HasProgress => Current > 0 || IsActive || IsComplete || Elapsed > 0f || SpeakerCount > 0;
+    public bool HasTiming { get; }
+    public bool IsAccepting { get; }
+    public bool IsInitialWait { get; }
+    public float TimingRemaining { get; }
+    public float SecondsUntilNextAcceptance => HasTiming && !IsAccepting ? TimingRemaining : 0f;
+
+    public bool HasProgress => HasTiming || Current > 0 || IsActive || IsComplete || Elapsed > 0f || SpeakerCount > 0;
 
     public GimmickNodeProgress(int nodeId, int current, bool isActive, bool isComplete, float elapsed, int speakerCount,
-        int spokenMask = 0)
+        int spokenMask = 0, bool hasTiming = false, bool isAccepting = false,
+        bool isInitialWait = false, float timingRemaining = 0f)
     {
         NodeId = nodeId;
         Current = current;
@@ -25,5 +32,9 @@ public readonly struct GimmickNodeProgress
         Elapsed = elapsed;
         SpeakerCount = speakerCount;
         SpokenMask = spokenMask;
+        HasTiming = hasTiming;
+        IsAccepting = isAccepting;
+        IsInitialWait = isInitialWait;
+        TimingRemaining = timingRemaining;
     }
 }
