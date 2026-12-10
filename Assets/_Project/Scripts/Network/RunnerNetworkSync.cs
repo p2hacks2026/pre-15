@@ -174,7 +174,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
             }
             if (_isStarted && _members.Count < MinPlayers)
             {
-                BeginEnding("2人未満のためルームを終了します。");
+                BeginReturnToLobby();
                 return;
             }
             if (IsPlaying)
@@ -267,7 +267,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         RemoveMember(clientId);
         ApplyHostRoster();
         _hasPendingSnapshot = true;
-        if (_isStarted && _members.Count < MinPlayers) BeginEnding("2人未満のためルームを終了します。");
+        if (_isStarted && _members.Count < MinPlayers) BeginReturnToLobby();
     }
 
     private void ReconcileHostMembers()
@@ -890,11 +890,6 @@ public sealed class RunnerNetworkSync : MonoBehaviour
                 StatusMessage = "参加受付を再開できませんでした。もう一度お試しください。";
                 return false;
             }
-            if (_members.Count < MinPlayers)
-            {
-                BeginEnding("2人未満のためルームを終了します。");
-                return false;
-            }
             ResetHostRound(false);
             return true;
         }
@@ -902,6 +897,53 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         {
             if (this != null && generation == _roomGeneration) _isStarting = false;
         }
+    }
+
+    /// <summary>ホストだけになった場合、ルームと参加コードを維持してロビーへ戻す。</summary>
+    private void BeginReturnToLobby()
+    {
+        if (_isStarting || _isEnding || _session.IsBusy) return;
+        _ = ReturnToLobbyAsync();
+    }
+
+    private async Task ReturnToLobbyAsync()
+    {
+        int generation = _roomGeneration;
+        _isStarting = true; // MPSの処理中もNGOは参加を拒否する。
+        StatusMessage = "参加者がいなくなったためロビーへ戻ります…";
+        try
+        {
+            // 先に進行と発話を止め、参加受付の再開を待つ。
+            if (_voiceSync != null) _voiceSync.UpdateListening(false);
+            if (_gameSync != null) _gameSync.StopSimulation();
+            _train.Stop(this);
+            bool unlocked = await _session.TrySetRoomLockedAsync(false);
+            if (this == null || generation != _roomGeneration || !IsHost || _isEnding) return;
+            if (!unlocked)
+            {
+                BeginEnding("参加受付を再開できなかったためルームを終了します。");
+                return;
+            }
+            ResetHostLobby();
+        }
+        finally
+        {
+            if (this != null && generation == _roomGeneration) _isStarting = false;
+        }
+    }
+
+    private void ResetHostLobby()
+    {
+        if (_voiceSync != null) _voiceSync.ResetRound();
+        _train.ResetRound();
+        _train.Stop(this);
+        var joined = _members.Values.OrderBy(data => data.JoinNumber)
+            .Select(data => _localMembers[data.ClientId]).ToList();
+        _train.ApplyNetworkRoster(joined, joined, true);
+        _isStarted = false;
+        if (_gameSync != null) _gameSync.ResetHostToWaiting();
+        _hasPendingSnapshot = true;
+        StatusMessage = "ロビーへ戻りました。参加者を待っています。";
     }
 
     private void ResetHostRound(bool playing)
