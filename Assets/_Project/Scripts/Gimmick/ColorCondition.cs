@@ -13,6 +13,12 @@ public class ColorCondition : GimmickCondition
     /// <summary>担当色。</summary>
     public Color RequiredColor => _requiredColor;
 
+    /// <summary>担当色を差し替える。ランダム配置で、生成直後(Awakeより前)に使う。</summary>
+    public void SetRequiredColor(Color color)
+    {
+        _requiredColor = color;
+    }
+
     public override bool IsSatisfied(in GimmickContext context, out string reason)
     {
         RunnerIdentity identity = context.LeaderSwitch != null ? context.LeaderSwitch.GetIdentity(context.Speaker) : null;

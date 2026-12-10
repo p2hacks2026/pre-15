@@ -26,6 +26,9 @@ public class StageGenerator : MonoBehaviour
     // 列の先頭が、ステージの親の原点から見て何m先に立っているか（開始時のX差）
     private float _leaderStart;
 
+    /// <summary>パネルとギミックの親。空なら自分のTransform。</summary>
+    public Transform StageRoot => _stageRoot != null ? _stageRoot : transform;
+
     /// <summary>道の全長（m）。</summary>
     public float TotalLength => _sequence.Count * _panelLength;
 

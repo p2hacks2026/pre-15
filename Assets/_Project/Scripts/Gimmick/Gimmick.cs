@@ -45,6 +45,18 @@ public class Gimmick : MonoBehaviour
     public bool IsWaiting => _state.IsWaiting;
     public bool IsResolved => _state.IsResolved;
 
+    /// <summary>
+    /// ランダム配置で生成した直後に、参照・番号・位置を入れる。Awakeより前（非アクティブな親の下）で呼ぶこと。
+    /// </summary>
+    public void Setup(RunnerTrain train, LeaderSwitch leaderSwitch, VoiceAbilityInput voiceInput, int gimmickId, float trackPosition)
+    {
+        _train = train;
+        _leaderSwitch = leaderSwitch;
+        _voiceInput = voiceInput;
+        _gimmickId = Mathf.Clamp(gimmickId, 0, 63);
+        _trackPosition = Mathf.Max(0f, trackPosition);
+    }
+
     // Awakeから呼ばれるため、OnEnableの実行済み状態ではなくシーンの有効設定を確認する。
     public bool IsConfiguredFor(RunnerTrain train, LeaderSwitch leaderSwitch) =>
         _train == train && _leaderSwitch == leaderSwitch && IsNetworkControlled &&

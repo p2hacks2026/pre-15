@@ -15,6 +15,9 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     private const string SnapshotMessage = "RunnerSync.Snapshot.v3";
     private const string VoiceMessage = "RunnerSync.Voice.v2";
     private const string ReadyMessage = "RunnerSync.Ready.v3";
+    private const string PlacementMessage = "RunnerSync.Placement.v1";
+    private const string PlacementAckMessage = "RunnerSync.PlacementAck.v1";
+    private const float PlacementTimeout = 30f;
     private const int MinPlayers = 2;
     private const float SendInterval = 0.05f;
     private const float ReadyInterval = 0.5f;
@@ -28,6 +31,13 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     private CustomMessagingManager _messageManager;
     private string _registeredMessage;
     private bool _isVoiceHandlerRegistered;
+    private string _registeredPlacementMessage;
+    // ランダム配置: ホストは抽選した計画、ゲストは受信した計画を、開始・リスタートまで保持する。
+    private GimmickPlacementPlan _pendingPlan;
+    private bool _isPlanAcked;
+    private ulong _awaitingPlacementRound;
+    private readonly HashSet<ulong> _placementAcks = new();
+    private readonly Dictionary<ulong, string> _placementRejects = new();
     private RunnerVoiceSync _voiceSync;
     private RunnerGameSync _gameSync;
     private readonly Dictionary<ulong, RunnerSyncSnapshot.Member> _members = new();
@@ -186,6 +196,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
                 }
                 _nextReadyTime = Time.unscaledTime + ReadyInterval;
             }
+            SendPlacementAckWhenReady();
             if (_isInterpolating)
             {
                 _interpolationElapsed += Time.unscaledDeltaTime;
@@ -321,12 +332,22 @@ public sealed class RunnerNetworkSync : MonoBehaviour
             {
                 manager.RegisterNamedMessageHandler(VoiceMessage, HandleVoiceRequest);
                 _isVoiceHandlerRegistered = true;
+                if (_voiceSync.HasSpawner)
+                {
+                    manager.RegisterNamedMessageHandler(PlacementAckMessage, HandlePlacementAck);
+                    _registeredPlacementMessage = PlacementAckMessage;
+                }
             }
         }
         else
         {
             manager.RegisterNamedMessageHandler(SnapshotMessage, ReceiveSnapshot);
             _registeredMessage = SnapshotMessage;
+            if (_voiceSync != null && _voiceSync.HasSpawner)
+            {
+                manager.RegisterNamedMessageHandler(PlacementMessage, HandlePlacement);
+                _registeredPlacementMessage = PlacementMessage;
+            }
         }
     }
 
@@ -336,8 +357,176 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         if (_registeredMessage != null) _messageManager.UnregisterNamedMessageHandler(_registeredMessage);
         if (_isVoiceHandlerRegistered) _messageManager.UnregisterNamedMessageHandler(VoiceMessage);
         _isVoiceHandlerRegistered = false;
+        if (_registeredPlacementMessage != null) _messageManager.UnregisterNamedMessageHandler(_registeredPlacementMessage);
+        _registeredPlacementMessage = null;
         _messageManager = null;
         _registeredMessage = null;
+    }
+
+    // ---- ランダム配置の握手 ----
+
+    private bool HasPlacement => _voiceSync != null && _voiceSync.HasSpawner;
+
+    /// <summary>ゲスト: 配置計画を検証して保持する。認識の準備を始め、整ったらAckを返す。</summary>
+    private void HandlePlacement(ulong senderId, FastBufferReader reader)
+    {
+        if (IsHost || !_hasConnection || senderId != NetworkManager.ServerClientId || !HasPlacement ||
+            !GimmickPlacementMessage.TryReadPlan(ref reader, out GimmickPlacementPlan plan)) return;
+        if (plan.RoundId < RoundId) return;
+        Debug.Log("[ランダム配置] 配置を受信しました: round " + plan.RoundId + " / " + plan.Items.Count + " 個", this);
+        if (!_voiceSync.ValidatePlan(plan, out string error))
+        {
+            Debug.LogWarning("[ランダム配置] 受信した配置を使えません: " + error, this);
+            StatusMessage = "配置を受け取れませんでした: " + error;
+            _pendingPlan = null;
+            SendPlacementAck(plan.RoundId, false, error);
+            return;
+        }
+        _pendingPlan = plan;
+        _isPlanAcked = false;
+        if (_voiceSync.WaitsForRecognizer) _voiceSync.WarmUpRecognizer();
+    }
+
+    private void SendPlacementAckWhenReady()
+    {
+        if (_pendingPlan == null || _isPlanAcked || _messageManager == null ||
+            (_voiceSync.WaitsForRecognizer && !_voiceSync.IsRecognizerReady)) return;
+        SendPlacementAck(_pendingPlan.RoundId, true, null);
+        _isPlanAcked = true;
+        Debug.Log("[ランダム配置] 準備完了をホストへ送信しました", this);
+    }
+
+    private void SendPlacementAck(ulong roundId, bool ok, string reason)
+    {
+        if (_messageManager == null) return;
+        var writer = new FastBufferWriter(GimmickPlacementMessage.AckBufferSize, Allocator.Temp);
+        try
+        {
+            if (!GimmickPlacementMessage.TryWriteAck(ref writer, roundId, ok, reason)) return;
+            _messageManager.SendNamedMessage(PlacementAckMessage, NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
+        }
+        finally
+        {
+            writer.Dispose();
+        }
+    }
+
+    /// <summary>ホスト: ゲストの受信確認を集める。</summary>
+    private void HandlePlacementAck(ulong senderId, FastBufferReader reader)
+    {
+        if (!IsHost || senderId == NetworkManager.ServerClientId || !_members.ContainsKey(senderId) ||
+            _awaitingPlacementRound == 0 ||
+            !GimmickPlacementMessage.TryReadAck(ref reader, out ulong roundId, out bool ok, out string reason) ||
+            roundId != _awaitingPlacementRound) return;
+        if (ok)
+        {
+            _placementAcks.Add(senderId);
+            return;
+        }
+        Debug.LogWarning("[ランダム配置] ゲストが配置を拒否しました: ID " + senderId + " / " + reason, this);
+        _placementRejects[senderId] = reason;
+    }
+
+    private bool IsPlacementReady()
+    {
+        if (_voiceSync.WaitsForRecognizer && !_voiceSync.IsRecognizerReady) return false;
+        foreach (ulong id in _members.Keys)
+        {
+            if (id != NetworkManager.ServerClientId && !_placementAcks.Contains(id)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// ホスト: roundId のプレイ用に配置を抽選して送り、全員の準備(計画の受信・音声認識)を待つ。
+    /// 成功すると _pendingPlan に計画が残る。失敗したら理由を返し、準備した認識は止める。
+    /// </summary>
+    private async Task<(bool ok, string error)> PreparePlacementAsync(ulong roundId, int generation)
+    {
+        var colorSlots = _colorSlots.Values.Distinct().OrderBy(slot => slot).ToList();
+        if (!_voiceSync.TryGeneratePlan(colorSlots, roundId, out GimmickPlacementPlan plan, out string error))
+            return (false, "配置を決められません: " + error);
+
+        _pendingPlan = plan;
+        _awaitingPlacementRound = roundId;
+        _placementAcks.Clear();
+        _placementRejects.Clear();
+        if (_voiceSync.WaitsForRecognizer) _voiceSync.WarmUpRecognizer();
+        var recipients = _members.Keys.Where(id => id != NetworkManager.ServerClientId &&
+            _networkManager.ConnectedClientsIds.Contains(id)).ToList();
+        if (recipients.Count > 0)
+        {
+            var writer = new FastBufferWriter(GimmickPlacementMessage.PlanBufferSize, Allocator.Temp);
+            try
+            {
+                if (!GimmickPlacementMessage.TryWritePlan(ref writer, plan))
+                {
+                    FailPlacement();
+                    return (false, "配置を送信できません");
+                }
+                _messageManager.SendNamedMessage(PlacementMessage, recipients, writer, NetworkDelivery.ReliableSequenced);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
+        }
+
+        float deadline = Time.unscaledTime + PlacementTimeout;
+        while (!IsPlacementReady())
+        {
+            if (this == null || generation != _roomGeneration || !IsHost || _isEnding) return (false, "中断しました");
+            if (Time.unscaledTime > deadline || _placementRejects.Count > 0)
+            {
+                string missing = DescribeMissingPlacement();
+                FailPlacement();
+                Debug.LogWarning("[ランダム配置] 準備が完了しませんでした: " + missing, this);
+                return (false, "全員の音声認識の準備が完了しませんでした(" + missing + ")。もう一度お試しください。");
+            }
+            await Task.Yield();
+        }
+
+        _awaitingPlacementRound = 0;
+        return (true, null);
+    }
+
+    // 準備が整っていない相手を示す（原因の切り分け用）。
+    private string DescribeMissingPlacement()
+    {
+        var missing = new List<string>();
+        if (_voiceSync.WaitsForRecognizer && !_voiceSync.IsRecognizerReady) missing.Add("ホストの音声認識");
+        foreach (KeyValuePair<ulong, RunnerSyncSnapshot.Member> pair in _members)
+        {
+            if (pair.Key == NetworkManager.ServerClientId || _placementAcks.Contains(pair.Key)) continue;
+            string name = pair.Value.PlayerName.ToString();
+            missing.Add(_placementRejects.TryGetValue(pair.Key, out string reason)
+                ? name + "が配置を拒否: " + reason
+                : name + "の応答なし");
+        }
+        return string.Join("、", missing);
+    }
+
+    private void FailPlacement()
+    {
+        _pendingPlan = null;
+        _awaitingPlacementRound = 0;
+        _placementAcks.Clear();
+        _placementRejects.Clear();
+        _voiceSync.CancelWarmUp();
+    }
+
+    /// <summary>ゲスト: 保持している計画を、そのプレイが始まったときに適用する。</summary>
+    private void ApplyPendingPlacement(RunnerSyncSnapshot snapshot)
+    {
+        if (_pendingPlan == null) return;
+        if (_pendingPlan.RoundId < snapshot.RoundId)
+        {
+            _pendingPlan = null;
+            return;
+        }
+        if (!snapshot.IsStarted || _pendingPlan.RoundId != snapshot.RoundId) return;
+        _voiceSync.ApplyPlan(_pendingPlan);
+        _pendingPlan = null;
     }
 
     private void HandleReady(ulong senderId, FastBufferReader reader)
@@ -565,6 +754,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         _isStarted = snapshot.IsStarted;
         _lastSnapshot = snapshot;
         _train.ApplyNetworkRoster(joined, order, isFirst || isNewRound);
+        if (HasPlacement) ApplyPendingPlacement(snapshot);
         if (_voiceSync != null) _voiceSync.ApplyOpenedObstacles(snapshot.OpenedObstacleMask);
         if (snapshot.IsStopped || isFirst || isNewRound || wasStopped)
         {
@@ -610,6 +800,22 @@ public sealed class RunnerNetworkSync : MonoBehaviour
                 else StatusMessage = "開始できませんでした。人数・同期状態を確認してください。";
                 return false;
             }
+            if (HasPlacement)
+            {
+                (bool ok, string placementError) = await PreparePlacementAsync(RoundId, generation);
+                if (this == null || generation != _roomGeneration || !IsHost) return false;
+                if (!ok || !CanStartCore())
+                {
+                    FailPlacement();
+                    bool unlocked = await _session.TrySetRoomLockedAsync(false);
+                    if (this == null || generation != _roomGeneration || !IsHost) return false;
+                    if (!unlocked) BeginEnding("参加受付を復旧できなかったためルームを終了します。");
+                    else StatusMessage = ok ? "開始できませんでした。人数・同期状態を確認してください。" : placementError;
+                    return false;
+                }
+                _voiceSync.ApplyPlan(_pendingPlan);
+                _pendingPlan = null;
+            }
             _isStarted = true;
             if (_gameSync != null) _gameSync.BeginHostRound();
             _train.Resume(this);
@@ -636,8 +842,36 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     public bool TryRestartRound()
     {
         if (!CanRestart) return false;
-        ResetHostRound(true);
+        if (!HasPlacement)
+        {
+            ResetHostRound(true);
+            return true;
+        }
+        _ = RestartWithPlacementAsync();
         return true;
+    }
+
+    private async Task RestartWithPlacementAsync()
+    {
+        int generation = _roomGeneration;
+        _isStarting = true; // 準備中は再開始・退出操作を受け付けない。
+        try
+        {
+            StatusMessage = "配置を準備中…";
+            (bool ok, string error) = await PreparePlacementAsync(RoundId + 1, generation);
+            if (this == null || generation != _roomGeneration || !IsHost || _isEnding) return;
+            if (!ok || _gameSync == null || !_gameSync.IsFinished || !CanStartCore())
+            {
+                FailPlacement();
+                StatusMessage = ok ? "開始できませんでした。人数・同期状態を確認してください。" : error;
+                return;
+            }
+            ResetHostRound(true);
+        }
+        finally
+        {
+            if (this != null && generation == _roomGeneration) _isStarting = false;
+        }
     }
 
     public async Task<bool> TryReturnToTitleAsync()
@@ -678,6 +912,8 @@ public sealed class RunnerNetworkSync : MonoBehaviour
             .Select(data => _localMembers[data.ClientId]).ToList();
         _train.ApplyNetworkRoster(joined, joined, true);
         _isStarted = playing;
+        if (playing && _pendingPlan != null) _voiceSync.ApplyPlan(_pendingPlan);
+        _pendingPlan = null;
         _gameSync.ResetHostRound(playing);
         if (playing) _train.Resume(this);
         _hasPendingSnapshot = true;
@@ -717,6 +953,12 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         ++_roomGeneration;
         UnregisterMessageHandlers();
         if (_voiceSync != null) _voiceSync.ResetSession();
+        if (_voiceSync != null) _voiceSync.CancelWarmUp();
+        _pendingPlan = null;
+        _isPlanAcked = false;
+        _awaitingPlacementRound = 0;
+        _placementAcks.Clear();
+        _placementRejects.Clear();
         if (_gameSync != null) _gameSync.ResetSession();
         _hasConnection = false;
         _isStarted = false;
