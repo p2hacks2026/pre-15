@@ -774,7 +774,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             _gameSync != null ? _gameSync.MonsterElapsed : 0f,
             _gameSync != null ? _gameSync.MonsterSpeed : 0f,
             _gameSync != null && _gameSync.HasCaught,
-            _voiceSync != null ? _voiceSync.GetProgress() : null);
+            _voiceSync != null ? _voiceSync.GetProgress() : null,
+            _gameSync != null ? _gameSync.MonsterArrivalTime : 0f);
     }
 
     // 同じラウンド内の先頭交代・突破だけをログ対象とする。
