@@ -204,6 +204,20 @@ public class RunnerTrain : MonoBehaviour
         NotifyStoppedChanged(wasStopped);
     }
 
+#if UNITY_EDITOR
+    /// <summary>ソロ検証からのみ使用する。後退・範囲外への移動は許可しない。</summary>
+    public bool TrySetDebugDistance(float distance)
+    {
+        if (!_isNetworkControlled || !HasLocalAuthority || float.IsNaN(distance) ||
+            float.IsInfinity(distance) || distance < DistanceTravelled || distance > _maxDistance)
+            return false;
+        bool wasStopped = IsStopped;
+        DistanceTravelled = distance;
+        NotifyStoppedChanged(wasStopped);
+        return true;
+    }
+#endif
+
     /// <summary>接続・参加者を保ったまま、距離と停止要求を初期化する。</summary>
     public void ResetRound()
     {

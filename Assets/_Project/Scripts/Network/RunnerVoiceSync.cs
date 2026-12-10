@@ -236,7 +236,17 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         Slot slot = _slots.Find(item => item.Id == id);
         if (slot == null) return;
         slot.Gimmick = gimmick;
-        if (gimmick != null && (_resolvedGimmickMask & (1UL << id)) != 0) gimmick.ApplyRemoteResolved();
+        if (gimmick != null && (_resolvedGimmickMask & (1UL << id)) != 0)
+        {
+#if UNITY_EDITOR
+            if (_network != null && _network.IsSoloMode)
+            {
+                gimmick.SkipForDebug();
+                return;
+            }
+#endif
+            gimmick.ApplyRemoteResolved();
+        }
     }
 
     /// <summary>スポナーが片付けたギミックの参照を外す。番号・位置・突破状態は残る。</summary>
@@ -373,6 +383,47 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         foreach (Slot slot in _slots)
             if (slot.Gimmick != null && (mask & (1UL << slot.Id)) != 0) slot.Gimmick.ApplyRemoteResolved();
     }
+
+#if UNITY_EDITOR
+    /// <summary>固定・抽選配置を含め、まだ画面外にあるギミックも一覧にする。</summary>
+    public IReadOnlyList<(int id, float trackPosition, bool resolved)> GetDebugGimmicks()
+    {
+        if (_network == null || !_network.IsSoloMode)
+            return Array.Empty<(int, float, bool)>();
+        return _slots.Select(slot => (slot.Id, slot.TrackPosition,
+            (_resolvedGimmickMask & (1UL << slot.Id)) != 0)).ToArray();
+    }
+
+    /// <summary>検証用に、対象より前のギミックだけを突破扱いにして停止位置まで進める。</summary>
+    public bool TrySkipToGimmick(int gimmickId, out float distance)
+    {
+        distance = 0f;
+        if (!_isConfigured || _network == null || !_network.IsSoloMode || !_network.IsPlaying ||
+            !_network.IsHost || _network.IsStarting || _network.IsEnding || !_train.HasLocalAuthority)
+            return false;
+
+        Slot target = _slots.Find(slot => slot.Id == gimmickId);
+        if (target == null || (_resolvedGimmickMask & (1UL << target.Id)) != 0) return false;
+        float leader = _stage.LeaderTrackPosition;
+        if (target.StopPosition < leader && (target.Gimmick == null || !target.Gimmick.IsWaiting))
+            return false; // 後方へ戻る場合はリスタートから行う。
+
+        float leaderStart = leader - _train.DistanceTravelled;
+        distance = Mathf.Max(_train.DistanceTravelled, target.StopPosition - leaderStart);
+        if (!_train.TrySetDebugDistance(distance)) return false;
+
+        foreach (Slot slot in _slots)
+        {
+            if (slot == target) break;
+            ulong bit = 1UL << slot.Id;
+            if ((_resolvedGimmickMask & bit) != 0) continue;
+            _resolvedGimmickMask |= bit;
+            if (slot.Gimmick != null) slot.Gimmick.SkipForDebug();
+        }
+
+        return true;
+    }
+#endif
 
     public void ResetRound() => ResetSession();
 
