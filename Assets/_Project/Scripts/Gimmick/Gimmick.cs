@@ -426,6 +426,8 @@ public class Gimmick : MonoBehaviour
         {
             float now = Time.time;
             bool changed = Evaluator.Tick(now);
+            if (Evaluator.DidExpireDuringTick)
+                Debug.Log("[ギミック] 時間切れのため条件を初期化しました", this);
             bool accepted = Evaluator.Advance(context, now, out string reason);
             if (changed || accepted) HandleProgressChanged();
             SpeechEvaluated?.Invoke(context, accepted);
@@ -488,6 +490,8 @@ public class Gimmick : MonoBehaviour
         if (!_state.IsWaiting || _state.IsResolved || _train == null || !_train.HasLocalAuthority) return false;
         if (!HasConditionTree) return Progress != null && Progress.Tick(now);
         bool changed = Evaluator.Tick(now);
+        if (Evaluator.DidExpireDuringTick)
+            Debug.Log("[ギミック] 時間切れのため条件を初期化しました", this);
         if (changed) HandleProgressChanged();
         if (Evaluator.IsComplete) Resolve("");
         return changed;
