@@ -18,8 +18,17 @@ public readonly struct GimmickContext
     {
     }
 
+    /// <summary>普通の声と大声の境目(声量%)。判定する端末の設定。</summary>
+    public float LoudThresholdPercent { get; }
+
     public GimmickContext(string text, RunnerMember speaker, LeaderSwitch leaderSwitch, float passion)
+        : this(text, speaker, leaderSwitch, passion, 75f)
     {
+    }
+
+    public GimmickContext(string text, RunnerMember speaker, LeaderSwitch leaderSwitch, float passion, float loudThresholdPercent)
+    {
+        LoudThresholdPercent = loudThresholdPercent;
         Text = text;
         Speaker = speaker;
         LeaderSwitch = leaderSwitch;

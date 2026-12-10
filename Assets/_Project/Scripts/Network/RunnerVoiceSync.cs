@@ -355,7 +355,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             Debug.Log("[発話同期] 無効な呼びかけ、または判定待ちのギミックがありません: " + word, this);
             return false;
         }
-        if (!gimmick.TryResolve(new GimmickContext(word, speaker, _leaderSwitch, RunnerVoiceRequest.ClampPassion(passion)))) return false;
+        if (!gimmick.TryResolve(new GimmickContext(word, speaker, _leaderSwitch, RunnerVoiceRequest.ClampPassion(passion),
+                _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f))) return false;
         _resolvedGimmickMask |= 1UL << gimmick.GimmickId;
         return true;
     }

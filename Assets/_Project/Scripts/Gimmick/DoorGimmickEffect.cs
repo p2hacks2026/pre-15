@@ -4,6 +4,7 @@ using UnityEngine;
 /// <summary>
 /// 扉の突破演出と見た目。言葉を担当色で表示し、突破したら扉を上へ動かして当たり判定を切る。
 /// 言葉は WordCondition、色は ColorCondition があれば取得する（なければ空・白）。
+/// VolumeCondition があれば声量の条件も文字に出し、判定のたびに「いま○%」を色つきで出す。
 /// </summary>
 public class DoorGimmickEffect : GimmickEffect
 {
@@ -28,6 +29,8 @@ public class DoorGimmickEffect : GimmickEffect
     private float _startY;
     private Collider[] _colliders;
     private bool[] _initialColliderStates;
+    private VolumeCondition _volume;
+    private string _baseText = "";
 
     private void Awake()
     {
@@ -39,7 +42,35 @@ public class DoorGimmickEffect : GimmickEffect
         _initialColliderStates = new bool[_colliders.Length];
         for (int i = 0; i < _colliders.Length; i++) _initialColliderStates[i] = _colliders[i].enabled;
         ApplyLook();
+        _volume = GetComponent<VolumeCondition>();
+        if (_volume != null) _volume.Judged += OnVolumeJudged;
         enabled = false;
+    }
+
+    private void OnDestroy()
+    {
+        if (_volume != null) _volume.Judged -= OnVolumeJudged;
+    }
+
+    // 声量条件の判定結果を、扉の文字に出す(判定する端末だけ)。
+    private void OnVolumeJudged(float percent, VolumeJudge judge)
+    {
+        if (_label == null) return;
+        _label.text = _baseText + "\nいま " + percent.ToString("F0") + "%(境目 " +
+            (_volume.LastThresholdPercent ?? 0f).ToString("F0") + "%)";
+        _label.color = judge == VolumeJudge.Ok ? new Color(0.3f, 0.9f, 0.4f)
+            : judge == VolumeJudge.TooLoud ? new Color(1f, 0.35f, 0.3f)
+            : new Color(1f, 0.8f, 0.2f);
+    }
+
+    private static string DescribeVolume(VolumeCondition volume)
+    {
+        switch (volume.Requirement)
+        {
+            case VolumeRequirement.Loud: return "大声のみ";
+            case VolumeRequirement.Normal: return "普通の声のみ";
+            default: return "声量 問わず";
+        }
     }
 
     private void Update()
@@ -80,17 +111,26 @@ public class DoorGimmickEffect : GimmickEffect
 
         _elapsed = 0f;
         enabled = false;
+        ApplyLook();
     }
 
     private void ApplyLook()
     {
         WordCondition wordCondition = GetComponent<WordCondition>();
         ColorCondition colorCondition = GetComponent<ColorCondition>();
+        VolumeCondition volumeCondition = GetComponent<VolumeCondition>();
+        _baseText = wordCondition != null ? wordCondition.Word : "";
+        if (volumeCondition != null)
+        {
+            string volumeText = DescribeVolume(volumeCondition);
+            _baseText = _baseText.Length > 0 ? _baseText + "\n" + volumeText : volumeText;
+        }
+
         Color color = colorCondition != null ? colorCondition.RequiredColor : Color.white;
 
         if (_label != null)
         {
-            _label.text = wordCondition != null ? wordCondition.Word : "";
+            _label.text = _baseText;
             _label.color = color;
         }
 

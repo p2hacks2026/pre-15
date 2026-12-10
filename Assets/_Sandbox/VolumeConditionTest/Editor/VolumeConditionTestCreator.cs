@@ -21,10 +21,10 @@ public static class VolumeConditionTestCreator
         string shoutPath = Folder + "/Gimmick_Door_Shout.prefab";
         string wordVolumePath = Folder + "/Gimmick_Door_WordVolume.prefab";
 
-        // 大声のみ(言葉不問): 言葉・担当色を外し、声量だけ付ける。
-        GameObject shout = MakeVariant(shoutPath, removeWord: true, minPercent: 70f, maxPercent: 100f);
-        // 言葉+声量: 言葉は残し、30%以上(大声も可)で成立。範囲指定の確認は VolumeCondition の最大値を下げて行う。
-        GameObject wordVolume = MakeVariant(wordVolumePath, removeWord: false, minPercent: 30f, maxPercent: 100f);
+        // 大声のみ(言葉不問): 言葉・担当色を外し、大声のみの声量だけ付ける。
+        GameObject shout = MakeVariant(shoutPath, removeWord: true, requirement: 2);
+        // 言葉+普通の声のみ: 言葉は残し、境目未満の声だけ成立。両方可・大声のみへの切り替えは Requirement で確認する。
+        GameObject wordVolume = MakeVariant(wordVolumePath, removeWord: false, requirement: 1);
 
         AssetDatabase.DeleteAsset(settingsPath);
         AssetDatabase.DeleteAsset(scenePath);
@@ -62,7 +62,7 @@ public static class VolumeConditionTestCreator
         Debug.Log("[検証環境] 作成しました: " + scenePath + "。再生して、声量条件を確認してください");
     }
 
-    private static GameObject MakeVariant(string path, bool removeWord, float minPercent, float maxPercent)
+    private static GameObject MakeVariant(string path, bool removeWord, int requirement)
     {
         GameObject root = PrefabUtility.LoadPrefabContents(SourceDoor);
         try
@@ -76,8 +76,7 @@ public static class VolumeConditionTestCreator
             VolumeCondition volume = root.GetComponent<VolumeCondition>();
             if (volume == null) volume = root.AddComponent<VolumeCondition>();
             var volumeObject = new SerializedObject(volume);
-            volumeObject.FindProperty("_minPercent").floatValue = minPercent;
-            volumeObject.FindProperty("_maxPercent").floatValue = maxPercent;
+            volumeObject.FindProperty("_requirement").enumValueIndex = requirement;
             volumeObject.ApplyModifiedPropertiesWithoutUndo();
             AssetDatabase.DeleteAsset(path);
             return PrefabUtility.SaveAsPrefabAsset(root, path);
