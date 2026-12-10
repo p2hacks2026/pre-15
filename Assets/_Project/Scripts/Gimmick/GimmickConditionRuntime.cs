@@ -116,7 +116,10 @@ public sealed class GimmickConditionRuntime
         if (FirstTime < 0f) FirstTime = now;
         LastTime = now;
         IsActive = true;
-        if (count && Current < GimmickNodeProgress.MaxCount) Current++;
+        int maxCount = Definition.RequiredCount > 0
+            ? Definition.RequiredCount
+            : GimmickNodeProgress.MaxCount;
+        if (count && Current < maxCount) Current++;
         if (speaker != null)
         {
             _speakerCounts.TryGetValue(speaker, out int n);
