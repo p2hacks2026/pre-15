@@ -272,6 +272,7 @@ public class Gimmick : MonoBehaviour
     {
         if (IsNetworkControlled || _leaderSwitch == null) return;
         RunnerMember speaker = _localSpeaker != null ? _localSpeaker : _leaderSwitch.Leader;
-        TryResolve(new GimmickContext(heard.Text, speaker, _leaderSwitch));
+        TryResolve(new GimmickContext(heard.Text, speaker, _leaderSwitch, heard.Passion,
+            _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f));
     }
 }

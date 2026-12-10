@@ -173,9 +173,9 @@ public sealed partial class RunnerNetworkSync
         _leaderSwitch != null && _leaderSwitch.Leader == member;
 
     /// <summary>実マイクと同じ発話番号・ホスト判定の入口を使う。</summary>
-    public bool TrySubmitSoloUtterance(string word) =>
+    public bool TrySubmitSoloUtterance(string word, float passion = 1f) =>
         IsSoloMode && _hasConnection && IsPlaying && !_isStarting &&
-        _voiceSync.SubmitLocalUtterance(word);
+        _voiceSync.SubmitLocalUtterance(word, passion);
 
     public void SetSoloMicrophone(bool enabled)
     {

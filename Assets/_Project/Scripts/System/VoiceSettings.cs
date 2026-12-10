@@ -22,6 +22,12 @@ public class VoiceSettings : ScriptableObject
     [Tooltip("パッション100%にあたる、大声の音量（dBFS）")]
     [SerializeField] private float _shoutVoiceDbfs = -14f;
 
+    [Tooltip("ギミックの声量条件で、普通の声と大声を分ける境目(声量%)。これ以上が大声、未満が普通")]
+    [SerializeField, Range(1f, 99f)] private float _loudThresholdPercent = 75f;
+
+    /// <summary>普通の声と大声の境目(声量%、1〜99)。</summary>
+    public float LoudThresholdPercent => _loudThresholdPercent;
+
     /// <summary>StreamingAssets の中のモデルのフォルダ名。</summary>
     public string ModelFolderName => _modelFolderName;
 
@@ -40,6 +46,7 @@ public class VoiceSettings : ScriptableObject
     private void OnValidate()
     {
         _voiceThresholdDbfs = Mathf.Clamp(_voiceThresholdDbfs, -80f, 0f);
+        _loudThresholdPercent = Mathf.Clamp(_loudThresholdPercent, 1f, 99f);
         _normalVoiceDbfs = Mathf.Clamp(_normalVoiceDbfs, -80f, 0f);
         _shoutVoiceDbfs = Mathf.Clamp(_shoutVoiceDbfs, -80f, 0f);
         if (_shoutVoiceDbfs <= _normalVoiceDbfs)

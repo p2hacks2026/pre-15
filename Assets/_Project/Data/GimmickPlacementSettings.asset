@@ -19,6 +19,18 @@ MonoBehaviour:
     _maxCount: 0
     _words: []
     _usePlayerColor: 1
+  - _name: Door_Shout
+    _prefab: {fileID: 443364633076294167, guid: cd8d1449b8d6eba458515b25aa9a99bc, type: 3}
+    _weight: 1
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+  - _name: Door_WordLoud
+    _prefab: {fileID: 4266385356542572092, guid: e8227933c80f22942adc83f329080205, type: 3}
+    _weight: 1
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
   _minCount: 2
   _maxCount: 5
   _sectionStart: 35
