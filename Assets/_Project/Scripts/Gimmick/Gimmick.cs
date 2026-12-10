@@ -241,6 +241,19 @@ public class Gimmick : MonoBehaviour
         return true;
     }
 
+#if UNITY_EDITOR
+    /// <summary>ソロ検証で手前のギミックをスキップする。通常の発話条件は変更しない。</summary>
+    public void SkipForDebug()
+    {
+        if (!IsNetworkControlled || !_train.HasLocalAuthority || _state.IsResolved) return;
+        _state.IsResolved = true;
+        _state.IsWaiting = false;
+        _train.Resume(this);
+        PlayEffects();
+        Resolved?.Invoke(this);
+    }
+#endif
+
     /// <summary>マイクの声を言ったことにする人を決める。null なら今の先頭。</summary>
     public void SetLocalSpeaker(RunnerMember member)
     {

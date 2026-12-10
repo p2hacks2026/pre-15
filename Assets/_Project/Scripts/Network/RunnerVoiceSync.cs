@@ -3,11 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using UnityEngine;
+using Unity.Profiling;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 /// <summary>各端末の認識結果を送信し、ホストだけで発話・障害物の判定を行う。</summary>
 [RequireComponent(typeof(RunnerNetworkSync))]
 public sealed class RunnerVoiceSync : MonoBehaviour
 {
+    private static readonly ProfilerMarker ActionJudge = new ProfilerMarker("VoiceLatency.ActionJudge");
     [SerializeField] private VoiceAbilityInput _voiceInput;
     [SerializeField] private StageGenerator _stage;
     [Tooltip("通信で共有するギミック。番号と道上の位置を全端末でそろえる")]
@@ -233,7 +236,17 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         Slot slot = _slots.Find(item => item.Id == id);
         if (slot == null) return;
         slot.Gimmick = gimmick;
-        if (gimmick != null && (_resolvedGimmickMask & (1UL << id)) != 0) gimmick.ApplyRemoteResolved();
+        if (gimmick != null && (_resolvedGimmickMask & (1UL << id)) != 0)
+        {
+#if UNITY_EDITOR
+            if (_network != null && _network.IsSoloMode)
+            {
+                gimmick.SkipForDebug();
+                return;
+            }
+#endif
+            gimmick.ApplyRemoteResolved();
+        }
     }
 
     /// <summary>スポナーが片付けたギミックの参照を外す。番号・位置・突破状態は残る。</summary>
@@ -294,7 +307,18 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         if (!_isListening) _voiceInput.SetNetworkListening(false);
     }
 
-    private void HandleHeard(VoiceHeard heard) => SubmitLocalUtterance(heard.Text, heard.Passion);
+    private void HandleHeard(VoiceHeard heard)
+    {
+        if (!VoskKeywordRecognizer.IsLatencyMeasurementEnabled)
+        {
+            SubmitLocalUtterance(heard.Text, heard.Passion);
+            return;
+        }
+        long start = Stopwatch.GetTimestamp();
+        bool submitted = SubmitLocalUtterance(heard.Text, heard.Passion);
+        Debug.Log($"[音声遅延] 発話処理 word={heard.Text} submitted={submitted} " +
+            $"localDispatch={VoskKeywordRecognizer.Milliseconds(Stopwatch.GetTimestamp() - start):F1}ms", this);
+    }
 
     /// <summary>発話ごとに番号を増やし、認識した言葉だけを送る。</summary>
     public bool SubmitLocalUtterance(string word, float passion)
@@ -310,6 +334,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     /// <summary>送信元IDから特定された話者だけを受け取る。重複は判定前に除外する。</summary>
     public bool ProcessRequest(ulong clientId, ulong sequence, string word, float passion, RunnerMember speaker)
     {
+        using var profile = VoskKeywordRecognizer.IsLatencyMeasurementEnabled ? ActionJudge.Auto() : default;
         if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsPlaying || _network.IsEnding ||
             !_train.HasLocalAuthority || !_network.TryGetMember(clientId, out RunnerMember actualSpeaker) ||
             actualSpeaker != speaker || !RunnerVoiceRequest.IsValid(sequence, word, passion)) return false;
@@ -358,6 +383,47 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         foreach (Slot slot in _slots)
             if (slot.Gimmick != null && (mask & (1UL << slot.Id)) != 0) slot.Gimmick.ApplyRemoteResolved();
     }
+
+#if UNITY_EDITOR
+    /// <summary>固定・抽選配置を含め、まだ画面外にあるギミックも一覧にする。</summary>
+    public IReadOnlyList<(int id, float trackPosition, bool resolved)> GetDebugGimmicks()
+    {
+        if (_network == null || !_network.IsSoloMode)
+            return Array.Empty<(int, float, bool)>();
+        return _slots.Select(slot => (slot.Id, slot.TrackPosition,
+            (_resolvedGimmickMask & (1UL << slot.Id)) != 0)).ToArray();
+    }
+
+    /// <summary>検証用に、対象より前のギミックだけを突破扱いにして停止位置まで進める。</summary>
+    public bool TrySkipToGimmick(int gimmickId, out float distance)
+    {
+        distance = 0f;
+        if (!_isConfigured || _network == null || !_network.IsSoloMode || !_network.IsPlaying ||
+            !_network.IsHost || _network.IsStarting || _network.IsEnding || !_train.HasLocalAuthority)
+            return false;
+
+        Slot target = _slots.Find(slot => slot.Id == gimmickId);
+        if (target == null || (_resolvedGimmickMask & (1UL << target.Id)) != 0) return false;
+        float leader = _stage.LeaderTrackPosition;
+        if (target.StopPosition < leader && (target.Gimmick == null || !target.Gimmick.IsWaiting))
+            return false; // 後方へ戻る場合はリスタートから行う。
+
+        float leaderStart = leader - _train.DistanceTravelled;
+        distance = Mathf.Max(_train.DistanceTravelled, target.StopPosition - leaderStart);
+        if (!_train.TrySetDebugDistance(distance)) return false;
+
+        foreach (Slot slot in _slots)
+        {
+            if (slot == target) break;
+            ulong bit = 1UL << slot.Id;
+            if ((_resolvedGimmickMask & bit) != 0) continue;
+            _resolvedGimmickMask |= bit;
+            if (slot.Gimmick != null) slot.Gimmick.SkipForDebug();
+        }
+
+        return true;
+    }
+#endif
 
     public void ResetRound() => ResetSession();
 

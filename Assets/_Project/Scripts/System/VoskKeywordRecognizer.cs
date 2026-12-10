@@ -5,6 +5,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using UnityEngine;
+using Unity.Profiling;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 /// <summary>
 /// 言葉の判定（ロジック）。Vosk を、与えられた言葉だけに限定して動かし、発話の終わりごとに認識した文を返す。
@@ -12,6 +14,31 @@ using UnityEngine;
 /// </summary>
 public class VoskKeywordRecognizer
 {
+    private static readonly ProfilerMarker FeedAudio = new ProfilerMarker("VoiceLatency.FeedAudio");
+    // 奇数は計測中、偶数は停止中。切り替え前の計測値を混ぜない。
+#if UNITY_EDITOR
+    private static int _latencyVersion;
+
+    /// <summary>エディタのメニューからメインスレッドで切り替える。</summary>
+    public static void SetLatencyMeasurementEnabled(bool enabled)
+    {
+        if (IsLatencyMeasurementEnabled != enabled)
+            Interlocked.Increment(ref _latencyVersion);
+    }
+
+    internal static int LatencySession
+    {
+        get
+        {
+            int version = Volatile.Read(ref _latencyVersion);
+            return (version & 1) != 0 ? version : 0;
+        }
+    }
+#else
+    internal static int LatencySession => 0;
+#endif
+    public static bool IsLatencyMeasurementEnabled => LatencySession != 0;
+
     private const int VoskRate = 16000;
     private const int MaxQueuedBlocks = 500;
     private const string UnknownWord = "[unk]";
@@ -27,9 +54,31 @@ public class VoskKeywordRecognizer
     private volatile float _voiceThresholdDbfs;
     private readonly int _endSilenceSamples;
 
-    private readonly BlockingCollection<short[]> _input =
-        new BlockingCollection<short[]>(new ConcurrentQueue<short[]>(), MaxQueuedBlocks);
-    private readonly ConcurrentQueue<string> _utterances = new ConcurrentQueue<string>();
+    // 音声と計測値を同じキューに入れ、結果との対応を保つ。
+    private readonly BlockingCollection<(short[] Pcm, long CaptureTicks, long EnqueueTicks, int Session)> _input =
+        new BlockingCollection<(short[], long, long, int)>(new ConcurrentQueue<(short[], long, long, int)>(), MaxQueuedBlocks);
+    private readonly ConcurrentQueue<(string Text, LatencySample Timing)> _utterances = new();
+
+    internal struct LatencySample
+    {
+        public int Session;
+        public long LastVoiceTicks;
+        public long PublishedTicks;
+        public double SilenceMs;
+        public double CaptureMs;
+        public double QueueMs;
+        public double AcceptMs;
+        public double FinalMs;
+        public double PeakQueueMs;
+        public double PeakCaptureMs;
+        public int PeakBlocks;
+        public bool NativeEnd;
+    }
+
+    private static readonly ProfilerMarker AcceptAudio = new ProfilerMarker("VoiceLatency.VoskAccept");
+    private static readonly ProfilerMarker FinalizeAudio = new ProfilerMarker("VoiceLatency.VoskFinalize");
+
+    internal static double Milliseconds(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
     private readonly ConcurrentQueue<string> _messages = new ConcurrentQueue<string>();
     private readonly CancellationTokenSource _cancellation = new CancellationTokenSource();
 
@@ -89,6 +138,14 @@ public class VoskKeywordRecognizer
     /// <summary>約20ms分の波形（マイクの形式のまま）を渡す。メインスレッドから呼ぶ。</summary>
     public void Feed(float[] samples, int sampleRate, int channels)
     {
+        Feed(samples, sampleRate, channels, IsLatencyMeasurementEnabled ? Stopwatch.GetTimestamp() : 0);
+    }
+
+    internal void Feed(float[] samples, int sampleRate, int channels, long captureTicks)
+    {
+        int session = LatencySession;
+        bool measure = session != 0 && captureTicks != 0;
+        using var profile = measure ? FeedAudio.Auto() : default;
         if (_isDisposed || IsStopped || samples == null || sampleRate <= 0 || channels <= 0)
         {
             return;
@@ -103,7 +160,7 @@ public class VoskKeywordRecognizer
         bool added;
         try
         {
-            added = _input.TryAdd(pcm);
+            added = _input.TryAdd((pcm, measure ? captureTicks : 0, measure ? Stopwatch.GetTimestamp() : 0, measure ? session : 0));
         }
         catch (InvalidOperationException)
         {
@@ -134,7 +191,15 @@ public class VoskKeywordRecognizer
     /// <summary>認識した文（単語ごとに空白で区切られた形）を1件取り出す。</summary>
     public bool TryDequeueUtterance(out string text)
     {
-        return _utterances.TryDequeue(out text);
+        return TryDequeueUtterance(out text, out _);
+    }
+
+    internal bool TryDequeueUtterance(out string text, out LatencySample timing)
+    {
+        bool found = _utterances.TryDequeue(out var result);
+        text = result.Text;
+        timing = result.Timing;
+        return found;
     }
 
     /// <summary>警告・エラーの文を1件取り出す。</summary>
@@ -192,23 +257,62 @@ public class VoskKeywordRecognizer
             _isReady = true;
             long processed = 0;
             long lastVoice = -1;
-            foreach (short[] pcm in _input.GetConsumingEnumerable(_cancellation.Token))
+            long lastVoiceTicks = 0;
+            double peakQueueMs = 0;
+            double peakCaptureMs = 0;
+            int peakBlocks = 0;
+            int measurementSession = 0;
+            foreach (var block in _input.GetConsumingEnumerable(_cancellation.Token))
             {
+                short[] pcm = block.Pcm;
                 if (_isDiscardRequested)
                 {
                     // 認識途中の内容を確定させて捨てる（結果は使わない）。
                     _isDiscardRequested = false;
                     VoskNative.vosk_recognizer_final_result(recognizer);
                     lastVoice = -1;
+                    lastVoiceTicks = 0;
+                    peakQueueMs = 0;
+                    peakCaptureMs = 0;
+                    peakBlocks = 0;
+                }
+
+                int session = LatencySession;
+                bool measure = session != 0 && block.Session == session;
+                int blockSession = measure ? session : 0;
+                if (measurementSession != blockSession)
+                {
+                    measurementSession = blockSession;
+                    lastVoiceTicks = 0;
+                    peakQueueMs = 0;
+                    peakCaptureMs = 0;
+                    peakBlocks = 0;
+                }
+
+                double captureMs = 0;
+                double queueMs = 0;
+                if (measure)
+                {
+                    long processingTicks = Stopwatch.GetTimestamp();
+                    captureMs = Milliseconds(block.EnqueueTicks - block.CaptureTicks);
+                    queueMs = Milliseconds(processingTicks - block.EnqueueTicks);
+                    peakCaptureMs = Math.Max(peakCaptureMs, captureMs);
+                    peakQueueMs = Math.Max(peakQueueMs, queueMs);
+                    peakBlocks = Math.Max(peakBlocks, _input.Count + 1);
                 }
 
                 processed += pcm.Length;
                 if (ToDbfs(pcm) >= _voiceThresholdDbfs)
                 {
                     lastVoice = processed;
+                    lastVoiceTicks = measure ? block.CaptureTicks : 0;
                 }
 
-                int accepted = VoskNative.vosk_recognizer_accept_waveform_s(recognizer, pcm, pcm.Length);
+                long acceptStart = measure ? Stopwatch.GetTimestamp() : 0;
+                int accepted;
+                using (measure ? AcceptAudio.Auto() : default(ProfilerMarker.AutoScope))
+                    accepted = VoskNative.vosk_recognizer_accept_waveform_s(recognizer, pcm, pcm.Length);
+                double acceptMs = measure ? Milliseconds(Stopwatch.GetTimestamp() - acceptStart) : 0;
                 if (accepted < 0)
                 {
                     throw new InvalidOperationException("Vosk が音声を処理できませんでした");
@@ -218,8 +322,27 @@ public class VoskKeywordRecognizer
                 bool isSilenceEnd = lastVoice >= 0 && processed - lastVoice >= _endSilenceSamples;
                 if (accepted == 1 || isSilenceEnd)
                 {
-                    Publish(VoskNative.vosk_recognizer_final_result(recognizer));
+                    var timing = measure ? new LatencySample
+                    {
+                        Session = session,
+                        LastVoiceTicks = lastVoiceTicks,
+                        SilenceMs = lastVoice >= 0 ? (processed - lastVoice) * 1000.0 / VoskRate : -1,
+                        CaptureMs = captureMs,
+                        QueueMs = queueMs,
+                        AcceptMs = acceptMs,
+                        PeakQueueMs = peakQueueMs,
+                        PeakCaptureMs = peakCaptureMs,
+                        PeakBlocks = peakBlocks,
+                        NativeEnd = accepted == 1
+                    } : default;
+                    long finalStart = measure ? Stopwatch.GetTimestamp() : 0;
+                    using (measure ? FinalizeAudio.Auto() : default(ProfilerMarker.AutoScope))
+                        Publish(VoskNative.vosk_recognizer_final_result(recognizer), timing, finalStart);
                     lastVoice = -1;
+                    lastVoiceTicks = 0;
+                    peakQueueMs = 0;
+                    peakCaptureMs = 0;
+                    peakBlocks = 0;
                 }
             }
         }
@@ -250,7 +373,7 @@ public class VoskKeywordRecognizer
         }
     }
 
-    private void Publish(IntPtr resultPointer)
+    private void Publish(IntPtr resultPointer, LatencySample timing, long finalStart)
     {
         string json = resultPointer == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(resultPointer);
         if (string.IsNullOrEmpty(json))
@@ -261,7 +384,19 @@ public class VoskKeywordRecognizer
         RecognitionJson result = JsonUtility.FromJson<RecognitionJson>(json);
         string text = result?.text?.Trim() ?? "";
         // 声は出たが言葉が認識されなかった場合も、言葉不問の声量条件のために未知語として届ける。
-        _utterances.Enqueue(text.Length > 0 ? text : UnknownWord);
+        if (text.Length == 0) text = UnknownWord;
+        {
+            if (timing.Session != 0 && timing.Session == LatencySession)
+            {
+                timing.PublishedTicks = Stopwatch.GetTimestamp();
+                timing.FinalMs = Milliseconds(timing.PublishedTicks - finalStart);
+            }
+            else
+            {
+                timing = default;
+            }
+            _utterances.Enqueue((text, timing));
+        }
     }
 
     /// <summary>限定する言葉から Vosk の文法（JSON）を作る。モデルの語彙にない言い方は警告して外す。</summary>
