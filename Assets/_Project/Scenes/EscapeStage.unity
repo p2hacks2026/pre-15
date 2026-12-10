@@ -119,6 +119,56 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
+--- !u!1 &54906660
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 54906662}
+  - component: {fileID: 54906661}
+  m_Layer: 0
+  m_Name: GimmickSpawner
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &54906661
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 54906660}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eb7b799e0764d344d8109aa277355057, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GimmickSpawner
+  _settings: {fileID: 11400000, guid: beb5fee2b9dbacd4d881b369d334af8c, type: 2}
+  _stage: {fileID: 1076626551}
+  _train: {fileID: 409158921}
+  _leaderSwitch: {fileID: 1817701107}
+  _voiceInput: {fileID: 1289123249}
+  _voiceSync: {fileID: 554302640}
+--- !u!4 &54906662
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 54906660}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &70406053
 GameObject:
   m_ObjectHideFlags: 0
@@ -555,6 +605,7 @@ MonoBehaviour:
   _gimmicks:
   - {fileID: 855595958}
   - {fileID: 971712039}
+  _spawner: {fileID: 54906661}
   _playerNames:
   - "\u30EA\u30F3\u30B4"
   - "\u30CF\u30EF\u30A4"
@@ -803,7 +854,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ee179e8246da9f84dbc5673f927d0bc8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ExitPoint
-  _distance: 40
+  _distance: 100
   _train: {fileID: 409158921}
 --- !u!4 &809962050
 Transform:
@@ -828,6 +879,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 1076626552}
     m_Modifications:
+    - target: {fileID: 286452977446304828, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
+      objectReference: {fileID: 0}
     - target: {fileID: 5116891612759610282, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
       propertyPath: m_LocalPosition.x
       value: 15
@@ -928,6 +983,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 1076626552}
     m_Modifications:
+    - target: {fileID: 286452977446304828, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
+      propertyPath: m_TextStyleHashCode
+      value: -1183493901
+      objectReference: {fileID: 0}
     - target: {fileID: 5116891612759610282, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
       propertyPath: m_LocalPosition.x
       value: 30
@@ -1153,6 +1212,12 @@ MonoBehaviour:
   _train: {fileID: 409158921}
   _stageRoot: {fileID: 1076626552}
   _sequence:
+  - {fileID: 8743855018864919266, guid: 622fbdb478d01f24798c4e3a62ac9cb4, type: 3}
+  - {fileID: 8743855018864919266, guid: 622fbdb478d01f24798c4e3a62ac9cb4, type: 3}
+  - {fileID: 8743855018864919266, guid: 622fbdb478d01f24798c4e3a62ac9cb4, type: 3}
+  - {fileID: 8743855018864919266, guid: 622fbdb478d01f24798c4e3a62ac9cb4, type: 3}
+  - {fileID: 8743855018864919266, guid: 622fbdb478d01f24798c4e3a62ac9cb4, type: 3}
+  - {fileID: 8743855018864919266, guid: 622fbdb478d01f24798c4e3a62ac9cb4, type: 3}
   - {fileID: 8743855018864919266, guid: 622fbdb478d01f24798c4e3a62ac9cb4, type: 3}
   - {fileID: 8743855018864919266, guid: 622fbdb478d01f24798c4e3a62ac9cb4, type: 3}
   - {fileID: 8743855018864919266, guid: 622fbdb478d01f24798c4e3a62ac9cb4, type: 3}
@@ -1850,3 +1915,4 @@ SceneRoots:
   - {fileID: 708391288}
   - {fileID: 1100994156}
   - {fileID: 1582323656}
+  - {fileID: 54906662}
