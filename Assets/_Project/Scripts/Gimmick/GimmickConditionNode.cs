@@ -32,7 +32,9 @@ public abstract class GimmickConditionNode
     public PeopleRequirement PeopleMode => _peopleMode;
     public int ConfiguredPeople => _requiredPeople;
 
-    public int RequiredCount => _requiredCount;
+    public virtual int RequiredCount => _requiredCount;
+    /// <summary>成立後もギミック突破までは条件を更新するか。</summary>
+    public virtual bool RequiresMaintenance => false;
     public bool RequiresContinuousInput => _requiresContinuousInput || _requiredCount == 0;
     public float TimeLimitSeconds => _timeLimitSeconds;
     /// <summary>個別の発話間隔。0は個別の制限なし。</summary>

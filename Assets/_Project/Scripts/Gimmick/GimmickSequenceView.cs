@@ -35,9 +35,9 @@ public sealed class GimmickSequenceView : MonoBehaviour
             !(_gimmick.ConditionRoot is GimmickSequenceCondition)) return;
 
         var nodes = _gimmick.GetConditionNodes();
-        if (ContainsOr(nodes) || ContainsRole(nodes))
+        if (ContainsOr(nodes) || ContainsRole(nodes) || ContainsDecay(nodes))
         {
-            if (ContainsRole(nodes)) ConfigureRoleLabel(_label);
+            if (ContainsRole(nodes) || ContainsDecay(nodes)) ConfigureRoleLabel(_label);
             _label.richText = true;
             _label.color = Color.white;
             _label.text = DescribeOrTree(_gimmick);
@@ -99,6 +99,13 @@ public sealed class GimmickSequenceView : MonoBehaviour
         return false;
     }
 
+    internal static bool ContainsDecay(IReadOnlyList<GimmickConditionNode> nodes)
+    {
+        foreach (var node in nodes)
+            if (node is GimmickDecayCondition) return true;
+        return false;
+    }
+
     // 扉と順序表示で共通の仮表示。同期済みの値だけから達成状況を描画する。
     internal static string DescribeOrTree(Gimmick gimmick)
     {
@@ -153,6 +160,17 @@ public sealed class GimmickSequenceView : MonoBehaviour
                 .Append(state.IsComplete ? "確定" : isAvailable ? "募集中" : "待機")
                 .AppendLine().Append(' ', indent).Append("担当：")
                 .Append(gimmick.DescribeRoleMembers(state.SpokenMask));
+        }
+        else if (node is GimmickDecayCondition decay)
+        {
+            float ratio = decay.GetProgressRatio(state.Current);
+            int filled = Mathf.Clamp(Mathf.FloorToInt(ratio * 10f), 0, 10);
+            string color = state.IsComplete ? "70D69A" : "FFC05A";
+            text.AppendLine().Append(' ', indent)
+                .Append("<color=#").Append(color).Append(">[")
+                .Append('#', filled).Append('-', 10 - filled).Append("]</color> ")
+                .Append(Mathf.RoundToInt(ratio * 100f)).Append("% ")
+                .Append(state.IsComplete ? "成立" : "未成立");
         }
         else if ((node.Children.Count == 0 || node.RequiredCount != 1) &&
             (!compactRole || node.RequiredCount != 1))

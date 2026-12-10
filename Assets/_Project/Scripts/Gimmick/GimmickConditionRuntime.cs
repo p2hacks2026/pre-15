@@ -25,6 +25,19 @@ public sealed class GimmickConditionRuntime
     public float FirstTime { get; private set; } = -1f;
     public float LastTime { get; private set; } = -1f;
     private float _lastTick = -1f;
+    private float _lastDecayTime = -1f;
+    private double _decayRemainder;
+
+    internal bool HasMaintenance
+    {
+        get
+        {
+            if (Definition.RequiresMaintenance) return true;
+            foreach (var child in _children)
+                if (child.HasMaintenance) return true;
+            return false;
+        }
+    }
 
     public GimmickConditionRuntime(int nodeId, GimmickConditionNode definition)
     { NodeId = nodeId; Definition = definition; }
@@ -62,6 +75,36 @@ public sealed class GimmickConditionRuntime
     /// <summary>後続の減少・累積型条件で進捗値を調整するための入口。</summary>
     public void SetCurrent(int current) => Current = Mathf.Clamp(current, 0, GimmickNodeProgress.MaxCount);
 
+    /// <summary>発話時点から減少の猶予時間を計り直す。</summary>
+    public void RestartDecayClock(float now, bool isAtMaximum)
+    {
+        _lastDecayTime = now;
+        if (isAtMaximum) _decayRemainder = 0d;
+    }
+
+    /// <summary>猶予を過ぎた区間だけを積算する。端数は次回に繰り越す。</summary>
+    public void ApplyDecay(float now, float delaySeconds, float decayPerSecond)
+    {
+        if (_lastDecayTime < 0f || now <= _lastDecayTime || LastTime < 0f) return;
+        float start = Mathf.Max(_lastDecayTime, LastTime + delaySeconds);
+        _lastDecayTime = now;
+        if (Current == 0 || now <= start) return;
+
+        double loss = _decayRemainder + (double)(now - start) * decayPerSecond;
+        int amount = (int)System.Math.Min(Current, System.Math.Floor(loss));
+        _decayRemainder = amount >= Current ? 0d : loss - amount;
+        SetCurrent(Current - amount);
+        if (Current == 0) IsActive = false;
+    }
+
+    /// <summary>維持条件が崩れたとき、進捗を残して成立だけを解除する。</summary>
+    public void ClearCompletion(float now)
+    {
+        UpdateClock(now);
+        IsComplete = false;
+        IsActive = Current > 0 || (_children.Count > 0 && FirstTime >= 0f);
+    }
+
     public void SetElapsed(float elapsed)
     {
         if (!float.IsNaN(elapsed) && !float.IsInfinity(elapsed))
@@ -87,7 +130,8 @@ public sealed class GimmickConditionRuntime
         IsActive = false;
         IsComplete = false;
         Elapsed = 0f;
-        FirstTime = LastTime = _lastTick = -1f;
+        FirstTime = LastTime = _lastTick = _lastDecayTime = -1f;
+        _decayRemainder = 0d;
         _speakerCounts.Clear();
         foreach (var child in _children) child.Reset();
     }
