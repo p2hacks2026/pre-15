@@ -133,6 +133,14 @@ MonoBehaviour:
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
+  - _name: Door_Simultaneous
+    _prefab: {fileID: 7109684903828578688, guid: 45d2d32f13beb0d4490d0f46eb3dd8f4, type: 3}
+    _weight: 1
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
   _minCount: 2
   _maxCount: 5
   _sectionStart: 35
