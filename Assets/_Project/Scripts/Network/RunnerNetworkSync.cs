@@ -6,12 +6,23 @@ using System.Threading.Tasks;
 using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
+using Unity.Profiling;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 /// <summary>Relay/NGOと列のロジックを接続する。表示用プレイヤーは各端末で生成する。</summary>
 [DefaultExecutionOrder(-50)]
 [RequireComponent(typeof(NetworkManager), typeof(RelaySessionController))]
 public sealed class RunnerNetworkSync : MonoBehaviour
 {
+    private static readonly ProfilerMarker SendVoice = new ProfilerMarker("VoiceLatency.SendVoice");
+    private static readonly ProfilerMarker SendState = new ProfilerMarker("VoiceLatency.SendSnapshot");
+    private static readonly ProfilerMarker ReceiveState = new ProfilerMarker("VoiceLatency.ReceiveSnapshot");
+    private long _latencySendTicks;
+    private ulong _latencySendRound;
+    private ulong _latencySendSequence;
+    private int _latencySendGeneration;
+    private long _latencyJudgeTicks;
+
     private const string SnapshotMessage = "RunnerSync.Snapshot.v3";
     private const string VoiceMessage = "RunnerSync.Voice.v2";
     private const string ReadyMessage = "RunnerSync.Ready.v3";
@@ -546,6 +557,7 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     /// <summary>ホスト自身も、ゲストと同じ発話番号・話者判定を通る。</summary>
     public bool SendVoiceRequest(ulong sequence, string word)
     {
+        using var profile = SendVoice.Auto();
         if (_voiceSync == null || !_hasConnection || !IsPlaying || _isEnding ||
             _networkManager == null || !_networkManager.IsConnectedClient || _networkManager.ShutdownInProgress ||
             !TryGetMember(LocalClientId, out _) || !RunnerVoiceRequest.IsValid(sequence, word)) return false;
@@ -555,7 +567,12 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         try
         {
             if (!RunnerVoiceRequest.TryWrite(ref writer, RoundId, sequence, word)) return false;
+            _latencySendTicks = Stopwatch.GetTimestamp();
+            _latencySendRound = RoundId;
+            _latencySendSequence = sequence;
+            _latencySendGeneration = _roomGeneration;
             _messageManager.SendNamedMessage(VoiceMessage, NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
+            Debug.Log($"[音声遅延] 送信 round={RoundId} client={LocalClientId} seq={sequence} word={word}", this);
             return true;
         }
         finally
@@ -581,8 +598,16 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         if (_voiceSync == null || !IsHost || !IsPlaying || _isEnding ||
             _networkManager.ShutdownInProgress || !_readyClients.Contains(clientId) ||
             !_networkManager.ConnectedClientsIds.Contains(clientId) || !TryGetMember(clientId, out RunnerMember speaker)) return false;
+        long start = Stopwatch.GetTimestamp();
         bool changed = _voiceSync.ProcessRequest(clientId, sequence, word, speaker);
-        if (changed) _hasPendingSnapshot = true;
+        long end = Stopwatch.GetTimestamp();
+        if (changed)
+        {
+            _hasPendingSnapshot = true;
+            _latencyJudgeTicks = end;
+        }
+        Debug.Log($"[音声遅延] ホスト判定 round={RoundId} client={clientId} seq={sequence} word={word} " +
+            $"changed={changed} judge={VoskKeywordRecognizer.Milliseconds(end - start):F1}ms", this);
         return changed;
     }
 
@@ -669,20 +694,45 @@ public sealed class RunnerNetworkSync : MonoBehaviour
             _gameSync != null && _gameSync.HasCaught);
     }
 
+    // 同じラウンド内の先頭交代・突破だけをログ対象とする。
+    private static bool HasVoiceStateChange(RunnerSyncSnapshot previous, RunnerSyncSnapshot next)
+    {
+        return previous != null && previous.RoundId == next.RoundId && previous.IsStarted && next.IsStarted &&
+            (previous.OpenedObstacleMask != next.OpenedObstacleMask ||
+             (previous.Members.Count > 0 && next.Members.Count > 0 &&
+              previous.Members[0].ClientId != next.Members[0].ClientId));
+    }
+
     private void SendSnapshot()
     {
+        using var profile = SendState.Auto();
         if (!IsHost || _isEnding || _members.Count == 0 || _messageManager == null) return;
         RunnerSyncSnapshot snapshot = BuildSnapshot();
+        bool voiceChanged = HasVoiceStateChange(_lastSnapshot, snapshot);
         _lastSnapshot = snapshot;
         _hasPendingSnapshot = false;
         _nextSendTime = Time.unscaledTime + SendInterval;
         var recipients = _readyClients.Where(id => id != NetworkManager.ServerClientId && _networkManager.ConnectedClientsIds.Contains(id)).ToList();
-        if (recipients.Count == 0) return;
+        if (recipients.Count == 0)
+        {
+            _latencyJudgeTicks = 0;
+            return;
+        }
+        long sendStart = Stopwatch.GetTimestamp();
         var writer = new FastBufferWriter(RunnerSyncSnapshot.BufferSize, Allocator.Temp);
         try
         {
             snapshot.Write(ref writer);
             _messageManager.SendNamedMessage(SnapshotMessage, recipients, writer, NetworkDelivery.ReliableSequenced);
+            if (voiceChanged)
+            {
+                double waitMs = _latencyJudgeTicks == 0 ? -1 :
+                    VoskKeywordRecognizer.Milliseconds(sendStart - _latencyJudgeTicks);
+                Debug.Log($"[音声遅延] 状態送信 round={snapshot.RoundId} rev={snapshot.Revision} " +
+                    $"mask={snapshot.OpenedObstacleMask:X} leader={snapshot.Members[0].ClientId} " +
+                    $"judgeToSend={waitMs:F1}ms send={VoskKeywordRecognizer.Milliseconds(Stopwatch.GetTimestamp() - sendStart):F1}ms", this);
+            }
+            _latencyJudgeTicks = 0;
         }
         finally
         {
@@ -692,6 +742,8 @@ public sealed class RunnerNetworkSync : MonoBehaviour
 
     private void ReceiveSnapshot(ulong senderId, FastBufferReader reader)
     {
+        using var profile = ReceiveState.Auto();
+        long receiveStart = Stopwatch.GetTimestamp();
         if (IsHost || !_hasConnection || senderId != NetworkManager.ServerClientId ||
             !RunnerSyncSnapshot.TryRead(ref reader, _session.MaxPlayers, out RunnerSyncSnapshot snapshot)) return;
         if (!snapshot.Members.Any(member => member.ClientId == LocalClientId)) return;
@@ -708,7 +760,23 @@ public sealed class RunnerNetworkSync : MonoBehaviour
                   _lastSnapshot.GamePhase == RunnerGameSync.Phase.Failed) &&
                  snapshot.GamePhase != _lastSnapshot.GamePhase))) return;
         }
+        bool voiceChanged = HasVoiceStateChange(_lastSnapshot, snapshot);
         ApplySnapshot(snapshot);
+        if (voiceChanged)
+        {
+            long applied = Stopwatch.GetTimestamp();
+            double candidateMs = _latencySendTicks != 0 && _latencySendRound == snapshot.RoundId &&
+                _latencySendGeneration == _roomGeneration ?
+                VoskKeywordRecognizer.Milliseconds(applied - _latencySendTicks) : -1;
+            // 通信形式は変えないため、直近の自分の発話との対応は候補にとどめる。
+            if (candidateMs > 5000) candidateMs = -1;
+            ulong candidateSequence = candidateMs < 0 ? 0UL : _latencySendSequence;
+            Debug.Log($"[音声遅延] 状態反映 round={snapshot.RoundId} rev={snapshot.Revision} " +
+                $"mask={snapshot.OpenedObstacleMask:X} leader={snapshot.Members[0].ClientId} " +
+                $"apply={VoskKeywordRecognizer.Milliseconds(applied - receiveStart):F1}ms " +
+                $"candidateSeq={candidateSequence} sendToApplyCandidate={candidateMs:F1}ms", this);
+            _latencySendTicks = 0;
+        }
     }
 
     private void ApplySnapshot(RunnerSyncSnapshot snapshot)

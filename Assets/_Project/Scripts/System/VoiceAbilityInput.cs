@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using Unity.Profiling;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 /// <summary>
 /// マイクの音声を認識し、声量と認識結果を VoiceHeard で通知する。
@@ -9,6 +11,7 @@ using UnityEngine;
 /// </summary>
 public class VoiceAbilityInput : MonoBehaviour
 {
+    private static readonly ProfilerMarker CaptureAndFeed = new ProfilerMarker("VoiceLatency.CaptureAndFeed");
     private const float SilenceDbfs = -80f;
 
     [Tooltip("音声入力の設定（データ）")]
@@ -211,8 +214,17 @@ public class VoiceAbilityInput : MonoBehaviour
             Debug.LogWarning("[音声] " + message, this);
         }
 
-        while (_recognizer != null && _recognizer.TryDequeueUtterance(out string text))
+        while (_recognizer != null && _recognizer.TryDequeueUtterance(out string text, out var timing))
         {
+            long now = Stopwatch.GetTimestamp();
+            double mainMs = VoskKeywordRecognizer.Milliseconds(now - timing.PublishedTicks);
+            double totalMs = timing.LastVoiceTicks == 0 ? -1 :
+                VoskKeywordRecognizer.Milliseconds(now - timing.LastVoiceTicks);
+            Debug.Log($"[音声遅延] 認識 word={text} total={totalMs:F1}ms silence={timing.SilenceMs:F1}ms " +
+                $"capture={timing.CaptureMs:F1}ms queue={timing.QueueMs:F1}ms accept={timing.AcceptMs:F1}ms " +
+                $"final={timing.FinalMs:F1}ms main={mainMs:F1}ms peakCapture={timing.PeakCaptureMs:F1}ms " +
+                $"peakQueue={timing.PeakQueueMs:F1}ms peakBlocks={timing.PeakBlocks} " +
+                $"end={(timing.NativeEnd ? "Vosk" : "Silence")} frame={Time.unscaledDeltaTime * 1000f:F1}ms", this);
             HandleUtterance(text);
         }
     }
@@ -247,9 +259,10 @@ public class VoiceAbilityInput : MonoBehaviour
 
     private void OnSamplesCaptured(float[] samples, int sampleRate, int channels)
     {
+        using var profile = CaptureAndFeed.Auto();
         if (_meter == null || _recognizer == null) return;
         _meter.Feed(samples);
-        _recognizer.Feed(samples, sampleRate, channels);
+        _recognizer.Feed(samples, sampleRate, channels, _microphone.LastBlockEndTicks);
     }
 
     private void HandleUtterance(string text)
