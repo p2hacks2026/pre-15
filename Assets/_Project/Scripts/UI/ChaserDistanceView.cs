@@ -1,14 +1,15 @@
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Serialization;
 
 /// <summary>
-/// 化け物との距離の表示（ビュー）。ChaserMonster の「最後尾との差（m）」を読み、横長のバー上で化け物のアイコンを動かすだけ。
+/// 化け物の捕獲までの猶予の表示（ビュー）。到達時間に応じて横長のバー上で化け物のアイコンを動かす。
 /// 数字は出さない。点滅しない。追いつきなどの判定はしない。
 /// </summary>
 public class ChaserDistanceView : MonoBehaviour
 {
     [Header("参照")]
-    [Tooltip("距離を読む化け物（空ならシーンから探す）")]
+    [Tooltip("到達時間を読む化け物（空ならシーンから探す）")]
     [SerializeField] private ChaserMonster _monster;
     [Tooltip("バーの枠（アイコンの動く幅の基準）")]
     [SerializeField] private RectTransform _track;
@@ -18,10 +19,9 @@ public class ChaserDistanceView : MonoBehaviour
     [SerializeField] private Image _barImage;
 
     [Header("設定")]
-    [Tooltip("この差（m）以上は左端に止める。化け物の差の上限に合わせる")]
-    [SerializeField, Min(0.1f)] private float _farDistance = 20f;
-    [Tooltip("この差（m）以下でバーの色を変える")]
-    [SerializeField, Min(0f)] private float _nearDistance = 10f;
+    [Tooltip("捕獲までの猶予がこの秒数以下でバーの色を変える")]
+    [FormerlySerializedAs("_nearDistance")]
+    [SerializeField, Min(0f)] private float _nearArrivalTime = 10f;
     [SerializeField] private Color _normalColor = new Color(0.35f, 0.8f, 0.85f, 1f);
     [SerializeField] private Color _nearColor = new Color(1f, 0.55f, 0.1f, 1f);
 
@@ -44,13 +44,13 @@ public class ChaserDistanceView : MonoBehaviour
             }
         }
 
-        Show(_monster.Gap);
+        Show(_monster.RemainingArrivalTime, _monster.MaxArrivalTime);
     }
 
-    /// <summary>差（m）に合わせてアイコンの位置とバーの色を更新する。遠いほど左、近いほど右。</summary>
-    private void Show(float gap)
+    /// <summary>猶予が長いほど左、短いほど右。</summary>
+    private void Show(float remaining, float maximum)
     {
-        float t = 1f - Mathf.Clamp01(gap / _farDistance);
+        float t = 1f - Mathf.Clamp01(remaining / Mathf.Max(0.01f, maximum));
 
         if (_track != null && _monsterIcon != null)
         {
@@ -61,7 +61,7 @@ public class ChaserDistanceView : MonoBehaviour
 
         if (_barImage != null)
         {
-            _barImage.color = gap <= _nearDistance ? _nearColor : _normalColor;
+            _barImage.color = remaining <= _nearArrivalTime ? _nearColor : _normalColor;
         }
     }
 }

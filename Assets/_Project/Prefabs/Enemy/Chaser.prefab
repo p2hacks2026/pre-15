@@ -47,12 +47,18 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ChaserMonster
   _train: {fileID: 0}
+  _viewCamera: {fileID: 0}
+  _initialArrivalTime: 5
+  _maxArrivalTime: 30
+  _screenArrivalTime: 20
+  _movingTimeMultiplier: 3
   _timeLimit: 120
   _minSpeed: 3
   _maxSpeed: 5
-  _startGap: 10
-  _maxGap: 20
-  _catchDistance: 1.2
+  _catchDistance: 0.3
+  _screenMargin: 0.01
+  _entryTransitionTime: 1
+  _approachAcceleration: 0.15
   _backDirection: {x: -1, y: 0, z: 0}
   _logInterval: 1
 --- !u!114 &2635896500294483548
@@ -69,6 +75,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ChaserAnimation
   _animator: {fileID: 3773648627400212209}
   _referenceSpeed: 3
+  _minWalkPlaybackSpeed: 0.5
+  _speedBlendTime: 0.2
 --- !u!1001 &7292494134484714336
 PrefabInstance:
   m_ObjectHideFlags: 0

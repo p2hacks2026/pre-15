@@ -27,6 +27,7 @@ public sealed class RunnerGameSync : MonoBehaviour
     public float MonsterGap => _chaser != null ? _chaser.Gap : 0f;
     public float MonsterElapsed => _chaser != null ? _chaser.ElapsedTime : 0f;
     public float MonsterSpeed => _chaser != null ? _chaser.CurrentSpeed : 0f;
+    public float MonsterArrivalTime => _chaser != null ? _chaser.RemainingArrivalTime : 0f;
     public bool HasCaught => _chaser != null && _chaser.HasCaught;
     public string StateLabel => State == Phase.Cleared ? "成功" : State == Phase.Failed ? "失敗" :
         State == Phase.Playing ? "プレイ中" : "開始前";
@@ -95,7 +96,7 @@ public sealed class RunnerGameSync : MonoBehaviour
     {
         if (!_isConfigured || _network.IsHost || snapshot.RoundId != RoundId) return;
         State = snapshot.GamePhase;
-        _chaser.ApplyRemoteState(snapshot.MonsterGap, snapshot.MonsterElapsed, snapshot.MonsterSpeed, snapshot.HasCaught);
+        _chaser.ApplyRemoteState(snapshot.MonsterGap, snapshot.MonsterElapsed, snapshot.MonsterSpeed, snapshot.HasCaught, snapshot.MonsterArrivalTime);
         _gameFlow.SetNetworkPlaying(State == Phase.Playing);
         if (IsFinished)
             _gameFlow.ApplyNetworkResult(State == Phase.Cleared ? GameState.Cleared : GameState.Failed);
