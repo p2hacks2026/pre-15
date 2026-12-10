@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
 /// <summary>Editor内で疑似参加者を扱う。Relay・NGOの接続自体は開始しない。</summary>
@@ -73,6 +74,7 @@ public sealed partial class RunnerNetworkSync
     private void TickSolo()
     {
         if (!_isConfigured || !_hasConnection || _isEnding) return;
+        CheckSoloPauseKey();
         if (IsPlaying)
         {
             _voiceSync.TickHost(_voiceSync.LeaderTrackPosition);
@@ -157,6 +159,19 @@ public sealed partial class RunnerNetworkSync
         return true;
     }
 
+    /// <summary>検証用の先頭交代。発話者は変えず、通常と同じ列の交代処理を使う。</summary>
+    public bool TrySetSoloLeader(ulong clientId)
+    {
+        if (!IsSoloMode || !IsHost || !IsPlaying || _isStarting ||
+            !_members.TryGetValue(clientId, out RunnerSyncSnapshot.Member member))
+            return false;
+        return _leaderSwitch.TrySwitchTo(member.CallWord.ToString());
+    }
+
+    public bool IsSoloLeader(ulong clientId) =>
+        IsSoloMode && TryGetMember(clientId, out RunnerMember member) &&
+        _leaderSwitch != null && _leaderSwitch.Leader == member;
+
     /// <summary>実マイクと同じ発話番号・ホスト判定の入口を使う。</summary>
     public bool TrySubmitSoloUtterance(string word) =>
         IsSoloMode && _hasConnection && IsPlaying && !_isStarting &&
@@ -169,6 +184,28 @@ public sealed partial class RunnerNetworkSync
         if (_voiceSync == null) return;
         if (!enabled) _voiceSync.CancelWarmUp();
         _voiceSync.UpdateListening(IsPlaying && enabled);
+    }
+
+    /// <summary>一時停止と再開を切り替える。開始準備中・終了後は操作しない。</summary>
+    public bool TryToggleSoloPause()
+    {
+        if (!IsSoloMode || !IsHost || !IsPlaying || _isStarting) return false;
+        SetSoloPaused(!_soloPaused);
+        return true;
+    }
+
+    // GameビューではInput System、操作ウィンドウにフォーカスがある場合はそちらのGUIイベントで扱う。
+    // 同じキー入力で二重に切り替えない。Time.timeScaleが0でもLateUpdateは動く。
+    private void CheckSoloPauseKey()
+    {
+        var focusedWindow = UnityEditor.EditorWindow.focusedWindow;
+        if (focusedWindow != null && focusedWindow.GetType().Name == "SoloPlayTestWindow") return;
+
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard != null && keyboard.f8Key.wasPressedThisFrame &&
+            !keyboard.shiftKey.isPressed && !keyboard.ctrlKey.isPressed &&
+            !keyboard.altKey.isPressed && !keyboard.leftMetaKey.isPressed && !keyboard.rightMetaKey.isPressed)
+            TryToggleSoloPause();
     }
 
     /// <summary>列・敵・時間依存の演出を止める。Editorの操作と擬似発話は受け付ける。</summary>
