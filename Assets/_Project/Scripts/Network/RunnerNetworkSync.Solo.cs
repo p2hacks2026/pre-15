@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>Editor内で疑似参加者を扱う。Relay・NGOの接続自体は開始しない。</summary>
 public sealed partial class RunnerNetworkSync
@@ -16,9 +17,13 @@ public sealed partial class RunnerNetworkSync
     private bool _soloPaused;
     private float _soloPreviousTimeScale = 1f;
 
-    // 本番シーンを誤ってソロモードにすることを防ぐ。
-    public bool IsSoloMode => _soloMode &&
-        gameObject.scene.path.StartsWith("Assets/_Sandbox/", StringComparison.Ordinal);
+    // NGOのNetworkManagerは起動時にDontDestroyOnLoadへ移る。
+    // 元のゲームシーンに残る列を基準に、ソロモードの有効範囲を判定する。
+    public bool IsSoloMode => _soloMode && _train != null &&
+        _train.gameObject.scene.path.StartsWith("Assets/_Sandbox/", StringComparison.Ordinal);
+
+    /// <summary>指定シーンの列を管理するソロ検証用インスタンスか。</summary>
+    public bool IsSoloScene(Scene scene) => IsSoloMode && _train.gameObject.scene == scene;
     public bool SoloMicrophoneEnabled => _soloMicrophone;
     public bool SoloRecognizerReady => _voiceSync != null && _voiceSync.IsRecognizerReady;
     public bool IsSoloPaused => _soloPaused;

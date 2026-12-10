@@ -27,9 +27,9 @@ public sealed class SoloPlayTestWindow : EditorWindow
             return;
         }
         Scene scene = SceneManager.GetActiveScene();
-        RunnerNetworkSync network = scene.GetRootGameObjects()
-            .SelectMany(root => root.GetComponentsInChildren<RunnerNetworkSync>())
-            .FirstOrDefault(item => item.IsSoloMode);
+        // 通信管理はDontDestroyOnLoadへ移動するため、アクティブシーンの直下だけでは見つからない。
+        RunnerNetworkSync network = UnityEngine.Object.FindObjectsByType<RunnerNetworkSync>(FindObjectsSortMode.None)
+            .FirstOrDefault(item => item.IsSoloScene(scene));
         if (network == null)
         {
             EditorGUILayout.HelpBox("ソロ検証用シーンを開いてください。本番シーンでは操作できません。", MessageType.Warning);
