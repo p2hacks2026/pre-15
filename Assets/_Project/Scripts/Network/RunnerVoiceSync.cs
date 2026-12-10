@@ -46,6 +46,9 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     private ulong _validGimmickMask;
     private ulong _resolvedGimmickMask;
     private ulong _lastLocalSequence;
+    private ulong _presentationSequence;
+    private ulong _lastRemotePresentationSequence;
+    private readonly Dictionary<int, List<RunnerGimmickPresentationEvent>> _pendingPresentation = new();
     // ゲストが受け取った進捗。ギミックが生成される前に届いた分も、生成時に反映する。
     private readonly Dictionary<int, List<GimmickNodeProgress>> _remoteProgress = new();
 
@@ -189,6 +192,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _slots = SortSlots(_fixedSlots);
         _voiceInput.AddExtraWords(words);
         _isConfigured = true;
+        foreach (Slot slot in _fixedSlots) SubscribePresentation(slot.Gimmick);
         return true;
     }
 
@@ -239,7 +243,14 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     {
         Slot slot = _slots.Find(item => item.Id == id);
         if (slot == null) return;
+        if (slot.Gimmick != null) slot.Gimmick.PresentationOccurred -= HandlePresentation;
         slot.Gimmick = gimmick;
+        SubscribePresentation(gimmick);
+        if (gimmick != null && _pendingPresentation.TryGetValue(id, out var pending))
+        {
+            foreach (var item in pending) DispatchRemotePresentation(gimmick, item);
+            _pendingPresentation.Remove(id);
+        }
         if (gimmick != null && _remoteProgress.TryGetValue(id, out var progress)) gimmick.ApplyRemoteProgress(progress);
         if (gimmick != null && (_resolvedGimmickMask & (1UL << id)) != 0)
         {
@@ -258,7 +269,52 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public void DetachGimmick(int id)
     {
         Slot slot = _slots.Find(item => item.Id == id);
-        if (slot != null && !_fixedSlots.Contains(slot)) slot.Gimmick = null;
+        if (slot != null && !_fixedSlots.Contains(slot))
+        {
+            if (slot.Gimmick != null) slot.Gimmick.PresentationOccurred -= HandlePresentation;
+            slot.Gimmick = null;
+        }
+    }
+
+    private void SubscribePresentation(Gimmick gimmick)
+    {
+        if (gimmick == null) return;
+        gimmick.PresentationOccurred -= HandlePresentation;
+        gimmick.PresentationOccurred += HandlePresentation;
+    }
+
+    private void HandlePresentation(Gimmick gimmick, GimmickPresentationPhase phase, int nodeId)
+    {
+        if (_network == null || !_network.IsHost || !_network.IsPlaying ||
+            _presentationSequence == ulong.MaxValue) return;
+        _network.SendPresentationEvent(new RunnerGimmickPresentationEvent(
+            _network.RoundId, ++_presentationSequence, gimmick.GimmickId, phase, nodeId));
+    }
+
+    /// <summary>確定済みの演出通知を順に反映する。生成前のギミックは生成時に反映する。</summary>
+    public bool ApplyPresentationEvent(RunnerGimmickPresentationEvent presentationEvent)
+    {
+        if (!_isConfigured || _network == null || _network.IsHost ||
+            presentationEvent.RoundId != _network.RoundId ||
+            presentationEvent.Sequence <= _lastRemotePresentationSequence) return false;
+        Slot slot = _slots.Find(item => item.Id == presentationEvent.GimmickId);
+        if (slot == null) return false;
+        _lastRemotePresentationSequence = presentationEvent.Sequence;
+        if ((_resolvedGimmickMask & (1UL << slot.Id)) != 0) return false;
+        if (slot.Gimmick != null) DispatchRemotePresentation(slot.Gimmick, presentationEvent);
+        else
+        {
+            if (!_pendingPresentation.TryGetValue(slot.Id, out var pending))
+                _pendingPresentation[slot.Id] = pending = new List<RunnerGimmickPresentationEvent>();
+            pending.Add(presentationEvent);
+        }
+        return true;
+    }
+
+    private static void DispatchRemotePresentation(Gimmick gimmick, RunnerGimmickPresentationEvent item)
+    {
+        if (item.NodeId >= gimmick.ConditionNodeCount) return;
+        gimmick.ApplyRemotePresentation(item.Phase, item.NodeId);
     }
 
     public string GetPlayerName(int colorSlot) => _playerNames[colorSlot];
@@ -506,6 +562,9 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         UpdateListening(false);
         _lastSequenceByClient.Clear();
         _lastLocalSequence = 0;
+        _presentationSequence = 0;
+        _lastRemotePresentationSequence = 0;
+        _pendingPresentation.Clear();
         _resolvedGimmickMask = 0;
         _remoteProgress.Clear();
         foreach (Slot slot in _slots)
@@ -518,6 +577,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
 
     private void OnDestroy()
     {
+        foreach (Slot slot in _slots)
+            if (slot.Gimmick != null) slot.Gimmick.PresentationOccurred -= HandlePresentation;
         if (_voiceInput != null)
         {
             _voiceInput.Heard -= HandleHeard;

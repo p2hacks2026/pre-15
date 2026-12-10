@@ -37,6 +37,10 @@ public class Gimmick : MonoBehaviour
     private GameFlow _gameFlow;
     private GimmickConditionEvaluator _evaluator;
     private float? _sharedMaxInterval;
+    private readonly Dictionary<int, GimmickNodeProgress> _presentationProgress = new();
+
+    /// <summary>判定側で確定した演出通知。ゲストでは発行しない。</summary>
+    public event Action<Gimmick, GimmickPresentationPhase, int> PresentationOccurred;
 
     public GimmickConditionNode ConditionRoot => _conditionRoot;
     public bool HasConditionTree => _conditionRoot != null;
@@ -378,6 +382,7 @@ public class Gimmick : MonoBehaviour
         _state.IsWaiting = true;
         _train.Stop(this);
         Debug.Log("[ギミック] 止まりました。条件を満たす発話を待っています", this);
+        NotifyPresentation(GimmickPresentationPhase.Waiting);
     }
 
     /// <summary>ゲストでは確定済みの見た目だけを一度反映する。</summary>
@@ -396,6 +401,7 @@ public class Gimmick : MonoBehaviour
         if (!IsNetworkControlled) return;
         if (_state.IsWaiting) _train.Resume(this);
         _state.Reset();
+        _presentationProgress.Clear();
         if (HasConditionTree)
         {
             Evaluator.Reset();
@@ -463,6 +469,9 @@ public class Gimmick : MonoBehaviour
 
     private void Resolve(string word)
     {
+        // 移行前の単発条件は進捗ノードを持たない。
+        if (!HasConditionTree && Progress == null)
+            NotifyPresentation(GimmickPresentationPhase.ConditionCompleted);
         _state.IsResolved = true;
         _state.IsWaiting = false;
         _train.Resume(this);
@@ -507,6 +516,50 @@ public class Gimmick : MonoBehaviour
     {
         ProgressVersion++;
         ProgressChanged?.Invoke();
+
+        if (_train == null || !_train.HasLocalAuthority || !_state.IsWaiting || _state.IsResolved) return;
+        bool changed = false;
+        var completed = new List<int>();
+        foreach (GimmickNodeProgress next in GetNodeProgress())
+        {
+            _presentationProgress.TryGetValue(next.NodeId, out GimmickNodeProgress previous);
+            // 経過時間だけの変化は一度きりの演出の対象にしない。
+            if (next.Current != previous.Current || next.IsActive != previous.IsActive ||
+                next.IsComplete != previous.IsComplete || next.SpeakerCount != previous.SpeakerCount ||
+                next.SpokenMask != previous.SpokenMask) changed = true;
+            if (next.IsComplete && !previous.IsComplete) completed.Add(next.NodeId);
+            _presentationProgress[next.NodeId] = next;
+        }
+        if (changed) NotifyPresentation(GimmickPresentationPhase.ProgressChanged);
+        foreach (int nodeId in completed)
+            NotifyPresentation(GimmickPresentationPhase.ConditionCompleted, nodeId);
+    }
+
+    private void NotifyPresentation(GimmickPresentationPhase phase, int nodeId = -1)
+    {
+        DispatchPresentation(phase, nodeId);
+        PresentationOccurred?.Invoke(this, phase, nodeId);
+    }
+
+    /// <summary>ゲストでは演出だけを実行し、列や条件の状態は変更しない。</summary>
+    public void ApplyRemotePresentation(GimmickPresentationPhase phase, int nodeId = -1)
+    {
+        if (!IsNetworkControlled || _train.HasLocalAuthority || _state.IsResolved) return;
+        DispatchPresentation(phase, nodeId);
+    }
+
+    private void DispatchPresentation(GimmickPresentationPhase phase, int nodeId)
+    {
+        foreach (GimmickEffect effect in Effects)
+        {
+            if (effect == null || !effect.isActiveAndEnabled) continue;
+            switch (phase)
+            {
+                case GimmickPresentationPhase.Waiting: effect.OnWaiting(); break;
+                case GimmickPresentationPhase.ProgressChanged: effect.OnProgressChanged(); break;
+                case GimmickPresentationPhase.ConditionCompleted: effect.OnConditionCompleted(nodeId); break;
+            }
+        }
     }
 
     /// <summary>マイクの声を言ったことにする人を決める。null なら今の先頭。</summary>
