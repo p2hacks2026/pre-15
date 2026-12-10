@@ -156,7 +156,8 @@ public class MicrophoneSource : MonoBehaviour
 
     private void Update()
     {
-        using var profile = MicrophonePoll.Auto();
+        bool measure = VoskKeywordRecognizer.IsLatencyMeasurementEnabled;
+        using var profile = measure ? MicrophonePoll.Auto() : default;
         double now = Time.realtimeSinceStartupAsDouble;
         if (!IsCapturing)
         {
@@ -227,7 +228,7 @@ public class MicrophoneSource : MonoBehaviour
             return;
         }
 
-        long pollTicks = Stopwatch.GetTimestamp();
+        long pollTicks = measure ? Stopwatch.GetTimestamp() : 0;
         int available = (writePosition - _readPosition + _clip.samples) % _clip.samples;
         while (IsCapturing && available >= _blockFrames)
         {
@@ -248,7 +249,7 @@ public class MicrophoneSource : MonoBehaviour
             _readPosition = (_readPosition + _blockFrames) % _clip.samples;
             available -= _blockFrames;
             _hasReceivedSamples = true;
-            LastBlockEndTicks = pollTicks - (long)(available * (double)Stopwatch.Frequency / _clip.frequency);
+            LastBlockEndTicks = measure ? pollTicks - (long)(available * (double)Stopwatch.Frequency / _clip.frequency) : 0;
             SamplesCaptured?.Invoke(_samples, _clip.frequency, _clip.channels);
         }
     }

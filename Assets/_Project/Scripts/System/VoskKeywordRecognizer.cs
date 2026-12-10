@@ -15,6 +15,30 @@ using Stopwatch = System.Diagnostics.Stopwatch;
 public class VoskKeywordRecognizer
 {
     private static readonly ProfilerMarker FeedAudio = new ProfilerMarker("VoiceLatency.FeedAudio");
+    // 奇数は計測中、偶数は停止中。切り替え前の計測値を混ぜない。
+#if UNITY_EDITOR
+    private static int _latencyVersion;
+
+    /// <summary>エディタのメニューからメインスレッドで切り替える。</summary>
+    public static void SetLatencyMeasurementEnabled(bool enabled)
+    {
+        if (IsLatencyMeasurementEnabled != enabled)
+            Interlocked.Increment(ref _latencyVersion);
+    }
+
+    internal static int LatencySession
+    {
+        get
+        {
+            int version = Volatile.Read(ref _latencyVersion);
+            return (version & 1) != 0 ? version : 0;
+        }
+    }
+#else
+    internal static int LatencySession => 0;
+#endif
+    public static bool IsLatencyMeasurementEnabled => LatencySession != 0;
+
     private const int VoskRate = 16000;
     private const int MaxQueuedBlocks = 500;
     private const string UnknownWord = "[unk]";
@@ -31,12 +55,13 @@ public class VoskKeywordRecognizer
     private readonly int _endSilenceSamples;
 
     // 音声と計測値を同じキューに入れ、結果との対応を保つ。
-    private readonly BlockingCollection<(short[] Pcm, long CaptureTicks, long EnqueueTicks)> _input =
-        new BlockingCollection<(short[], long, long)>(new ConcurrentQueue<(short[], long, long)>(), MaxQueuedBlocks);
+    private readonly BlockingCollection<(short[] Pcm, long CaptureTicks, long EnqueueTicks, int Session)> _input =
+        new BlockingCollection<(short[], long, long, int)>(new ConcurrentQueue<(short[], long, long, int)>(), MaxQueuedBlocks);
     private readonly ConcurrentQueue<(string Text, LatencySample Timing)> _utterances = new();
 
     internal struct LatencySample
     {
+        public int Session;
         public long LastVoiceTicks;
         public long PublishedTicks;
         public double SilenceMs;
@@ -113,12 +138,14 @@ public class VoskKeywordRecognizer
     /// <summary>約20ms分の波形（マイクの形式のまま）を渡す。メインスレッドから呼ぶ。</summary>
     public void Feed(float[] samples, int sampleRate, int channels)
     {
-        Feed(samples, sampleRate, channels, Stopwatch.GetTimestamp());
+        Feed(samples, sampleRate, channels, IsLatencyMeasurementEnabled ? Stopwatch.GetTimestamp() : 0);
     }
 
     internal void Feed(float[] samples, int sampleRate, int channels, long captureTicks)
     {
-        using var profile = FeedAudio.Auto();
+        int session = LatencySession;
+        bool measure = session != 0 && captureTicks != 0;
+        using var profile = measure ? FeedAudio.Auto() : default;
         if (_isDisposed || IsStopped || samples == null || sampleRate <= 0 || channels <= 0)
         {
             return;
@@ -133,7 +160,7 @@ public class VoskKeywordRecognizer
         bool added;
         try
         {
-            added = _input.TryAdd((pcm, captureTicks, Stopwatch.GetTimestamp()));
+            added = _input.TryAdd((pcm, measure ? captureTicks : 0, measure ? Stopwatch.GetTimestamp() : 0, measure ? session : 0));
         }
         catch (InvalidOperationException)
         {
@@ -234,6 +261,7 @@ public class VoskKeywordRecognizer
             double peakQueueMs = 0;
             double peakCaptureMs = 0;
             int peakBlocks = 0;
+            int measurementSession = 0;
             foreach (var block in _input.GetConsumingEnumerable(_cancellation.Token))
             {
                 short[] pcm = block.Pcm;
@@ -249,25 +277,42 @@ public class VoskKeywordRecognizer
                     peakBlocks = 0;
                 }
 
-                long processingTicks = Stopwatch.GetTimestamp();
-                double captureMs = Milliseconds(block.EnqueueTicks - block.CaptureTicks);
-                double queueMs = Milliseconds(processingTicks - block.EnqueueTicks);
-                peakCaptureMs = Math.Max(peakCaptureMs, captureMs);
-                peakQueueMs = Math.Max(peakQueueMs, queueMs);
-                peakBlocks = Math.Max(peakBlocks, _input.Count + 1);
+                int session = LatencySession;
+                bool measure = session != 0 && block.Session == session;
+                int blockSession = measure ? session : 0;
+                if (measurementSession != blockSession)
+                {
+                    measurementSession = blockSession;
+                    lastVoiceTicks = 0;
+                    peakQueueMs = 0;
+                    peakCaptureMs = 0;
+                    peakBlocks = 0;
+                }
+
+                double captureMs = 0;
+                double queueMs = 0;
+                if (measure)
+                {
+                    long processingTicks = Stopwatch.GetTimestamp();
+                    captureMs = Milliseconds(block.EnqueueTicks - block.CaptureTicks);
+                    queueMs = Milliseconds(processingTicks - block.EnqueueTicks);
+                    peakCaptureMs = Math.Max(peakCaptureMs, captureMs);
+                    peakQueueMs = Math.Max(peakQueueMs, queueMs);
+                    peakBlocks = Math.Max(peakBlocks, _input.Count + 1);
+                }
 
                 processed += pcm.Length;
                 if (ToDbfs(pcm) >= _voiceThresholdDbfs)
                 {
                     lastVoice = processed;
-                    lastVoiceTicks = block.CaptureTicks;
+                    lastVoiceTicks = measure ? block.CaptureTicks : 0;
                 }
 
-                long acceptStart = Stopwatch.GetTimestamp();
+                long acceptStart = measure ? Stopwatch.GetTimestamp() : 0;
                 int accepted;
-                using (AcceptAudio.Auto())
+                using (measure ? AcceptAudio.Auto() : default(ProfilerMarker.AutoScope))
                     accepted = VoskNative.vosk_recognizer_accept_waveform_s(recognizer, pcm, pcm.Length);
-                double acceptMs = Milliseconds(Stopwatch.GetTimestamp() - acceptStart);
+                double acceptMs = measure ? Milliseconds(Stopwatch.GetTimestamp() - acceptStart) : 0;
                 if (accepted < 0)
                 {
                     throw new InvalidOperationException("Vosk が音声を処理できませんでした");
@@ -277,8 +322,9 @@ public class VoskKeywordRecognizer
                 bool isSilenceEnd = lastVoice >= 0 && processed - lastVoice >= _endSilenceSamples;
                 if (accepted == 1 || isSilenceEnd)
                 {
-                    var timing = new LatencySample
+                    var timing = measure ? new LatencySample
                     {
+                        Session = session,
                         LastVoiceTicks = lastVoiceTicks,
                         SilenceMs = lastVoice >= 0 ? (processed - lastVoice) * 1000.0 / VoskRate : -1,
                         CaptureMs = captureMs,
@@ -288,9 +334,9 @@ public class VoskKeywordRecognizer
                         PeakCaptureMs = peakCaptureMs,
                         PeakBlocks = peakBlocks,
                         NativeEnd = accepted == 1
-                    };
-                    long finalStart = Stopwatch.GetTimestamp();
-                    using (FinalizeAudio.Auto())
+                    } : default;
+                    long finalStart = measure ? Stopwatch.GetTimestamp() : 0;
+                    using (measure ? FinalizeAudio.Auto() : default(ProfilerMarker.AutoScope))
                         Publish(VoskNative.vosk_recognizer_final_result(recognizer), timing, finalStart);
                     lastVoice = -1;
                     lastVoiceTicks = 0;
@@ -339,8 +385,15 @@ public class VoskKeywordRecognizer
         string text = result?.text?.Trim() ?? "";
         if (text.Length > 0)
         {
-            timing.PublishedTicks = Stopwatch.GetTimestamp();
-            timing.FinalMs = Milliseconds(timing.PublishedTicks - finalStart);
+            if (timing.Session != 0 && timing.Session == LatencySession)
+            {
+                timing.PublishedTicks = Stopwatch.GetTimestamp();
+                timing.FinalMs = Milliseconds(timing.PublishedTicks - finalStart);
+            }
+            else
+            {
+                timing = default;
+            }
             _utterances.Enqueue((text, timing));
         }
     }

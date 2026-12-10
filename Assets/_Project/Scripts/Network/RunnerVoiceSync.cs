@@ -299,6 +299,11 @@ public sealed class RunnerVoiceSync : MonoBehaviour
 
     private void HandleHeard(VoiceHeard heard)
     {
+        if (!VoskKeywordRecognizer.IsLatencyMeasurementEnabled)
+        {
+            SubmitLocalUtterance(heard.Text);
+            return;
+        }
         long start = Stopwatch.GetTimestamp();
         bool submitted = SubmitLocalUtterance(heard.Text);
         Debug.Log($"[音声遅延] 発話処理 word={heard.Text} submitted={submitted} " +
@@ -319,7 +324,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     /// <summary>送信元IDから特定された話者だけを受け取る。重複は判定前に除外する。</summary>
     public bool ProcessRequest(ulong clientId, ulong sequence, string word, RunnerMember speaker)
     {
-        using var profile = ActionJudge.Auto();
+        using var profile = VoskKeywordRecognizer.IsLatencyMeasurementEnabled ? ActionJudge.Auto() : default;
         if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsPlaying || _network.IsEnding ||
             !_train.HasLocalAuthority || !_network.TryGetMember(clientId, out RunnerMember actualSpeaker) ||
             actualSpeaker != speaker || !RunnerVoiceRequest.IsValid(sequence, word)) return false;
