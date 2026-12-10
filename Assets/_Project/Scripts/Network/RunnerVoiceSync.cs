@@ -3,11 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using UnityEngine;
+using Unity.Profiling;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 /// <summary>各端末の認識結果を送信し、ホストだけで発話・障害物の判定を行う。</summary>
 [RequireComponent(typeof(RunnerNetworkSync))]
 public sealed class RunnerVoiceSync : MonoBehaviour
 {
+    private static readonly ProfilerMarker ActionJudge = new ProfilerMarker("VoiceLatency.ActionJudge");
     [SerializeField] private VoiceAbilityInput _voiceInput;
     [SerializeField] private StageGenerator _stage;
     [Tooltip("通信で共有するギミック。番号と道上の位置を全端末でそろえる")]
@@ -294,7 +297,18 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         if (!_isListening) _voiceInput.SetNetworkListening(false);
     }
 
-    private void HandleHeard(VoiceHeard heard) => SubmitLocalUtterance(heard.Text);
+    private void HandleHeard(VoiceHeard heard)
+    {
+        if (!VoskKeywordRecognizer.IsLatencyMeasurementEnabled)
+        {
+            SubmitLocalUtterance(heard.Text);
+            return;
+        }
+        long start = Stopwatch.GetTimestamp();
+        bool submitted = SubmitLocalUtterance(heard.Text);
+        Debug.Log($"[音声遅延] 発話処理 word={heard.Text} submitted={submitted} " +
+            $"localDispatch={VoskKeywordRecognizer.Milliseconds(Stopwatch.GetTimestamp() - start):F1}ms", this);
+    }
 
     /// <summary>発話ごとに番号を増やし、認識した言葉だけを送る。</summary>
     public bool SubmitLocalUtterance(string word)
@@ -310,6 +324,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     /// <summary>送信元IDから特定された話者だけを受け取る。重複は判定前に除外する。</summary>
     public bool ProcessRequest(ulong clientId, ulong sequence, string word, RunnerMember speaker)
     {
+        using var profile = VoskKeywordRecognizer.IsLatencyMeasurementEnabled ? ActionJudge.Auto() : default;
         if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsPlaying || _network.IsEnding ||
             !_train.HasLocalAuthority || !_network.TryGetMember(clientId, out RunnerMember actualSpeaker) ||
             actualSpeaker != speaker || !RunnerVoiceRequest.IsValid(sequence, word)) return false;

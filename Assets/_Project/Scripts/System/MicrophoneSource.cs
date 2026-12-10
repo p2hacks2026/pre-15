@@ -1,5 +1,7 @@
 using System;
 using UnityEngine;
+using Unity.Profiling;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 /// <summary>
 /// マイクの音を一定間隔で取り出して知らせる（入力）。判定や音量の計算はしない。
@@ -8,6 +10,7 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class MicrophoneSource : MonoBehaviour
 {
+    private static readonly ProfilerMarker MicrophonePoll = new ProfilerMarker("VoiceLatency.MicrophonePoll");
     private const int BufferSeconds = 10;
     private const int BlockMilliseconds = 20;
     private const double SampleTimeoutSeconds = 5.0;
@@ -45,6 +48,9 @@ public class MicrophoneSource : MonoBehaviour
 
     /// <summary>マイクを取得できているか。</summary>
     public bool IsCapturing => _clip != null;
+
+    // 直近のブロック末尾が録音された推定時刻。マイクの内部遅延は含まない。
+    internal long LastBlockEndTicks { get; private set; }
 
     private void OnEnable()
     {
@@ -150,6 +156,8 @@ public class MicrophoneSource : MonoBehaviour
 
     private void Update()
     {
+        bool measure = VoskKeywordRecognizer.IsLatencyMeasurementEnabled;
+        using var profile = measure ? MicrophonePoll.Auto() : default;
         double now = Time.realtimeSinceStartupAsDouble;
         if (!IsCapturing)
         {
@@ -220,6 +228,7 @@ public class MicrophoneSource : MonoBehaviour
             return;
         }
 
+        long pollTicks = measure ? Stopwatch.GetTimestamp() : 0;
         int available = (writePosition - _readPosition + _clip.samples) % _clip.samples;
         while (IsCapturing && available >= _blockFrames)
         {
@@ -240,6 +249,7 @@ public class MicrophoneSource : MonoBehaviour
             _readPosition = (_readPosition + _blockFrames) % _clip.samples;
             available -= _blockFrames;
             _hasReceivedSamples = true;
+            LastBlockEndTicks = measure ? pollTicks - (long)(available * (double)Stopwatch.Frequency / _clip.frequency) : 0;
             SamplesCaptured?.Invoke(_samples, _clip.frequency, _clip.channels);
         }
     }
