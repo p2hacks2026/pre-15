@@ -24,8 +24,10 @@ public sealed class GimmickConditionEvaluator
         bool changed = false;
         float elapsed = Math.Max(0f, now - _timingStart);
         foreach (var node in _nodes)
-            if (node.Definition is GimmickTimingCondition timing && !node.IsComplete)
-                changed |= node.UpdateTiming(timing, elapsed);
+        {
+            if (!(node.Definition is GimmickTimingCondition timing)) continue;
+            changed |= IsComplete || node.IsComplete ? node.ClearTiming() : node.UpdateTiming(timing, elapsed);
+        }
         return changed;
     }
     public GimmickConditionRuntime Root { get; }

@@ -46,6 +46,14 @@ public sealed class GimmickConditionRuntime
         return changed;
     }
 
+    internal bool ClearTiming()
+    {
+        if (!_hasTiming) return false;
+        _hasTiming = _isAccepting = _isInitialWait = false;
+        _timingRemaining = 0f;
+        return true;
+    }
+
     internal bool HasMaintenance
     {
         get

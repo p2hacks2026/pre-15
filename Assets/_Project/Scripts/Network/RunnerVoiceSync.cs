@@ -497,7 +497,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             if (slot != null && slot.Gimmick != null)
             {
                 if (item.NodeId >= slot.Gimmick.ConditionNodeCount) return false;
-                if (item.HasTiming && !(slot.Gimmick.GetConditionNodes()[item.NodeId] is GimmickTimingCondition)) return false;
+                if (item.HasTiming && (!slot.Gimmick.HasConditionTree ||
+                    !(slot.Gimmick.GetConditionNodes()[item.NodeId] is GimmickTimingCondition))) return false;
             }
         }
         return true;
