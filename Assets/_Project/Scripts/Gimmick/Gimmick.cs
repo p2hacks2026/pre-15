@@ -1,0 +1,252 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// ギミック共通基盤の本体。列の先頭が近づくと列を止め、付けられた条件をすべて満たす発話で突破して列を再開する。
+/// 条件は GimmickCondition、突破演出は GimmickEffect として同じGameObjectに付ける。
+/// 位置は「列の先頭からギミックまでの距離」で測る。
+/// </summary>
+public class Gimmick : MonoBehaviour
+{
+    [Header("設定")]
+    [Tooltip("列の先頭がこの距離（m）まで近づいたら列を止める")]
+    [SerializeField, Min(0f)] private float _stopDistance = 2f;
+    [Tooltip("通信時のギミック番号（0〜63、ステージ内で重複不可）")]
+    [SerializeField, Range(0, 63)] private int _gimmickId;
+    [Tooltip("通信時の位置（ステージ原点からのm）")]
+    [SerializeField, Min(0f)] private float _trackPosition;
+
+    [Header("参照")]
+    [SerializeField] private RunnerTrain _train;
+    [Tooltip("担当色と先頭の確認に使う")]
+    [SerializeField] private LeaderSwitch _leaderSwitch;
+    [Tooltip("声の入口。空ならキー確認だけ動く")]
+    [SerializeField] private VoiceAbilityInput _voiceInput;
+    [Tooltip("マイクの声を言ったことにする人。空なら今の先頭")]
+    [SerializeField] private RunnerMember _localSpeaker;
+
+    // 個体ごとの実行時の状態（設定とは分ける）
+    private readonly GimmickState _state = new GimmickState();
+    private GimmickCondition[] _conditions;
+    private GimmickEffect[] _effects;
+    private GameFlow _gameFlow;
+
+    /// <summary>突破したときに呼ばれる。</summary>
+    public event Action<Gimmick> Resolved;
+
+    /// <summary>初期状態へ戻したときに呼ばれる。</summary>
+    public event Action ViewReset;
+
+    public int GimmickId => _gimmickId;
+    public float TrackPosition => _trackPosition;
+    public float StopDistance => _stopDistance;
+    public bool IsNetworkControlled => _train != null && _train.IsNetworkControlled;
+    public bool IsWaiting => _state.IsWaiting;
+    public bool IsResolved => _state.IsResolved;
+
+    // Awakeから呼ばれるため、OnEnableの実行済み状態ではなくシーンの有効設定を確認する。
+    public bool IsConfiguredFor(RunnerTrain train, LeaderSwitch leaderSwitch) =>
+        _train == train && _leaderSwitch == leaderSwitch && IsNetworkControlled &&
+        enabled && gameObject.activeInHierarchy;
+
+    // 他のAwakeから先に呼ばれても使えるよう、初回利用時に取得する。
+    private GimmickCondition[] Conditions => _conditions ??= GetComponents<GimmickCondition>();
+    private GimmickEffect[] Effects => _effects ??= GetComponents<GimmickEffect>();
+
+    /// <summary>付けられた条件の認識語を集める。</summary>
+    public void CollectRecognitionWords(List<string> words)
+    {
+        foreach (GimmickCondition condition in Conditions)
+        {
+            if (condition != null) condition.CollectRecognitionWords(words);
+        }
+    }
+
+    /// <summary>付けられた条件の設定が使えるか確認する。</summary>
+    public bool ValidateConditions(IReadOnlyList<Color> colors, out string error)
+    {
+        foreach (GimmickCondition condition in Conditions)
+        {
+            if (condition != null && !condition.Validate(colors, out error)) return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private void Awake()
+    {
+        _gameFlow = FindAnyObjectByType<GameFlow>();
+        if (_train == null || _leaderSwitch == null)
+        {
+            Debug.LogWarning("[ギミック] RunnerTrain または LeaderSwitch が設定されていません", this);
+            return;
+        }
+
+        if (IsNetworkControlled)
+        {
+            // 通信時はStage直下に置き、道上の位置から表示位置を決める。
+            Vector3 position = transform.localPosition;
+            position.x = _trackPosition;
+            transform.localPosition = position;
+        }
+        else if (_voiceInput != null)
+        {
+            var words = new List<string>();
+            CollectRecognitionWords(words);
+            _voiceInput.AddExtraWords(words);
+        }
+    }
+
+    private void Start()
+    {
+        // 通信時の担当色は接続後に確定する。
+        if (_train == null || _leaderSwitch == null || IsNetworkControlled) return;
+
+        var colors = new List<Color>();
+        foreach (RunnerMember member in _train.Members)
+        {
+            RunnerIdentity identity = _leaderSwitch.GetIdentity(member);
+            if (identity != null) colors.Add(identity.Color);
+        }
+
+        if (!ValidateConditions(colors, out string error))
+        {
+            Debug.LogWarning("[ギミック] 条件の設定を確認してください: " + error, this);
+        }
+    }
+
+    private void OnEnable()
+    {
+        if (!IsNetworkControlled && _voiceInput != null)
+        {
+            _voiceInput.Heard += HandleHeard;
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (_voiceInput != null)
+        {
+            _voiceInput.Heard -= HandleHeard;
+        }
+
+        if (_state.IsWaiting && _train != null)
+        {
+            _train.Resume(this);
+            _state.IsWaiting = false;
+        }
+    }
+
+    private void Update()
+    {
+        if (IsNetworkControlled || _state.IsResolved || _state.IsWaiting || _train == null ||
+            (_gameFlow != null && _gameFlow.CurrentState != GameState.Playing))
+        {
+            return;
+        }
+
+        // 列の先頭からギミックまでの距離（進行方向が正）
+        float gap = _train.transform.InverseTransformPoint(transform.position).x;
+        if (gap > _stopDistance || gap < 0f)
+        {
+            return;
+        }
+
+        BeginWaiting();
+    }
+
+    /// <summary>通信時はホストが道上の位置だけで停止を判断する。</summary>
+    public bool TryWaitAtTrackPosition(float leaderTrackPosition)
+    {
+        if (!IsNetworkControlled || !_train.HasLocalAuthority || _state.IsResolved || _state.IsWaiting ||
+            (_gameFlow != null && _gameFlow.CurrentState != GameState.Playing) ||
+            float.IsNaN(leaderTrackPosition) || float.IsInfinity(leaderTrackPosition) ||
+            leaderTrackPosition < _trackPosition - _stopDistance) return false;
+        BeginWaiting();
+        return true;
+    }
+
+    private void BeginWaiting()
+    {
+        _state.IsWaiting = true;
+        _train.Stop(this);
+        Debug.Log("[ギミック] 止まりました。条件を満たす発話を待っています", this);
+    }
+
+    /// <summary>ゲストでは確定済みの見た目だけを一度反映する。</summary>
+    public void ApplyRemoteResolved()
+    {
+        if (!IsNetworkControlled || _train.HasLocalAuthority || _state.IsResolved) return;
+        _state.IsResolved = true;
+        _state.IsWaiting = false;
+        PlayEffects();
+        Resolved?.Invoke(this);
+    }
+
+    /// <summary>通信ルーム終了時だけギミックを初期状態へ戻す。</summary>
+    public void ResetNetworkState()
+    {
+        if (!IsNetworkControlled) return;
+        if (_state.IsWaiting) _train.Resume(this);
+        _state.Reset();
+        foreach (GimmickEffect effect in Effects)
+        {
+            if (effect != null) effect.ResetEffect();
+        }
+
+        ViewReset?.Invoke();
+    }
+
+    /// <summary>
+    /// 発話を受け取り、条件をすべて満たせば突破する。突破したら true。
+    /// 止まっていないとき・突破後は何もしない。満たさない理由はConsoleに出す。
+    /// </summary>
+    public bool TryResolve(GimmickContext context)
+    {
+        if (_train == null || !_train.HasLocalAuthority || !_state.IsWaiting || _state.IsResolved ||
+            (_gameFlow != null && _gameFlow.CurrentState != GameState.Playing))
+        {
+            return false;
+        }
+
+        foreach (GimmickCondition condition in Conditions)
+        {
+            if (condition != null && !condition.IsSatisfied(context, out string reason))
+            {
+                Debug.Log("[ギミック] 突破しません: " + reason, this);
+                return false;
+            }
+        }
+
+        _state.IsResolved = true;
+        _state.IsWaiting = false;
+        _train.Resume(this);
+        Debug.Log("[ギミック] 突破しました: 「" + context.Text + "」", this);
+        PlayEffects();
+        Resolved?.Invoke(this);
+        return true;
+    }
+
+    /// <summary>マイクの声を言ったことにする人を決める。null なら今の先頭。</summary>
+    public void SetLocalSpeaker(RunnerMember member)
+    {
+        _localSpeaker = member;
+    }
+
+    private void PlayEffects()
+    {
+        foreach (GimmickEffect effect in Effects)
+        {
+            if (effect != null) effect.Play();
+        }
+    }
+
+    private void HandleHeard(VoiceHeard heard)
+    {
+        if (IsNetworkControlled || _leaderSwitch == null) return;
+        RunnerMember speaker = _localSpeaker != null ? _localSpeaker : _leaderSwitch.Leader;
+        TryResolve(new GimmickContext(heard.Text, speaker, _leaderSwitch));
+    }
+}
