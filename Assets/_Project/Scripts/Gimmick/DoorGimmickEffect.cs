@@ -53,7 +53,8 @@ public class DoorGimmickEffect : GimmickEffect
             (GimmickSequenceView.ContainsRole(_gimmick.GetConditionNodes()) ||
              GimmickSequenceView.ContainsDecay(_gimmick.GetConditionNodes()) ||
              GimmickSequenceView.ContainsTiming(_gimmick.GetConditionNodes()) ||
-             GimmickSequenceView.ContainsParallel(_gimmick.GetConditionNodes())))
+             GimmickSequenceView.ContainsParallel(_gimmick.GetConditionNodes()) ||
+             GimmickSequenceView.ContainsSimultaneous(_gimmick.GetConditionNodes())))
             GimmickSequenceView.ConfigureRoleLabel(_label);
         ApplyLook();
         if (_gimmick != null && _gimmick.HasConditionTree)
@@ -139,7 +140,7 @@ public class DoorGimmickEffect : GimmickEffect
         var nodes = _gimmick.GetConditionNodes();
         if (GimmickSequenceView.ContainsOr(nodes) || GimmickSequenceView.ContainsRole(nodes) ||
             GimmickSequenceView.ContainsDecay(nodes) || GimmickSequenceView.ContainsTiming(nodes) ||
-            GimmickSequenceView.ContainsParallel(nodes)) return GimmickSequenceView.DescribeOrTree(_gimmick);
+            GimmickSequenceView.ContainsParallel(nodes) || GimmickSequenceView.ContainsSimultaneous(nodes)) return GimmickSequenceView.DescribeOrTree(_gimmick);
         var progress = _gimmick.GetNodeProgress();
         var lines = new System.Collections.Generic.List<string>();
         for (int i = 0; i < nodes.Count; i++)

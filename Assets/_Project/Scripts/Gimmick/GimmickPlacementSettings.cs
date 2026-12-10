@@ -134,6 +134,8 @@ public class GimmickPlacementSettings : ScriptableObject
                         }
                         if (node is GimmickParallelCondition parallel)
                             hash = hash * 31 + HashFloat(parallel.HoldSeconds);
+                        if (node is GimmickSimultaneousCondition simultaneous)
+                            hash = hash * 31 + HashFloat(simultaneous.WindowSeconds);
                         if (node is GimmickTimingCondition timing)
                         {
                             hash = hash * 31 + HashFloat(timing.PeriodSeconds);

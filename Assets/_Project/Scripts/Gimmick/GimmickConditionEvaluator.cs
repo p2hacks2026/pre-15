@@ -113,6 +113,9 @@ public sealed class GimmickConditionEvaluator
                 (_timingStart < 0f || !timing.IsAccepting(Math.Max(0f, now - _timingStart))))
             { reason = "発話受付時間外です"; return false; }
             if (!node.Definition.Matches(context, Shared, out reason)) return false;
+            if (node.Definition is GimmickSimultaneousCondition &&
+                node.SpeakerCounts.ContainsKey(context.Speaker))
+            { reason = "この受付では発話済みです"; return false; }
             node.Record(context.Speaker, now, true);
         }
         else
@@ -157,6 +160,7 @@ public sealed class GimmickConditionEvaluator
         if (IsGoalComplete(node)) node.Complete(now);
         else if (cycle)
             foreach (var child in node.Children) child.Reset();
+        if (node.Definition is GimmickSimultaneousCondition) node.UpdateSimultaneous(now);
         reason = null;
         return true;
     }
@@ -254,6 +258,8 @@ public sealed class GimmickConditionEvaluator
             }
             if (IsGoalComplete(node)) node.Complete(now);
         }
+        if (node.Definition is GimmickSimultaneousCondition)
+            changed |= node.UpdateSimultaneous(now);
         var after = node.Snapshot();
         return changed || before.Current != after.Current || before.IsActive != after.IsActive ||
             before.IsComplete != after.IsComplete || before.SpeakerCount != after.SpeakerCount ||

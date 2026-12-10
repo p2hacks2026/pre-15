@@ -72,6 +72,20 @@ public sealed class GimmickConditionRuntime
         return changed;
     }
 
+    /// <summary>同時発話の受付状態。表示値だけを0.1秒単位に丸める。</summary>
+    internal bool UpdateSimultaneous(float now)
+    {
+        if (!(Definition is GimmickSimultaneousCondition simultaneous) || IsComplete || FirstTime < 0f)
+            return ClearTiming();
+        float remaining = Mathf.Max(0f, simultaneous.WindowSeconds - (now - FirstTime));
+        remaining = (float)(System.Math.Ceiling((double)remaining * 10d) / 10d);
+        bool changed = !_hasTiming || !_isAccepting || _isInitialWait || _timingRemaining != remaining;
+        _hasTiming = _isAccepting = true;
+        _isInitialWait = false;
+        _timingRemaining = remaining;
+        return changed;
+    }
+
     internal bool ClearTiming()
     {
         if (!_hasTiming) return false;
@@ -172,7 +186,8 @@ public sealed class GimmickConditionRuntime
 
     public bool IsExpired(float now, float maxInterval) =>
         !IsComplete && FirstTime >= 0f &&
-        ((Definition.TimeLimitSeconds > 0f && now - FirstTime > Definition.TimeLimitSeconds) ||
+        ((Definition is GimmickSimultaneousCondition simultaneous && now - FirstTime > simultaneous.WindowSeconds) ||
+         (Definition.TimeLimitSeconds > 0f && now - FirstTime > Definition.TimeLimitSeconds) ||
          (Definition.RequiresContinuousInput && maxInterval > 0f && LastTime >= 0f && now - LastTime > maxInterval) ||
          (Definition.MaxInputIntervalSeconds > 0f && LastTime >= 0f && now - LastTime > Definition.MaxInputIntervalSeconds));
 

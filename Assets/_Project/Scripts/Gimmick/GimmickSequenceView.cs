@@ -33,10 +33,10 @@ public sealed class GimmickSequenceView : MonoBehaviour
     {
         if (_label == null || _gimmick == null) return;
         var nodes = _gimmick.GetConditionNodes();
-        if (!(_gimmick.ConditionRoot is GimmickSequenceCondition) && !ContainsParallel(nodes)) return;
-        if (ContainsOr(nodes) || ContainsRole(nodes) || ContainsDecay(nodes) || ContainsTiming(nodes) || ContainsParallel(nodes))
+        if (!(_gimmick.ConditionRoot is GimmickSequenceCondition) && !ContainsParallel(nodes) && !ContainsSimultaneous(nodes)) return;
+        if (ContainsOr(nodes) || ContainsRole(nodes) || ContainsDecay(nodes) || ContainsTiming(nodes) || ContainsParallel(nodes) || ContainsSimultaneous(nodes))
         {
-            if (ContainsRole(nodes) || ContainsDecay(nodes) || ContainsTiming(nodes) || ContainsParallel(nodes)) ConfigureRoleLabel(_label);
+            if (ContainsRole(nodes) || ContainsDecay(nodes) || ContainsTiming(nodes) || ContainsParallel(nodes) || ContainsSimultaneous(nodes)) ConfigureRoleLabel(_label);
             _label.richText = true;
             _label.color = Color.white;
             _label.text = DescribeOrTree(_gimmick);
@@ -119,6 +119,13 @@ public sealed class GimmickSequenceView : MonoBehaviour
         return false;
     }
 
+    internal static bool ContainsSimultaneous(IReadOnlyList<GimmickConditionNode> nodes)
+    {
+        foreach (var node in nodes)
+            if (node is GimmickSimultaneousCondition) return true;
+        return false;
+    }
+
     // 扉と順序表示で共通の仮表示。同期済みの値だけから達成状況を描画する。
     internal static string DescribeOrTree(Gimmick gimmick)
     {
@@ -185,7 +192,7 @@ public sealed class GimmickSequenceView : MonoBehaviour
                 .Append(Mathf.RoundToInt(ratio * 100f)).Append("% ")
                 .Append(state.IsComplete ? (decay.RequiresMaintenance ? "維持中" : "成立") : "未成立");
         }
-        else if ((node.Children.Count == 0 || node.RequiredCount != 1) &&
+        else if (!(node is GimmickSimultaneousCondition) && (node.Children.Count == 0 || node.RequiredCount != 1) &&
             (!compactRole || node.RequiredCount != 1))
             text.Append(" ").Append(state.Current).Append("/").Append(node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString());
         if (node is GimmickParallelCondition parallel)
@@ -218,7 +225,24 @@ public sealed class GimmickSequenceView : MonoBehaviour
                     .Append(state.TimingRemaining.ToString("F1")).Append("秒");
             }
         }
-        if (node.HasPeopleCondition)
+        if (node is GimmickSimultaneousCondition simultaneous)
+        {
+            text.AppendLine().Append(' ', indent).Append("同時発話 ")
+                .Append(state.SpeakerCount).Append("/").Append(node.RequiredPeople(participants)).Append("人");
+            text.AppendLine().Append(' ', indent).Append("発話済み：")
+                .Append(gimmick.DescribeRoleMembers(state.SpokenMask));
+            text.AppendLine().Append(' ', indent);
+            if (state.IsComplete || gimmick.IsResolved) text.Append("成立");
+            else if (!isAvailable) text.Append("順番待ち");
+            else if (!state.IsAccepting) text.Append("発話待ち ").Append(simultaneous.WindowSeconds.ToString("0.0#")).Append("秒以内");
+            else
+            {
+                int filled = Mathf.Clamp(Mathf.CeilToInt(state.TimingRemaining / simultaneous.WindowSeconds * 10f), 0, 10);
+                text.Append("<color=#FFC05A>[").Append('#', filled).Append('-', 10 - filled)
+                    .Append("]</color> 残り ").Append(state.TimingRemaining.ToString("F1")).Append("秒");
+            }
+        }
+        else if (node.HasPeopleCondition)
             text.Append(" ").Append(state.SpeakerCount).Append("/").Append(node.RequiredPeople(participants)).Append("人");
         bool isNext = isAvailable && !state.IsComplete;
         foreach (var child in node.Children)
