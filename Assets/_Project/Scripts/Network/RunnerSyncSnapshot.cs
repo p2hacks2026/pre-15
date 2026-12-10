@@ -8,7 +8,7 @@ using UnityEngine;
 /// <summary>列の全状態。配列の順序が先頭からの並び順を表す。</summary>
 public sealed class RunnerSyncSnapshot
 {
-    private const byte FormatVersion = 5;
+    private const byte FormatVersion = 6;
     public const int BufferSize = 1024;
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
@@ -74,6 +74,7 @@ public sealed class RunnerSyncSnapshot
             writer.WriteValueSafe((byte)((progress.IsActive ? 1 : 0) | (progress.IsComplete ? 2 : 0)));
             writer.WriteValueSafe(progress.Elapsed);
             writer.WriteValueSafe((byte)progress.SpeakerCount);
+            writer.WriteValueSafe((byte)progress.SpokenMask);
         }
         writer.WriteValueSafe(RoundId);
         writer.WriteValueSafe((byte)GamePhase);
@@ -124,11 +125,13 @@ public sealed class RunnerSyncSnapshot
                 reader.ReadValueSafe(out byte flags);
                 reader.ReadValueSafe(out float elapsed);
                 reader.ReadValueSafe(out byte speakers);
+                reader.ReadValueSafe(out byte spokenMask);
                 if (progressId > 63 || nodeId >= GimmickNodeProgress.MaxNodes || flags > 2 ||
                     !IsFinite(elapsed) || elapsed < 0f || speakers > capacity ||
+                    (spokenMask >> capacity) != 0 || BitCount(spokenMask) > speakers ||
                     !progressIds.Add((progressId, nodeId)) ||
                     (openedObstacleMask & (1UL << progressId)) != 0) return false;
-                var item = new GimmickNodeProgress(nodeId, current, (flags & 1) != 0, (flags & 2) != 0, elapsed, speakers);
+                var item = new GimmickNodeProgress(nodeId, current, (flags & 1) != 0, (flags & 2) != 0, elapsed, speakers, spokenMask);
                 if (!item.HasProgress) return false;
                 progress.Add((progressId, item));
             }
@@ -210,6 +213,13 @@ public sealed class RunnerSyncSnapshot
         if (string.IsNullOrWhiteSpace(text) || text.IndexOf('\0') >= 0) return false;
         value = new FixedString64Bytes(text);
         return true;
+    }
+
+    private static int BitCount(int value)
+    {
+        int count = 0;
+        for (; value != 0; value &= value - 1) count++;
+        return count;
     }
 
     private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);

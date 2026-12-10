@@ -121,6 +121,23 @@ public class Gimmick : MonoBehaviour
     /// <summary>進捗が変わるたびに増える番号。判定の前後で比べて、進捗が動いたかを知る。</summary>
     public int ProgressVersion { get; private set; }
 
+    /// <summary>判定時の参加人数(列のメンバー数)。列がなければ 0。</summary>
+    public int ParticipantCount => _train != null ? _train.Members.Count : 0;
+
+    /// <summary>発話者の担当色の番号(0〜3)。見つからなければ -1。人の識別と、発話済みの表示に使う。</summary>
+    public int GetColorIndex(RunnerMember member)
+    {
+        RunnerIdentity identity = member != null && _leaderSwitch != null ? _leaderSwitch.GetIdentity(member) : null;
+        if (identity == null) return -1;
+        for (int i = 0; i < GimmickConditionNode.MaxPeople; i++)
+        {
+            if (_leaderSwitch.TryGetColorEntry(i, out Color color, out _) &&
+                GimmickSpeechCondition.SameColor(color, identity.Color)) return i;
+        }
+
+        return -1;
+    }
+
     /// <summary>
     /// ランダム配置で生成した直後に、参照・番号・位置を入れる。Awakeより前（非アクティブな親の下）で呼ぶこと。
     /// </summary>
@@ -173,6 +190,7 @@ public class Gimmick : MonoBehaviour
                     foreach (Color color in colors) found |= GimmickSpeechCondition.SameColor(color, speech.RequiredColor);
                     if (!found) Debug.LogWarning("[ギミック] 担当色の参加者がいません", this);
                 }
+                WarnPeople(node, colors.Count);
             }
             error = null;
             return true;
@@ -192,6 +210,62 @@ public class Gimmick : MonoBehaviour
         }
 
         error = null;
+        return true;
+    }
+
+    // 人数条件が成立しえない設定を警告する(止めはしない)。
+    private void WarnPeople(GimmickConditionNode node, int participants)
+    {
+        if (!node.HasPeopleCondition) return;
+        int required = node.RequiredPeople(participants);
+        if (required > participants)
+        {
+            Debug.LogWarning("[ギミック] 必要人数(" + required + "人)が参加できる人数(" + participants + "人)を超えています", this);
+            return;
+        }
+
+        int max = MaxSpeakers(node, participants);
+        if (max < required)
+        {
+            Debug.LogWarning("[ギミック] 担当が固定されているため、別の人が足りず人数条件を満たせません(必要 " +
+                required + "人、発話できるのは最大 " + max + "人)", this);
+        }
+    }
+
+    /// <summary>そのノード以下で発話できる人数の上限。担当がすべて固定なら固定の種類数、それ以外は参加人数。</summary>
+    public static int MaxSpeakers(GimmickConditionNode node, int participants)
+    {
+        var keys = new HashSet<string>();
+        return CollectFixedSpeakers(node, keys) ? Mathf.Min(keys.Count, participants) : participants;
+    }
+
+    // 以下の言葉がすべて担当固定なら true を返し、固定された担当の種類を keys に集める。
+    private static bool CollectFixedSpeakers(GimmickConditionNode node, HashSet<string> keys)
+    {
+        if (node.Children.Count == 0)
+        {
+            if (!(node is GimmickSpeechCondition speech)) return false;
+            switch (speech.Speaker)
+            {
+                case GimmickSpeechCondition.SpeakerMode.Color:
+                    keys.Add("color:" + ColorUtility.ToHtmlStringRGB(speech.RequiredColor));
+                    return true;
+                case GimmickSpeechCondition.SpeakerMode.CallWord:
+                    keys.Add("call:" + GimmickText.Normalize(speech.SpeakerKey));
+                    return true;
+                case GimmickSpeechCondition.SpeakerMode.Role:
+                    keys.Add("role:" + speech.SpeakerKey);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        foreach (GimmickConditionNode child in node.Children)
+        {
+            if (!CollectFixedSpeakers(child, keys)) return false;
+        }
+
         return true;
     }
 

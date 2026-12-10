@@ -8,6 +8,12 @@ public sealed class GimmickConditionRuntime
     private readonly List<GimmickConditionRuntime> _children = new();
 
     public int NodeId { get; }
+
+    /// <summary>評価コンテキスト。参加人数・担当色の番号を取るために使う(評価器が設定する)。</summary>
+    public GimmickEvaluationContext Shared { get; internal set; }
+
+    /// <summary>判定時の参加人数。取れないときは 0。</summary>
+    public int ParticipantCount => Shared != null && Shared.Gimmick != null ? Shared.Gimmick.ParticipantCount : 0;
     public GimmickConditionNode Definition { get; }
     public IReadOnlyList<GimmickConditionRuntime> Children => _children;
     public IReadOnlyDictionary<RunnerMember, int> SpeakerCounts => _speakerCounts;
@@ -85,6 +91,23 @@ public sealed class GimmickConditionRuntime
         foreach (var child in _children) child.Reset();
     }
 
+    /// <summary>発話済みの担当色の番号(0〜3)をビットにした値。</summary>
+    public int SpokenMask
+    {
+        get
+        {
+            Gimmick gimmick = Shared != null ? Shared.Gimmick : null;
+            int mask = 0;
+            if (gimmick == null) return mask;
+            foreach (RunnerMember speaker in _speakerCounts.Keys)
+            {
+                int index = gimmick.GetColorIndex(speaker);
+                if (index >= 0 && index < GimmickConditionNode.MaxPeople) mask |= 1 << index;
+            }
+            return mask;
+        }
+    }
+
     public GimmickNodeProgress Snapshot() =>
-        new GimmickNodeProgress(NodeId, Current, IsActive, IsComplete, Elapsed, SpeakerCount);
+        new GimmickNodeProgress(NodeId, Current, IsActive, IsComplete, Elapsed, SpeakerCount, SpokenMask);
 }

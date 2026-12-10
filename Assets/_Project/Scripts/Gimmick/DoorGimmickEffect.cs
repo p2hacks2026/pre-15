@@ -158,16 +158,33 @@ public class DoorGimmickEffect : GimmickEffect
                     text += (nodes.Count == 1 ? "\n現在 " : " ") + current + "/" +
                         (node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString());
                 }
+                if (node.HasPeopleCondition)
+                    text += (nodes.Count == 1 ? "\n" : " ") + DescribePeople(node, i < progress.Count ? progress[i] : default);
                 lines.Add(text);
             }
-            else if (node.RequiredCount != 1)
+            else if (node.RequiredCount != 1 || node.HasPeopleCondition)
             {
-                int current = i < progress.Count ? progress[i].Current : 0;
-                if (_isOpened && node.RequiredCount > 0) current = node.RequiredCount;
-                lines.Add("グループ " + current + "/" + (node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString()));
+                string group = "グループ";
+                if (node.RequiredCount != 1)
+                {
+                    int current = i < progress.Count ? progress[i].Current : 0;
+                    if (_isOpened && node.RequiredCount > 0) current = node.RequiredCount;
+                    group += " " + current + "/" + (node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString());
+                }
+                if (node.HasPeopleCondition)
+                    group += " " + DescribePeople(node, i < progress.Count ? progress[i] : default);
+                lines.Add(group);
             }
         }
         return string.Join("\n", lines);
+    }
+
+    // 発話済みの人数/必要人数。全員のときは判定時の参加人数が必要人数になる。
+    private string DescribePeople(GimmickConditionNode node, GimmickNodeProgress progress)
+    {
+        int required = node.RequiredPeople(_gimmick.ParticipantCount);
+        int spoken = _isOpened ? required : Mathf.Min(progress.SpeakerCount, required);
+        return (node.PeopleMode == PeopleRequirement.All ? "全員 " : "") + "発話済み " + spoken + "/" + required + "人";
     }
 
     private static string DescribeVolume(VolumeCondition volume) => DescribeVolume(volume.Requirement);

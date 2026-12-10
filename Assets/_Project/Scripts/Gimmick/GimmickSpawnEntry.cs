@@ -93,6 +93,9 @@ public class GimmickSpawnEntry
         foreach (var node in nodes)
         {
             if (node.RequiredCount == 0) return false;
+            // 参加人数や担当の固定で、人数条件を満たせない候補は出さない。
+            if (node.HasPeopleCondition &&
+                Gimmick.MaxSpeakers(node, colors.Count) < node.RequiredPeople(colors.Count)) return false;
             if (!(node is GimmickSpeechCondition speech)) continue;
             if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color && speech != colorTarget)
             {
