@@ -25,6 +25,13 @@ public class VoiceSettings : ScriptableObject
     [Tooltip("ギミックの声量条件で、普通の声と大声を分ける境目(声量%)。これ以上が大声、未満が普通")]
     [SerializeField, Range(1f, 99f)] private float _loudThresholdPercent = 75f;
 
+    public const float DefaultMaxGimmickIntervalSeconds = 2f;
+
+    [Tooltip("連続発話で許容する最大間隔（秒）。0は制限なし")]
+    [SerializeField, Min(0f)] private float _maxGimmickIntervalSeconds = DefaultMaxGimmickIntervalSeconds;
+
+    public float MaxGimmickIntervalSeconds => _maxGimmickIntervalSeconds;
+
     /// <summary>普通の声と大声の境目(声量%、1〜99)。</summary>
     public float LoudThresholdPercent => _loudThresholdPercent;
 
@@ -45,6 +52,9 @@ public class VoiceSettings : ScriptableObject
 
     private void OnValidate()
     {
+        if (float.IsNaN(_maxGimmickIntervalSeconds) || float.IsInfinity(_maxGimmickIntervalSeconds))
+            _maxGimmickIntervalSeconds = DefaultMaxGimmickIntervalSeconds;
+        _maxGimmickIntervalSeconds = Mathf.Max(0f, _maxGimmickIntervalSeconds);
         _voiceThresholdDbfs = Mathf.Clamp(_voiceThresholdDbfs, -80f, 0f);
         _loudThresholdPercent = Mathf.Clamp(_loudThresholdPercent, 1f, 99f);
         _normalVoiceDbfs = Mathf.Clamp(_normalVoiceDbfs, -80f, 0f);
