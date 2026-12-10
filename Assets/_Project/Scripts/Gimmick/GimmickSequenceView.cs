@@ -37,6 +37,7 @@ public sealed class GimmickSequenceView : MonoBehaviour
         var nodes = _gimmick.GetConditionNodes();
         if (ContainsOr(nodes) || ContainsRole(nodes))
         {
+            if (ContainsRole(nodes)) ConfigureRoleLabel(_label);
             _label.richText = true;
             _label.color = Color.white;
             _label.text = DescribeOrTree(_gimmick);
@@ -70,6 +71,20 @@ public sealed class GimmickSequenceView : MonoBehaviour
         _label.text = text.ToString();
     }
 
+    // 役割表示だけに適用する。繰り返し呼ばれても領域は拡大し続けない。
+    internal static void ConfigureRoleLabel(TMP_Text label)
+    {
+        if (label == null) return;
+        var rect = label.rectTransform;
+        rect.sizeDelta = new Vector2(Mathf.Max(rect.sizeDelta.x, 6f),
+            Mathf.Max(rect.sizeDelta.y, 4.5f));
+        label.richText = true;
+        label.enableAutoSizing = true;
+        label.fontSizeMin = 2f;
+        label.fontSizeMax = 6f;
+        label.overflowMode = TextOverflowModes.Overflow;
+    }
+
     internal static bool ContainsRole(IReadOnlyList<GimmickConditionNode> nodes)
     {
         foreach (var node in nodes)
@@ -93,19 +108,26 @@ public sealed class GimmickSequenceView : MonoBehaviour
         var text = new StringBuilder();
         if (gimmick.IsResolved) text.AppendLine("突破済み");
         int index = 0;
-        AppendNode(text, nodes[0], progress, gimmick, 0, ref index, true);
+        AppendNode(text, nodes[0], progress, gimmick, 0, ref index, true, ContainsRole(nodes));
         return text.ToString();
     }
 
     private static void AppendNode(StringBuilder text, GimmickConditionNode node,
-        IReadOnlyList<GimmickNodeProgress> progress, Gimmick gimmick, int depth, ref int index, bool isAvailable)
+        IReadOnlyList<GimmickNodeProgress> progress, Gimmick gimmick, int depth, ref int index, bool isAvailable, bool compactRole)
     {
         int participants = gimmick.ParticipantCount;
         int id = index++;
         var state = id < progress.Count ? progress[id] : default;
-        if (text.Length > 0 && text[text.Length - 1] != '\n') text.AppendLine();
-        text.Append(' ', depth * 2);
-        text.Append(state.IsComplete ? "✓ " : isAvailable ? "・ " : "－ ");
+        // 単純な順序の見出しは役割表示では省き、発話に使える行数を確保する。
+        bool hideHeading = compactRole && depth == 0 && node is GimmickSequenceCondition &&
+            node.RequiredCount == 1 && !node.HasPeopleCondition;
+        int indent = compactRole ? Mathf.Max(0, depth - 1) * 2 : depth * 2;
+        if (!hideHeading)
+        {
+            if (text.Length > 0 && text[text.Length - 1] != '\n') text.AppendLine();
+            text.Append(' ', indent);
+            text.Append(state.IsComplete ? "✓ " : isAvailable ? (compactRole ? "▶ " : "・ ") : "－ ");
+        }
         if (node is GimmickSpeechCondition speech)
         {
             if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color)
@@ -122,16 +144,18 @@ public sealed class GimmickSequenceView : MonoBehaviour
             if (speech.Volume != VolumeRequirement.Any)
                 text.Append(speech.Volume == VolumeRequirement.Loud ? " 大声" : " 普通の声");
         }
-        else text.Append(node is GimmickOrCondition ? "OR（いずれか）" :
+        else if (!hideHeading) text.Append(node is GimmickOrCondition ? "OR（いずれか）" :
             node is GimmickSequenceCondition ? "順序" : "AND（すべて）");
         if (node is GimmickRoleCondition role)
         {
-            text.Append(" [").Append(role.Role).Append("] ")
+            text.AppendLine().Append(' ', indent).Append(role.Role).Append(" ")
                 .Append(state.SpeakerCount).Append("/").Append(role.MaxMembers).Append("人 ")
                 .Append(state.IsComplete ? "確定" : isAvailable ? "募集中" : "待機")
-                .Append("：").Append(gimmick.DescribeRoleMembers(state.SpokenMask));
+                .AppendLine().Append(' ', indent).Append("担当：")
+                .Append(gimmick.DescribeRoleMembers(state.SpokenMask));
         }
-        else if (node.Children.Count == 0 || node.RequiredCount != 1)
+        else if ((node.Children.Count == 0 || node.RequiredCount != 1) &&
+            (!compactRole || node.RequiredCount != 1))
             text.Append(" ").Append(state.Current).Append("/").Append(node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString());
         if (node.HasPeopleCondition)
             text.Append(" ").Append(state.SpeakerCount).Append("/").Append(node.RequiredPeople(participants)).Append("人");
@@ -139,7 +163,7 @@ public sealed class GimmickSequenceView : MonoBehaviour
         foreach (var child in node.Children)
         {
             bool childComplete = index < progress.Count && progress[index].IsComplete;
-            AppendNode(text, child, progress, gimmick, depth + 1, ref index, isNext);
+            AppendNode(text, child, progress, gimmick, depth + 1, ref index, isNext, compactRole);
             if (node is GimmickSequenceCondition && !childComplete) isNext = false;
         }
     }

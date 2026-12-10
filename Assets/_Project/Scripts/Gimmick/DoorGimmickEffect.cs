@@ -49,6 +49,9 @@ public class DoorGimmickEffect : GimmickEffect
         _initialColliderStates = new bool[_colliders.Length];
         for (int i = 0; i < _colliders.Length; i++) _initialColliderStates[i] = _colliders[i].enabled;
         _gimmick = GetComponent<Gimmick>();
+        if (_gimmick != null && _gimmick.HasConditionTree &&
+            GimmickSequenceView.ContainsRole(_gimmick.GetConditionNodes()))
+            GimmickSequenceView.ConfigureRoleLabel(_label);
         ApplyLook();
         if (_gimmick != null && _gimmick.HasConditionTree)
         {
