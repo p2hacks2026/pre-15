@@ -125,6 +125,13 @@ public class GimmickPlacementSettings : ScriptableObject
                             hash = hash * 31 + StableHash(role.Role);
                             hash = hash * 31 + role.MaxMembers;
                         }
+                        if (node is GimmickDecayCondition decay)
+                        {
+                            hash = hash * 31 + decay.IncreaseAmount;
+                            hash = hash * 31 + HashFloat(decay.DecayPerSecond);
+                            hash = hash * 31 + HashFloat(decay.DelaySeconds);
+                            hash = hash * 31 + (decay.RequiresMaintenance ? 1 : 0);
+                        }
                         if (node is GimmickSpeechCondition speech)
                         {
                             hash = hash * 31 + StableHash(GimmickText.Normalize(speech.Word));

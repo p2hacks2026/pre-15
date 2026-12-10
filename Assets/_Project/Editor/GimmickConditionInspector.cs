@@ -18,6 +18,7 @@ public sealed class GimmickConditionInspector : Editor
             using (new EditorGUI.DisabledScope(Application.isPlaying))
             {
                 if (GUILayout.Button("発話条件を作成")) Replace(root, new GimmickSpeechCondition());
+                if (GUILayout.Button("進捗減少条件を作成")) Replace(root, new GimmickDecayCondition());
                 if (GUILayout.Button("役割募集条件を作成")) Replace(root, new GimmickRoleCondition());
                 if (GUILayout.Button("条件グループを作成")) Replace(root, new GimmickConditionGroup());
                 if (GUILayout.Button("順序条件を作成")) Replace(root, new GimmickSequenceCondition());
@@ -57,6 +58,7 @@ public sealed class GimmickConditionInspector : Editor
         if (value == null)
         {
             if (GUILayout.Button("発話条件を設定")) Replace(property, new GimmickSpeechCondition());
+            if (GUILayout.Button("進捗減少条件を設定")) Replace(property, new GimmickDecayCondition());
             if (GUILayout.Button("役割募集条件を設定")) Replace(property, new GimmickRoleCondition());
             if (GUILayout.Button("グループを設定")) Replace(property, new GimmickConditionGroup());
             if (GUILayout.Button("順序条件を設定")) Replace(property, new GimmickSequenceCondition());
@@ -66,15 +68,23 @@ public sealed class GimmickConditionInspector : Editor
         int id = index++;
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
-            EditorGUILayout.LabelField("条件 " + id + " / " + (value is GimmickSequenceCondition ? "順序 (Sequence)" : value is GimmickOrCondition ? "グループ (OR)" : value is GimmickConditionGroup ? "グループ (AND)" : value is GimmickRoleCondition ? "役割募集条件" : "発話条件"),
+            EditorGUILayout.LabelField("条件 " + id + " / " + (value is GimmickSequenceCondition ? "順序 (Sequence)" : value is GimmickOrCondition ? "グループ (OR)" : value is GimmickConditionGroup ? "グループ (AND)" : value is GimmickRoleCondition ? "役割募集条件" : value is GimmickDecayCondition ? "進捗減少条件" : "発話条件"),
                 EditorStyles.boldLabel);
             if (value is GimmickRoleCondition)
             {
                 Field(property, "_role", "役割名");
                 Field(property, "_maxMembers", "募集人数");
             }
+            else if (value is GimmickDecayCondition)
+            {
+                Field(property, "_targetProgress", "成立に必要な進捗");
+                Field(property, "_increaseAmount", "発話1回の増加量");
+                Field(property, "_decayPerSecond", "1秒あたりの減少量");
+                Field(property, "_delaySeconds", "減少開始までの猶予 (秒)");
+                Field(property, "_requiresMaintenance", "成立後も維持する");
+            }
             else Field(property, "_requiredCount", "必要回数 (0: 上限なし)");
-            Field(property, "_requiresContinuousInput", "連続入力");
+            if (!(value is GimmickDecayCondition)) Field(property, "_requiresContinuousInput", "連続入力");
             Field(property, "_timeLimitSeconds", "制限時間 (秒)");
             if (!(value is GimmickRoleCondition))
             {
@@ -124,6 +134,7 @@ public sealed class GimmickConditionInspector : Editor
                     DrawNode(children.GetArrayElementAtIndex(i), depth + 1, ref index);
                 }
                 if (GUILayout.Button("発話条件を追加")) Add(children, new GimmickSpeechCondition());
+                if (GUILayout.Button("進捗減少条件を追加")) Add(children, new GimmickDecayCondition());
                 if (GUILayout.Button("役割募集条件を追加")) Add(children, new GimmickRoleCondition());
                 if (GUILayout.Button("グループを追加")) Add(children, new GimmickConditionGroup());
                 if (GUILayout.Button("順序条件を追加")) Add(children, new GimmickSequenceCondition());

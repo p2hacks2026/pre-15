@@ -73,6 +73,7 @@ public sealed class GimmickConditionEvaluator
         reason = "一致する未完了条件がありません";
         if (!IsValid || _isRemote || IsComplete) return false;
         Tick(now);
+        if (IsComplete) return false;
         if (!AdvanceNode(Root, context, now, out reason)) return false;
         Shared.Record(context, now);
         return true;
@@ -103,16 +104,48 @@ public sealed class GimmickConditionEvaluator
                 accepted = true;
                 break;
             }
-            if (!accepted) return false;
+            if (!accepted)
+            {
+                // 次に進める未成立条件を優先し、一致しない場合は成立済みの維持条件を更新する。
+                foreach (var child in node.Children)
+                {
+                    if (!RefreshCompletedNode(child, context, now)) continue;
+                    node.Record(context.Speaker, now, false);
+                    reason = null;
+                    return true;
+                }
+                return false;
+            }
             cycle = node.Definition.IsCycleComplete(node.Children);
             node.Record(context.Speaker, now, cycle);
         }
         node.Definition.OnAccepted(context, node, Shared, now);
-        if (node.Definition.IsGoalComplete(node)) node.Complete(now);
+        if (IsGoalComplete(node)) node.Complete(now);
         else if (cycle)
             foreach (var child in node.Children) child.Reset();
         reason = null;
         return true;
+    }
+
+    // 維持条件を含むグループは、最後のサイクルの成立を現在も満たす必要がある。
+    private static bool IsGoalComplete(GimmickConditionRuntime node) =>
+        node.Definition.IsGoalComplete(node) &&
+        (!node.HasMaintenance || node.Children.Count == 0 || node.Definition.IsCycleComplete(node.Children));
+
+    private bool RefreshCompletedNode(GimmickConditionRuntime node, in GimmickContext context, float now)
+    {
+        if (!node.IsComplete || !node.HasMaintenance) return false;
+        if (node.Children.Count == 0)
+        {
+            if (!node.Definition.RequiresMaintenance || !node.Definition.Matches(context, Shared, out _)) return false;
+            node.Record(context.Speaker, now, true);
+            node.Definition.OnAccepted(context, node, Shared, now);
+            node.Complete(now);
+            return true;
+        }
+        foreach (var child in node.Children)
+            if (RefreshCompletedNode(child, context, now)) return true;
+        return false;
     }
 
     /// <summary>期限切れは対象の部分木だけを初期化。ルートの期限切れは共有状態も消す。</summary>
@@ -131,7 +164,8 @@ public sealed class GimmickConditionEvaluator
 
     private bool TickNode(GimmickConditionRuntime node, float now)
     {
-        if (node.IsComplete) return false;
+        bool wasComplete = node.IsComplete;
+        if (wasComplete && !node.HasMaintenance) return false;
         if (node.IsExpired(now, _maxInterval))
         {
             node.Reset();
@@ -143,14 +177,25 @@ public sealed class GimmickConditionEvaluator
         var before = node.Snapshot();
         node.UpdateClock(now);
         node.Definition.UpdateState(node, Shared, now);
-        // 後続の時間条件などがTickで完了した場合も親の進捗に反映する。
-        if (node.Children.Count > 0 && node.Definition.IsCycleComplete(node.Children))
+        bool cycleComplete = node.Children.Count > 0 && node.Definition.IsCycleComplete(node.Children);
+        if (wasComplete)
         {
-            node.Record(null, now, true);
-            if (!node.Definition.IsGoalComplete(node))
-                foreach (var child in node.Children) child.Reset();
+            // 最後のサイクルだけ取り消し、過去に消化したサイクルは保持する。
+            if (node.Children.Count > 0 && !cycleComplete)
+                node.SetCurrent(node.Current - 1);
+            if (!IsGoalComplete(node)) node.ClearCompletion(now);
         }
-        if (node.Definition.IsGoalComplete(node)) node.Complete(now);
+        else
+        {
+            // 時間条件などがTickで完了した場合も親に反映する。
+            if (cycleComplete)
+            {
+                node.Record(null, now, true);
+                if (!IsGoalComplete(node))
+                    foreach (var child in node.Children) child.Reset();
+            }
+            if (IsGoalComplete(node)) node.Complete(now);
+        }
         var after = node.Snapshot();
         return changed || before.Current != after.Current || before.IsActive != after.IsActive ||
             before.IsComplete != after.IsComplete || before.SpeakerCount != after.SpeakerCount ||
