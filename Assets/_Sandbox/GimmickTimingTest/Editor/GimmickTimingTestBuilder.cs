@@ -109,4 +109,96 @@ public static class GimmickTimingTestBuilder
         SoloPlayTestWindow.Open();
         Debug.Log("[タイミング検証] 生成完了: " + ScenePath);
     }
+
+    private const string ProductionPrefab = "Assets/_Project/Prefabs/Stage/Gimmick_Door_Timing.prefab";
+    private const string ProductionSettings = "Assets/_Project/Data/GimmickPlacementSettings.asset";
+
+    [MenuItem("Tools/Gimmick Timing Test/Apply to Production")]
+    public static void ApplyToProduction()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+        var settings = AssetDatabase.LoadAssetAtPath<GimmickPlacementSettings>(ProductionSettings);
+        var tested = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+        if (settings == null || tested == null)
+        {
+            Debug.LogError("[タイミング] 本番配置設定または検証済みPrefabが見つかりません。");
+            return;
+        }
+        var testedGimmick = tested.GetComponent<Gimmick>();
+        if (testedGimmick == null || !(testedGimmick.ConditionRoot is GimmickTimingCondition) ||
+            !GimmickConditionEvaluator.TryFlatten(testedGimmick.ConditionRoot, out _, out _))
+        {
+            Debug.LogError("[タイミング] 検証用Prefabの条件を確認してください。");
+            return;
+        }
+        if (AssetDatabase.GetDependencies(PrefabPath, true).Any(path =>
+            path != PrefabPath && path.StartsWith("Assets/_Sandbox/", System.StringComparison.Ordinal)))
+        {
+            Debug.LogError("[タイミング] 検証用PrefabにSandboxへの依存があります。");
+            return;
+        }
+        var existing = AssetDatabase.LoadAssetAtPath<GameObject>(ProductionPrefab);
+        if (settings.Entries.Any(entry => entry != null &&
+            (entry.Name == "Door_Timing" || (existing != null && entry.Prefab != null &&
+                entry.Prefab.gameObject == existing))))
+        {
+            Debug.Log("[タイミング] 登録済みです。既存設定は変更しません。");
+            return;
+        }
+        if (existing != null)
+        {
+            Debug.LogWarning("[タイミング] 同名の本番Prefabが存在します。上書きせず中断します。");
+            return;
+        }
+        if (!settings.Validate(out string originalError))
+        {
+            Debug.LogError("[タイミング] 既存の配置設定が不正です: " + originalError);
+            return;
+        }
+        if (!EditorUtility.DisplayDialog("タイミング条件の本番反映",
+            "検証済みPrefabを本番へ複製し、配置候補 Door_Timing を追加します。既存候補は変更しません。",
+            "反映する", "キャンセル")) return;
+        if (!AssetDatabase.CopyAsset(PrefabPath, ProductionPrefab))
+        {
+            Debug.LogError("[タイミング] 本番Prefabの作成に失敗しました。");
+            return;
+        }
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(ProductionPrefab);
+        var gimmick = prefab != null ? prefab.GetComponent<Gimmick>() : null;
+        if (gimmick == null)
+        {
+            Debug.LogError("[タイミング] 本番Prefabを確認してください。配置設定は未変更です。");
+            return;
+        }
+        Undo.RecordObject(settings, "タイミング条件を本番配置に追加");
+        var serialized = new SerializedObject(settings);
+        var entries = serialized.FindProperty("_entries");
+        int index = entries.arraySize;
+        entries.arraySize = index + 1;
+        var entryProperty = entries.GetArrayElementAtIndex(index);
+        entryProperty.FindPropertyRelative("_name").stringValue = "Door_Timing";
+        entryProperty.FindPropertyRelative("_prefab").objectReferenceValue = gimmick;
+        entryProperty.FindPropertyRelative("_weight").floatValue = 1f;
+        entryProperty.FindPropertyRelative("_maxCount").intValue = 1;
+        entryProperty.FindPropertyRelative("_words").arraySize = 0;
+        entryProperty.FindPropertyRelative("_usePlayerColor").boolValue = false;
+        entryProperty.FindPropertyRelative("_wordNodeId").intValue = -1;
+        entryProperty.FindPropertyRelative("_colorNodeId").intValue = -1;
+        serialized.ApplyModifiedProperties();
+        if (!settings.Validate(out string error))
+        {
+            serialized.Update();
+            entries = serialized.FindProperty("_entries");
+            entries.arraySize = index;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            Debug.LogError("[タイミング] 配置候補を元に戻しました: " + error +
+                "。作成済みPrefabはUnityで確認してください。");
+            return;
+        }
+        EditorUtility.SetDirty(settings);
+        AssetDatabase.SaveAssets();
+        Selection.activeObject = settings;
+        Debug.Log("[タイミング] 本番反映完了: " + ProductionPrefab);
+    }
+
 }
