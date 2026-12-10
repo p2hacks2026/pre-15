@@ -37,6 +37,7 @@ public class VoskKeywordRecognizer
     private volatile bool _isDisposed;
     private volatile bool _isReady;
     private volatile bool _isStopped;
+    private volatile bool _isDiscardRequested;
     private bool _hasReportedOverflow;
 
     // 入力のリサンプル状態（メインスレッドだけが使う）
@@ -116,6 +117,20 @@ public class VoskKeywordRecognizer
         }
     }
 
+    /// <summary>未処理の音声と認識途中の内容を捨てる。マイクの取り直しのあとに呼ぶ。メインスレッドから呼ぶ。</summary>
+    public void DiscardPending()
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        _isDiscardRequested = true;
+        while (_input.TryTake(out _))
+        {
+        }
+    }
+
     /// <summary>認識した文（単語ごとに空白で区切られた形）を1件取り出す。</summary>
     public bool TryDequeueUtterance(out string text)
     {
@@ -179,6 +194,14 @@ public class VoskKeywordRecognizer
             long lastVoice = -1;
             foreach (short[] pcm in _input.GetConsumingEnumerable(_cancellation.Token))
             {
+                if (_isDiscardRequested)
+                {
+                    // 認識途中の内容を確定させて捨てる（結果は使わない）。
+                    _isDiscardRequested = false;
+                    VoskNative.vosk_recognizer_final_result(recognizer);
+                    lastVoice = -1;
+                }
+
                 processed += pcm.Length;
                 if (ToDbfs(pcm) >= _voiceThresholdDbfs)
                 {
