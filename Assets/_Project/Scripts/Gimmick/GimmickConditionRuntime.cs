@@ -78,7 +78,8 @@ public sealed class GimmickConditionRuntime
     public bool IsExpired(float now, float maxInterval) =>
         !IsComplete && FirstTime >= 0f &&
         ((Definition.TimeLimitSeconds > 0f && now - FirstTime > Definition.TimeLimitSeconds) ||
-         (Definition.RequiresContinuousInput && maxInterval > 0f && LastTime >= 0f && now - LastTime > maxInterval));
+         (Definition.RequiresContinuousInput && maxInterval > 0f && LastTime >= 0f && now - LastTime > maxInterval) ||
+         (Definition.MaxInputIntervalSeconds > 0f && LastTime >= 0f && now - LastTime > Definition.MaxInputIntervalSeconds));
 
     public void Reset()
     {

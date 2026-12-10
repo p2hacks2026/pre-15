@@ -12,6 +12,7 @@ public sealed class GimmickConditionEvaluator
     public GimmickEvaluationContext Shared { get; }
     public bool IsValid => Root != null;
     public bool IsComplete => Root != null && Root.IsComplete;
+    public bool DidExpireDuringTick { get; private set; }
 
     public GimmickConditionEvaluator(GimmickConditionNode root, float maxInterval, Gimmick gimmick)
     {
@@ -87,7 +88,12 @@ public sealed class GimmickConditionEvaluator
             for (int i = 0; i < node.Children.Count; i++)
             {
                 if (!node.Definition.CanAdvanceChild(i, node.Children)) continue;
-                if (!AdvanceNode(node.Children[i], context, now, out reason)) continue;
+                if (!AdvanceNode(node.Children[i], context, now, out reason))
+                {
+                    if (node.Definition is GimmickSequenceCondition)
+                        reason = "順序条件 " + (i + 1) + "番目: " + reason;
+                    continue;
+                }
                 accepted = true;
                 break;
             }
@@ -106,10 +112,12 @@ public sealed class GimmickConditionEvaluator
     /// <summary>期限切れは対象の部分木だけを初期化。ルートの期限切れは共有状態も消す。</summary>
     public bool Tick(float now)
     {
+        DidExpireDuringTick = false;
         if (!IsValid || _isRemote || IsComplete) return false;
         if (Root.IsExpired(now, _maxInterval))
         {
             Reset();
+            DidExpireDuringTick = true;
             return true;
         }
         return TickNode(Root, now);
@@ -118,7 +126,12 @@ public sealed class GimmickConditionEvaluator
     private bool TickNode(GimmickConditionRuntime node, float now)
     {
         if (node.IsComplete) return false;
-        if (node.IsExpired(now, _maxInterval)) { node.Reset(); return true; }
+        if (node.IsExpired(now, _maxInterval))
+        {
+            node.Reset();
+            DidExpireDuringTick = true;
+            return true;
+        }
         bool changed = false;
         foreach (var child in node.Children) changed |= TickNode(child, now);
         var before = node.Snapshot();

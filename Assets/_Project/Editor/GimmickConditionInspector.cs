@@ -19,6 +19,7 @@ public sealed class GimmickConditionInspector : Editor
             {
                 if (GUILayout.Button("発話条件を作成")) Replace(root, new GimmickSpeechCondition());
                 if (GUILayout.Button("条件グループを作成")) Replace(root, new GimmickConditionGroup());
+                if (GUILayout.Button("順序条件を作成")) Replace(root, new GimmickSequenceCondition());
             }
         }
         else
@@ -52,16 +53,19 @@ public sealed class GimmickConditionInspector : Editor
         {
             if (GUILayout.Button("発話条件を設定")) Replace(property, new GimmickSpeechCondition());
             if (GUILayout.Button("グループを設定")) Replace(property, new GimmickConditionGroup());
+            if (GUILayout.Button("順序条件を設定")) Replace(property, new GimmickSequenceCondition());
             return;
         }
         int id = index++;
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
-            EditorGUILayout.LabelField("条件 " + id + " / " + (value is GimmickConditionGroup ? "グループ (AND)" : "発話条件"),
+            EditorGUILayout.LabelField("条件 " + id + " / " + (value is GimmickSequenceCondition ? "順序 (Sequence)" : value is GimmickConditionGroup ? "グループ (AND)" : "発話条件"),
                 EditorStyles.boldLabel);
             Field(property, "_requiredCount", "必要回数 (0: 上限なし)");
             Field(property, "_requiresContinuousInput", "連続入力");
             Field(property, "_timeLimitSeconds", "制限時間 (秒)");
+            if (value is GimmickSequenceCondition)
+                Field(property, "_maxInputIntervalSeconds", "最大発話間隔 (秒・0: 制限なし)");
             if (value is GimmickSpeechCondition)
             {
                 Field(property, "_word", "言葉 (空: 不問)");
@@ -82,6 +86,15 @@ public sealed class GimmickConditionInspector : Editor
                     using (new EditorGUILayout.HorizontalScope())
                     {
                         EditorGUILayout.LabelField("子条件 " + (i + 1), EditorStyles.miniLabel);
+                        if (value is GimmickSequenceCondition)
+                        {
+                            using (new EditorGUI.DisabledScope(i == 0))
+                                if (GUILayout.Button("上", GUILayout.Width(32)))
+                                { children.MoveArrayElement(i, i - 1); ApplyAndRefresh(); }
+                            using (new EditorGUI.DisabledScope(i == children.arraySize - 1))
+                                if (GUILayout.Button("下", GUILayout.Width(32)))
+                                { children.MoveArrayElement(i, i + 1); ApplyAndRefresh(); }
+                        }
                         if (GUILayout.Button("削除", GUILayout.Width(52)))
                         {
                             int before = children.arraySize;
@@ -94,6 +107,7 @@ public sealed class GimmickConditionInspector : Editor
                 }
                 if (GUILayout.Button("発話条件を追加")) Add(children, new GimmickSpeechCondition());
                 if (GUILayout.Button("グループを追加")) Add(children, new GimmickConditionGroup());
+                if (GUILayout.Button("順序条件を追加")) Add(children, new GimmickSequenceCondition());
             }
             else
             {

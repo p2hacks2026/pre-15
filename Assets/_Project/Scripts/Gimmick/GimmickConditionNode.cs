@@ -35,6 +35,8 @@ public abstract class GimmickConditionNode
     public int RequiredCount => _requiredCount;
     public bool RequiresContinuousInput => _requiresContinuousInput || _requiredCount == 0;
     public float TimeLimitSeconds => _timeLimitSeconds;
+    /// <summary>個別の発話間隔。0は個別の制限なし。</summary>
+    public virtual float MaxInputIntervalSeconds => 0f;
     public virtual IReadOnlyList<GimmickConditionNode> Children => Array.Empty<GimmickConditionNode>();
 
     public void ConfigureProgress(int requiredCount, bool requiresContinuousInput, float timeLimitSeconds)
