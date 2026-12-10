@@ -30,6 +30,7 @@ public class Gimmick : MonoBehaviour
     private readonly GimmickState _state = new GimmickState();
     private GimmickCondition[] _conditions;
     private GimmickEffect[] _effects;
+    private GimmickProgressCondition _progress;
     private GameFlow _gameFlow;
 
     /// <summary>突破したときに呼ばれる。</summary>
@@ -38,12 +39,24 @@ public class Gimmick : MonoBehaviour
     /// <summary>初期状態へ戻したときに呼ばれる。</summary>
     public event Action ViewReset;
 
+    /// <summary>進捗付き条件の進捗が変わったときに呼ばれる。</summary>
+    public event Action ProgressChanged;
+
     public int GimmickId => _gimmickId;
     public float TrackPosition => _trackPosition;
     public float StopDistance => _stopDistance;
     public bool IsNetworkControlled => _train != null && _train.IsNetworkControlled;
     public bool IsWaiting => _state.IsWaiting;
     public bool IsResolved => _state.IsResolved;
+
+    /// <summary>進捗付き条件(回数条件など)。なければ null。</summary>
+    public GimmickProgressCondition Progress => _progress ??= GetComponent<GimmickProgressCondition>();
+
+    /// <summary>進捗付き条件のいまの進捗。なければ 0。</summary>
+    public int ProgressCurrent => Progress != null ? Progress.Current : 0;
+
+    /// <summary>進捗が変わるたびに増える番号。判定の前後で比べて、進捗が動いたかを知る。</summary>
+    public int ProgressVersion { get; private set; }
 
     /// <summary>
     /// ランダム配置で生成した直後に、参照・番号・位置を入れる。Awakeより前（非アクティブな親の下）で呼ぶこと。
@@ -78,9 +91,17 @@ public class Gimmick : MonoBehaviour
     /// <summary>付けられた条件の設定が使えるか確認する。</summary>
     public bool ValidateConditions(IReadOnlyList<Color> colors, out string error)
     {
+        int progressCount = 0;
         foreach (GimmickCondition condition in Conditions)
         {
+            if (condition is GimmickProgressCondition) progressCount++;
             if (condition != null && !condition.Validate(colors, out error)) return false;
+        }
+
+        if (progressCount > 1)
+        {
+            error = "進捗付き条件(回数条件など)は1つのギミックに1つまでです";
+            return false;
         }
 
         error = null;
@@ -89,6 +110,7 @@ public class Gimmick : MonoBehaviour
 
     private void Awake()
     {
+        if (Progress != null) Progress.ProgressChanged += HandleProgressChanged;
         _gameFlow = FindAnyObjectByType<GameFlow>();
         if (_train == null || _leaderSwitch == null)
         {
@@ -137,6 +159,11 @@ public class Gimmick : MonoBehaviour
         }
     }
 
+    private void OnDestroy()
+    {
+        if (_progress != null) _progress.ProgressChanged -= HandleProgressChanged;
+    }
+
     private void OnDisable()
     {
         if (_voiceInput != null)
@@ -153,6 +180,9 @@ public class Gimmick : MonoBehaviour
 
     private void Update()
     {
+        // 通信なしでは、待っている間の時間切れをここで確認する。
+        if (!IsNetworkControlled && _state.IsWaiting) TickProgress(Time.time);
+
         if (IsNetworkControlled || _state.IsResolved || _state.IsWaiting || _train == null ||
             (_gameFlow != null && _gameFlow.CurrentState != GameState.Playing))
         {
@@ -203,6 +233,7 @@ public class Gimmick : MonoBehaviour
         if (!IsNetworkControlled) return;
         if (_state.IsWaiting) _train.Resume(this);
         _state.Reset();
+        if (Progress != null) Progress.ResetProgress();
         foreach (GimmickEffect effect in Effects)
         {
             if (effect != null) effect.ResetEffect();
@@ -223,13 +254,21 @@ public class Gimmick : MonoBehaviour
             return false;
         }
 
+        // 通常の条件を先に確認し、すべて満たした発話だけを進捗に加える。
         foreach (GimmickCondition condition in Conditions)
         {
+            if (condition is GimmickProgressCondition) continue;
             if (condition != null && !condition.IsSatisfied(context, out string reason))
             {
                 Debug.Log("[ギミック] 突破しません: " + reason, this);
                 return false;
             }
+        }
+
+        if (Progress != null && !Progress.TryAdvance(context, Time.time, out string progressReason))
+        {
+            Debug.Log("[ギミック] 突破しません: " + progressReason, this);
+            return false;
         }
 
         _state.IsResolved = true;
@@ -253,6 +292,24 @@ public class Gimmick : MonoBehaviour
         Resolved?.Invoke(this);
     }
 #endif
+
+    /// <summary>待っている間の時間切れを確認する。進捗を初期化したら true。判定する端末だけで呼ぶ。</summary>
+    public bool TickProgress(float now)
+    {
+        return Progress != null && _state.IsWaiting && !_state.IsResolved && Progress.Tick(now);
+    }
+
+    /// <summary>ゲストなどで、受け取った進捗を表示に反映する。</summary>
+    public void ApplyRemoteProgress(int current)
+    {
+        if (Progress != null && !_state.IsResolved) Progress.ApplyRemote(current);
+    }
+
+    private void HandleProgressChanged()
+    {
+        ProgressVersion++;
+        ProgressChanged?.Invoke();
+    }
 
     /// <summary>マイクの声を言ったことにする人を決める。null なら今の先頭。</summary>
     public void SetLocalSpeaker(RunnerMember member)

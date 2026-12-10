@@ -5,6 +5,7 @@ using UnityEngine;
 /// 扉の突破演出と見た目。言葉を担当色で表示し、突破したら扉を上へ動かして当たり判定を切る。
 /// 言葉は WordCondition、色は ColorCondition があれば取得する（なければ空・白）。
 /// VolumeCondition があれば声量の条件も文字に出し、判定のたびに「いま○%」を色つきで出す。
+/// 回数条件などの進捗付き条件があれば、「現在 n/必要回数」を全端末で出す。
 /// </summary>
 public class DoorGimmickEffect : GimmickEffect
 {
@@ -31,6 +32,11 @@ public class DoorGimmickEffect : GimmickEffect
     private bool[] _initialColliderStates;
     private VolumeCondition _volume;
     private string _baseText = "";
+    private string _volumeText = "";
+    private Color _volumeColor = Color.white;
+    private Color _baseColor = Color.white;
+    private GimmickProgressCondition _progress;
+    private bool _isOpened;
 
     private void Awake()
     {
@@ -44,23 +50,48 @@ public class DoorGimmickEffect : GimmickEffect
         ApplyLook();
         _volume = GetComponent<VolumeCondition>();
         if (_volume != null) _volume.Judged += OnVolumeJudged;
+        _progress = GetComponent<GimmickProgressCondition>();
+        if (_progress != null)
+        {
+            _progress.ProgressChanged += RefreshLabel;
+            RefreshLabel();
+        }
+
         enabled = false;
     }
 
     private void OnDestroy()
     {
         if (_volume != null) _volume.Judged -= OnVolumeJudged;
+        if (_progress != null) _progress.ProgressChanged -= RefreshLabel;
+    }
+
+    // 言葉・条件・進捗・声量の判定結果を並べて文字に出す。
+    private void RefreshLabel()
+    {
+        if (_label == null) return;
+        string text = _baseText;
+        if (_progress != null)
+        {
+            int current = _isOpened ? _progress.Required : _progress.Current;
+            string count = "現在 " + current + "/" + _progress.Required;
+            text = text.Length > 0 ? text + "\n" + count : count;
+        }
+
+        if (_volumeText.Length > 0) text += "\n" + _volumeText;
+        _label.text = text;
+        _label.color = _volumeText.Length > 0 ? _volumeColor : _baseColor;
     }
 
     // 声量条件の判定結果を、扉の文字に出す(判定する端末だけ)。
     private void OnVolumeJudged(float percent, VolumeJudge judge)
     {
-        if (_label == null) return;
-        _label.text = _baseText + "\nいま " + percent.ToString("F0") + "%(境目 " +
+        _volumeText = "いま " + percent.ToString("F0") + "%(境目 " +
             (_volume.LastThresholdPercent ?? 0f).ToString("F0") + "%)";
-        _label.color = judge == VolumeJudge.Ok ? new Color(0.3f, 0.9f, 0.4f)
+        _volumeColor = judge == VolumeJudge.Ok ? new Color(0.3f, 0.9f, 0.4f)
             : judge == VolumeJudge.TooLoud ? new Color(1f, 0.35f, 0.3f)
             : new Color(1f, 0.8f, 0.2f);
+        RefreshLabel();
     }
 
     private static string DescribeVolume(VolumeCondition volume)
@@ -95,6 +126,8 @@ public class DoorGimmickEffect : GimmickEffect
         }
 
         _elapsed = 0f;
+        _isOpened = true;
+        RefreshLabel();
         enabled = true;
     }
 
@@ -111,6 +144,8 @@ public class DoorGimmickEffect : GimmickEffect
 
         _elapsed = 0f;
         enabled = false;
+        _isOpened = false;
+        _volumeText = "";
         ApplyLook();
     }
 
@@ -128,11 +163,8 @@ public class DoorGimmickEffect : GimmickEffect
 
         Color color = colorCondition != null ? colorCondition.RequiredColor : Color.white;
 
-        if (_label != null)
-        {
-            _label.text = _baseText;
-            _label.color = color;
-        }
+        _baseColor = color;
+        RefreshLabel();
 
         if (_doorRenderer != null)
         {

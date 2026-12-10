@@ -46,6 +46,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     private ulong _validGimmickMask;
     private ulong _resolvedGimmickMask;
     private ulong _lastLocalSequence;
+    // ゲストが受け取った進捗。ギミックが生成される前に届いた分も、生成時に反映する。
+    private readonly Dictionary<int, int> _remoteProgress = new();
 
     public ulong OpenedObstacleMask => _resolvedGimmickMask;
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
@@ -227,6 +229,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _slots = SortSlots(slots);
         _validGimmickMask = mask;
         _resolvedGimmickMask = 0;
+        _remoteProgress.Clear();
         _spawner.SetPlan(plan);
     }
 
@@ -236,6 +239,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         Slot slot = _slots.Find(item => item.Id == id);
         if (slot == null) return;
         slot.Gimmick = gimmick;
+        if (gimmick != null && _remoteProgress.TryGetValue(id, out int progress)) gimmick.ApplyRemoteProgress(progress);
         if (gimmick != null && (_resolvedGimmickMask & (1UL << id)) != 0)
         {
 #if UNITY_EDITOR
@@ -355,8 +359,13 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             Debug.Log("[発話同期] 無効な呼びかけ、または判定待ちのギミックがありません: " + word, this);
             return false;
         }
+        int progressVersion = gimmick.ProgressVersion;
         if (!gimmick.TryResolve(new GimmickContext(word, speaker, _leaderSwitch, RunnerVoiceRequest.ClampPassion(passion),
-                _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f))) return false;
+                _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f)))
+        {
+            // 回数条件などで進捗だけが動いたときも、状態を全端末へ送る。
+            return gimmick.ProgressVersion != progressVersion;
+        }
         _resolvedGimmickMask |= 1UL << gimmick.GimmickId;
         return true;
     }
@@ -371,7 +380,47 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             // まだ生成されていない（遠い）ギミックは待つ。生成距離は停止距離より大きい。
             Gimmick gimmick = slot.Gimmick;
             if (gimmick != null && !gimmick.IsResolved && !gimmick.IsWaiting) gimmick.TryWaitAtTrackPosition(leaderTrackPosition);
+            // 時間切れの初期化は、次に定期送信されるスナップショットで全端末へ届く。
+            if (gimmick != null) gimmick.TickProgress(Time.time);
             break;
+        }
+    }
+
+    /// <summary>未突破で進捗が1以上のギミックの(番号, 進捗)。スナップショットで全端末へ送る。</summary>
+    public IReadOnlyList<(int id, int current)> GetProgress()
+    {
+        var list = new List<(int, int)>();
+        foreach (Slot slot in _slots)
+        {
+            if (slot.Gimmick == null || (_resolvedGimmickMask & (1UL << slot.Id)) != 0) continue;
+            int current = slot.Gimmick.ProgressCurrent;
+            if (current > 0) list.Add((slot.Id, current));
+        }
+
+        return list;
+    }
+
+    /// <summary>受け取った進捗が、有効なギミック番号だけか確認する。</summary>
+    public bool IsValidProgress(IReadOnlyList<(int id, int current)> progress)
+    {
+        foreach ((int id, int current) in progress)
+        {
+            if (id < 0 || id > 63 || (_validGimmickMask & (1UL << id)) == 0 || current < 1) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>ゲストで、受け取った進捗を表示に反映する。含まれないギミックは0に戻す。</summary>
+    public void ApplyProgress(IReadOnlyList<(int id, int current)> progress)
+    {
+        if (!_isConfigured || _network == null || _network.IsHost || !IsValidProgress(progress)) return;
+        _remoteProgress.Clear();
+        foreach ((int id, int current) in progress) _remoteProgress[id] = current;
+        foreach (Slot slot in _slots)
+        {
+            if (slot.Gimmick == null) continue;
+            slot.Gimmick.ApplyRemoteProgress(_remoteProgress.TryGetValue(slot.Id, out int current) ? current : 0);
         }
     }
 
@@ -434,6 +483,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _lastSequenceByClient.Clear();
         _lastLocalSequence = 0;
         _resolvedGimmickMask = 0;
+        _remoteProgress.Clear();
         foreach (Slot slot in _slots)
             if (slot.Gimmick != null) slot.Gimmick.ResetNetworkState();
         // 計画のギミックは片付け、固定配置だけに戻す。次の計画は ApplyPlan で入れる。

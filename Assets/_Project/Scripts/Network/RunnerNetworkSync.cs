@@ -737,7 +737,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             _gameSync != null ? _gameSync.MonsterGap : 0f,
             _gameSync != null ? _gameSync.MonsterElapsed : 0f,
             _gameSync != null ? _gameSync.MonsterSpeed : 0f,
-            _gameSync != null && _gameSync.HasCaught);
+            _gameSync != null && _gameSync.HasCaught,
+            _voiceSync != null ? _voiceSync.GetProgress() : null);
     }
 
     // 同じラウンド内の先頭交代・突破だけをログ対象とする。
@@ -796,6 +797,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             !RunnerSyncSnapshot.TryRead(ref reader, _session.MaxPlayers, out RunnerSyncSnapshot snapshot)) return;
         if (!snapshot.Members.Any(member => member.ClientId == LocalClientId)) return;
         if (_voiceSync != null ? !_voiceSync.IsValidMask(snapshot.OpenedObstacleMask) : snapshot.OpenedObstacleMask != 0) return;
+        if (_voiceSync != null ? !_voiceSync.IsValidProgress(snapshot.GimmickProgress) : snapshot.GimmickProgress.Count != 0) return;
         if ((_gameSync == null) != (snapshot.RoundId == 0)) return;
         if (_lastSnapshot != null)
         {
@@ -874,6 +876,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         _train.ApplyNetworkRoster(joined, order, isFirst || isNewRound);
         if (HasPlacement) ApplyPendingPlacement(snapshot);
         if (_voiceSync != null) _voiceSync.ApplyOpenedObstacles(snapshot.OpenedObstacleMask);
+        if (_voiceSync != null) _voiceSync.ApplyProgress(snapshot.GimmickProgress);
         if (snapshot.IsStopped || isFirst || isNewRound || wasStopped)
         {
             _isInterpolating = false;
