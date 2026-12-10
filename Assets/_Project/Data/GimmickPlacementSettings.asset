@@ -31,6 +31,18 @@ MonoBehaviour:
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
+  - _name: Door_Repeat
+    _prefab: {fileID: 7109684903828578688, guid: 497d495bc6c349d409463813756ba963, type: 3}
+    _weight: 1
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+  - _name: Door_RepeatLoud
+    _prefab: {fileID: 4489704069669243751, guid: f6fe0478756003d4dab03a263653e528, type: 3}
+    _weight: 1
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
   _minCount: 2
   _maxCount: 5
   _sectionStart: 35
