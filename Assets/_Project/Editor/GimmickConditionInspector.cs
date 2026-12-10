@@ -20,6 +20,7 @@ public sealed class GimmickConditionInspector : Editor
                 if (GUILayout.Button("発話条件を作成")) Replace(root, new GimmickSpeechCondition());
                 if (GUILayout.Button("条件グループを作成")) Replace(root, new GimmickConditionGroup());
                 if (GUILayout.Button("順序条件を作成")) Replace(root, new GimmickSequenceCondition());
+                if (GUILayout.Button("OR条件を作成")) Replace(root, new GimmickOrCondition());
             }
         }
         else
@@ -54,16 +55,20 @@ public sealed class GimmickConditionInspector : Editor
             if (GUILayout.Button("発話条件を設定")) Replace(property, new GimmickSpeechCondition());
             if (GUILayout.Button("グループを設定")) Replace(property, new GimmickConditionGroup());
             if (GUILayout.Button("順序条件を設定")) Replace(property, new GimmickSequenceCondition());
+            if (GUILayout.Button("OR条件を設定")) Replace(property, new GimmickOrCondition());
             return;
         }
         int id = index++;
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
-            EditorGUILayout.LabelField("条件 " + id + " / " + (value is GimmickSequenceCondition ? "順序 (Sequence)" : value is GimmickConditionGroup ? "グループ (AND)" : "発話条件"),
+            EditorGUILayout.LabelField("条件 " + id + " / " + (value is GimmickSequenceCondition ? "順序 (Sequence)" : value is GimmickOrCondition ? "グループ (OR)" : value is GimmickConditionGroup ? "グループ (AND)" : "発話条件"),
                 EditorStyles.boldLabel);
             Field(property, "_requiredCount", "必要回数 (0: 上限なし)");
             Field(property, "_requiresContinuousInput", "連続入力");
             Field(property, "_timeLimitSeconds", "制限時間 (秒)");
+            Field(property, "_peopleMode", "必要人数の決め方");
+            if (property.FindPropertyRelative("_peopleMode").enumValueIndex == (int)PeopleRequirement.Specified)
+                Field(property, "_requiredPeople", "必要人数");
             if (value is GimmickSequenceCondition)
                 Field(property, "_maxInputIntervalSeconds", "最大発話間隔 (秒・0: 制限なし)");
             if (value is GimmickSpeechCondition)
@@ -108,6 +113,7 @@ public sealed class GimmickConditionInspector : Editor
                 if (GUILayout.Button("発話条件を追加")) Add(children, new GimmickSpeechCondition());
                 if (GUILayout.Button("グループを追加")) Add(children, new GimmickConditionGroup());
                 if (GUILayout.Button("順序条件を追加")) Add(children, new GimmickSequenceCondition());
+                if (GUILayout.Button("OR条件を追加")) Add(children, new GimmickOrCondition());
             }
             else
             {

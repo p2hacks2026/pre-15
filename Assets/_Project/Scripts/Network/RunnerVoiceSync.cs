@@ -51,6 +51,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     private readonly Dictionary<int, List<RunnerGimmickPresentationEvent>> _pendingPresentation = new();
     // ゲストが受け取った進捗。ギミックが生成される前に届いた分も、生成時に反映する。
     private readonly Dictionary<int, List<GimmickNodeProgress>> _remoteProgress = new();
+    // ORの最後の発話を含む進捗を、突破通知と同じスナップショットで送る。
+    private readonly List<(int id, GimmickNodeProgress progress)> _finalProgress = new();
 
     public ulong OpenedObstacleMask => _resolvedGimmickMask;
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
@@ -234,6 +236,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _slots = SortSlots(slots);
         _validGimmickMask = mask;
         _resolvedGimmickMask = 0;
+        _finalProgress.Clear();
         _remoteProgress.Clear();
         _spawner.SetPlan(plan);
     }
@@ -423,7 +426,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             // 回数条件などで進捗だけが動いたときも、状態を全端末へ送る。
             return gimmick.ProgressVersion != progressVersion;
         }
-        _resolvedGimmickMask |= 1UL << gimmick.GimmickId;
+        MarkResolved(gimmick);
         return true;
     }
 
@@ -441,15 +444,27 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             if (gimmick != null)
             {
                 gimmick.TickProgress(Time.time);
-                if (gimmick.IsResolved) _resolvedGimmickMask |= 1UL << slot.Id;
+                if (gimmick.IsResolved) MarkResolved(gimmick);
             }
             break;
         }
     }
 
     /// <summary>待機中の1ギミックの条件別進捗。最大32ノードなので従来の送信容量に収まる。</summary>
+    private void MarkResolved(Gimmick gimmick)
+    {
+        _resolvedGimmickMask |= 1UL << gimmick.GimmickId;
+        if (!gimmick.GetConditionNodes().Any(node => node is GimmickOrCondition)) return;
+        _finalProgress.Clear();
+        foreach (var item in gimmick.GetNodeProgress())
+            if (item.HasProgress) _finalProgress.Add((gimmick.GimmickId, item));
+    }
+
+    public void ClearFinalProgress() => _finalProgress.Clear();
+
     public IReadOnlyList<(int id, GimmickNodeProgress progress)> GetProgress()
     {
+        if (_finalProgress.Count > 0) return _finalProgress.ToArray();
         var list = new List<(int, GimmickNodeProgress)>();
         foreach (Slot slot in _slots)
         {
@@ -485,9 +500,12 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public void ApplyProgress(IReadOnlyList<(int id, GimmickNodeProgress progress)> progress)
     {
         if (!_isConfigured || _network == null || _network.IsHost || !IsValidProgress(progress)) return;
-        _remoteProgress.Clear();
+        // 突破済みの最終進捗は、まだ生成されていない場合にも後で反映できるよう保持する。
+        foreach (int id in _remoteProgress.Keys.ToArray())
+            if ((_resolvedGimmickMask & (1UL << id)) == 0) _remoteProgress.Remove(id);
         foreach ((int id, GimmickNodeProgress item) in progress)
         {
+            if ((_resolvedGimmickMask & (1UL << id)) != 0) continue;
             if (!_remoteProgress.TryGetValue(id, out var list))
             {
                 list = new List<GimmickNodeProgress>();
@@ -566,6 +584,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _lastRemotePresentationSequence = 0;
         _pendingPresentation.Clear();
         _resolvedGimmickMask = 0;
+        _finalProgress.Clear();
         _remoteProgress.Clear();
         foreach (Slot slot in _slots)
             if (slot.Gimmick != null) slot.Gimmick.ResetNetworkState();

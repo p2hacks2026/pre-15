@@ -799,6 +799,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         var recipients = _readyClients.Where(id => id != NetworkManager.ServerClientId && _networkManager.ConnectedClientsIds.Contains(id)).ToList();
         if (recipients.Count == 0)
         {
+            _voiceSync?.ClearFinalProgress();
             _latencyJudgeTicks = 0;
             return;
         }
@@ -808,6 +809,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         {
             snapshot.Write(ref writer);
             _messageManager.SendNamedMessage(SnapshotMessage, recipients, writer, NetworkDelivery.ReliableSequenced);
+            _voiceSync?.ClearFinalProgress();
             if (voiceChanged)
             {
                 double waitMs = _latencyJudgeTicks == 0 || _latencyJudgeSession != session ? -1 :
@@ -956,8 +958,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         _train.ApplyNetworkRoster(joined, order, isFirst || isNewRound);
         if (HasPlacement) ApplyPendingPlacement(snapshot);
         ApplyPendingPresentationEvents(snapshot);
-        if (_voiceSync != null) _voiceSync.ApplyOpenedObstacles(snapshot.OpenedObstacleMask);
         if (_voiceSync != null) _voiceSync.ApplyProgress(snapshot.GimmickProgress);
+        if (_voiceSync != null) _voiceSync.ApplyOpenedObstacles(snapshot.OpenedObstacleMask);
         if (snapshot.IsStopped || isFirst || isNewRound || wasStopped)
         {
             _isInterpolating = false;

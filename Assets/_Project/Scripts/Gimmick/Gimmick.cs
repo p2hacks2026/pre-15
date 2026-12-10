@@ -187,7 +187,7 @@ public class Gimmick : MonoBehaviour
             foreach (var node in nodes)
             {
                 if (node.RequiredCount == 0)
-                    Debug.LogWarning("[ギミック] 上限なしの条件は現在のAND判定だけでは完了しません。継続条件として使用してください", this);
+                    Debug.LogWarning("[ギミック] 上限なしの条件は回数による完了判定では成立しません。継続条件として使用してください", this);
                 if (node is GimmickSpeechCondition speech && speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color)
                 {
                     bool found = false;
@@ -236,7 +236,7 @@ public class Gimmick : MonoBehaviour
         }
     }
 
-    /// <summary>そのノード以下で発話できる人数の上限。担当がすべて固定なら固定の種類数、それ以外は参加人数。</summary>
+    /// <summary>そのノード以下で発話できる人数の上限。ORでも途中の発話や複数周期の話者を合算するため、全選択肢の担当を数える。</summary>
     public static int MaxSpeakers(GimmickConditionNode node, int participants)
     {
         var keys = new HashSet<string>();
