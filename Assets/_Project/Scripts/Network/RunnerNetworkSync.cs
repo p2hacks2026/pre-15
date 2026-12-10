@@ -27,6 +27,9 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private const string SnapshotMessage = "RunnerSync.Snapshot.v3";
     private const string VoiceMessage = "RunnerSync.Voice.v2";
+    private const string PresentationMessage = "RunnerSync.GimmickPresentation.v1";
+    private readonly List<RunnerGimmickPresentationEvent> _pendingPresentationEvents = new();
+    private bool _isPresentationHandlerRegistered;
     private const string ReadyMessage = "RunnerSync.Ready.v3";
     private const string PlacementMessage = "RunnerSync.Placement.v1";
     private const string PlacementAckMessage = "RunnerSync.PlacementAck.v1";
@@ -376,6 +379,11 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         {
             manager.RegisterNamedMessageHandler(SnapshotMessage, ReceiveSnapshot);
             _registeredMessage = SnapshotMessage;
+            if (_voiceSync != null)
+            {
+                manager.RegisterNamedMessageHandler(PresentationMessage, ReceivePresentationEvent);
+                _isPresentationHandlerRegistered = true;
+            }
             if (_voiceSync != null && _voiceSync.HasSpawner)
             {
                 manager.RegisterNamedMessageHandler(PlacementMessage, HandlePlacement);
@@ -390,6 +398,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         if (_registeredMessage != null) _messageManager.UnregisterNamedMessageHandler(_registeredMessage);
         if (_isVoiceHandlerRegistered) _messageManager.UnregisterNamedMessageHandler(VoiceMessage);
         _isVoiceHandlerRegistered = false;
+        if (_isPresentationHandlerRegistered) _messageManager.UnregisterNamedMessageHandler(PresentationMessage);
+        _isPresentationHandlerRegistered = false;
         if (_registeredPlacementMessage != null) _messageManager.UnregisterNamedMessageHandler(_registeredPlacementMessage);
         _registeredPlacementMessage = null;
         _messageManager = null;
@@ -788,6 +798,50 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         }
     }
 
+    /// <summary>ホスト確定の一度きりの演出を既存スナップショットと同じ信頼性付き順序で送信する。</summary>
+    public void SendPresentationEvent(RunnerGimmickPresentationEvent presentationEvent)
+    {
+        if (!IsHost || !IsPlaying || _isEnding || _messageManager == null ||
+            presentationEvent.RoundId != RoundId) return;
+        var recipients = _readyClients.Where(id => id != NetworkManager.ServerClientId &&
+            _networkManager.ConnectedClientsIds.Contains(id)).ToList();
+        if (recipients.Count == 0) return;
+        var writer = new FastBufferWriter(RunnerGimmickPresentationEvent.BufferSize, Allocator.Temp);
+        try
+        {
+            presentationEvent.Write(ref writer);
+            _messageManager.SendNamedMessage(PresentationMessage, recipients, writer, NetworkDelivery.ReliableSequenced);
+        }
+        finally { writer.Dispose(); }
+    }
+
+    private void ReceivePresentationEvent(ulong senderId, FastBufferReader reader)
+    {
+        if (IsHost || !_hasConnection || _voiceSync == null || senderId != NetworkManager.ServerClientId ||
+            !RunnerGimmickPresentationEvent.TryRead(ref reader, out var item) || item.RoundId < RoundId) return;
+        // ラウンド開始のスナップショット・配置計画を先に反映してから再生する。
+        if (_lastSnapshot == null || !_lastSnapshot.IsStarted || _lastSnapshot.RoundId != item.RoundId ||
+            RoundId != item.RoundId)
+        {
+            _pendingPresentationEvents.Add(item);
+            return;
+        }
+        _voiceSync.ApplyPresentationEvent(item);
+    }
+
+    private void ApplyPendingPresentationEvents(RunnerSyncSnapshot snapshot)
+    {
+        if (_voiceSync == null) return;
+        for (int i = 0; i < _pendingPresentationEvents.Count;)
+        {
+            var item = _pendingPresentationEvents[i];
+            if (item.RoundId > snapshot.RoundId || (item.RoundId == snapshot.RoundId && !snapshot.IsStarted))
+            { i++; continue; }
+            _pendingPresentationEvents.RemoveAt(i);
+            if (item.RoundId == snapshot.RoundId) _voiceSync.ApplyPresentationEvent(item);
+        }
+    }
+
     private void ReceiveSnapshot(ulong senderId, FastBufferReader reader)
     {
         int session = VoskKeywordRecognizer.LatencySession;
@@ -875,6 +929,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         _lastSnapshot = snapshot;
         _train.ApplyNetworkRoster(joined, order, isFirst || isNewRound);
         if (HasPlacement) ApplyPendingPlacement(snapshot);
+        ApplyPendingPresentationEvents(snapshot);
         if (_voiceSync != null) _voiceSync.ApplyOpenedObstacles(snapshot.OpenedObstacleMask);
         if (_voiceSync != null) _voiceSync.ApplyProgress(snapshot.GimmickProgress);
         if (snapshot.IsStopped || isFirst || isNewRound || wasStopped)
@@ -1168,6 +1223,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         _isStarting = false;
         _isEnding = false;
         _lastSnapshot = null;
+        _pendingPresentationEvents.Clear();
         _revision = 0;
         _nextJoinNumber = 0;
         _nextReadyTime = 0f;
