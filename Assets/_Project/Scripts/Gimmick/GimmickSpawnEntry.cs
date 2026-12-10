@@ -81,7 +81,7 @@ public class GimmickSpawnEntry
         }
     }
 
-    /// <summary>現在の参加者でAND条件を完了できる候補か。将来の特殊条件は個別に拡張する。</summary>
+    /// <summary>現在の参加者で条件ツリーを完了できる候補か。</summary>
     public bool CanAppear(IReadOnlyList<Color> colors, IReadOnlyList<string> aliases)
     {
         if (_prefab == null || colors == null || colors.Count == 0) return false;
@@ -90,6 +90,16 @@ public class GimmickSpawnEntry
         if (nodes.Count == 0) return false;
         var colorTarget = _usePlayerColor ? FindTarget(_prefab, false) : null;
         if (_usePlayerColor && colorTarget == null) return false;
+        // ORを含む場合は選択肢単位で成立可能性を評価する。
+        // 抽選で色を上書きする場合、どの抽選結果でも突破できる候補に限る。
+        if (ContainsOr(nodes))
+        {
+            if (colorTarget == null)
+                return TryGetPossibleSpeakers(_prefab.ConditionRoot, colors, aliases, null, -1, out _);
+            for (int i = 0; i < colors.Count; i++)
+                if (!TryGetPossibleSpeakers(_prefab.ConditionRoot, colors, aliases, colorTarget, i, out _)) return false;
+            return true;
+        }
         foreach (var node in nodes)
         {
             if (node.RequiredCount == 0) return false;
@@ -115,6 +125,67 @@ public class GimmickSpawnEntry
                 speech.Speaker == GimmickSpeechCondition.SpeakerMode.ExceptRole) return false;
         }
         return true;
+    }
+
+    private static bool ContainsOr(IReadOnlyList<GimmickConditionNode> nodes)
+    {
+        foreach (var node in nodes)
+            if (node is GimmickOrCondition) return true;
+        return false;
+    }
+
+    // 成立可能な部分木が受理できる話者の集合を求める。
+    // ORは成立可能な選択肢が1つあればよく、AND・順序はすべて必要。
+    private static bool TryGetPossibleSpeakers(GimmickConditionNode node, IReadOnlyList<Color> colors,
+        IReadOnlyList<string> aliases, GimmickSpeechCondition colorTarget, int colorIndex, out int mask)
+    {
+        mask = 0;
+        if (node.RequiredCount == 0) return false;
+        if (node.Children.Count > 0)
+        {
+            bool isOr = node is GimmickOrCondition;
+            bool hasPossibleChild = false;
+            foreach (var child in node.Children)
+            {
+                if (TryGetPossibleSpeakers(child, colors, aliases, colorTarget, colorIndex, out int childMask))
+                {
+                    mask |= childMask;
+                    hasPossibleChild = true;
+                }
+                else if (!isOr) return false;
+            }
+            if (!hasPossibleChild) return false;
+        }
+        else if (node is GimmickSpeechCondition speech)
+        {
+            switch (speech.Speaker)
+            {
+                case GimmickSpeechCondition.SpeakerMode.Color:
+                    for (int i = 0; i < colors.Count; i++)
+                        if (speech == colorTarget ? i == colorIndex : GimmickSpeechCondition.SameColor(colors[i], speech.RequiredColor))
+                            mask |= 1 << i;
+                    break;
+                case GimmickSpeechCondition.SpeakerMode.CallWord:
+                    // スポナーは参加者ごとに呼びかけ語と名前の順で渡す。
+                    if (aliases == null) return false;
+                    for (int i = 0; i < aliases.Count; i++)
+                        if (GimmickText.Normalize(aliases[i]) == GimmickText.Normalize(speech.SpeakerKey))
+                            mask |= aliases.Count == colors.Count * 2 ? 1 << (i / 2) : (1 << colors.Count) - 1;
+                    break;
+                case GimmickSpeechCondition.SpeakerMode.Role:
+                case GimmickSpeechCondition.SpeakerMode.ExceptRole:
+                    return false;
+                default:
+                    mask = (1 << colors.Count) - 1;
+                    break;
+            }
+        }
+        else return false;
+
+        int count = 0;
+        for (int i = 0; i < colors.Count; i++)
+            if ((mask & (1 << i)) != 0) count++;
+        return count >= node.RequiredPeople(colors.Count);
     }
 
     /// <summary>設定が使えるか確認する。</summary>

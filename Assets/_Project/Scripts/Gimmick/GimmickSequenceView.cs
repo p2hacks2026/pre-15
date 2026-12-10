@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text;
 using TMPro;
 using UnityEngine;
@@ -34,6 +35,13 @@ public sealed class GimmickSequenceView : MonoBehaviour
             !(_gimmick.ConditionRoot is GimmickSequenceCondition)) return;
 
         var nodes = _gimmick.GetConditionNodes();
+        if (ContainsOr(nodes))
+        {
+            _label.richText = true;
+            _label.color = Color.white;
+            _label.text = DescribeOrTree(_gimmick);
+            return;
+        }
         var progress = _gimmick.GetNodeProgress();
         var text = new StringBuilder();
         bool isNext = true;
@@ -60,5 +68,64 @@ public sealed class GimmickSequenceView : MonoBehaviour
         _label.richText = true;
         _label.color = Color.white;
         _label.text = text.ToString();
+    }
+
+    internal static bool ContainsOr(IReadOnlyList<GimmickConditionNode> nodes)
+    {
+        foreach (var node in nodes)
+            if (node is GimmickOrCondition) return true;
+        return false;
+    }
+
+    // 扉と順序表示で共通の仮表示。同期済みの値だけから達成状況を描画する。
+    internal static string DescribeOrTree(Gimmick gimmick)
+    {
+        var nodes = gimmick.GetConditionNodes();
+        var progress = gimmick.GetNodeProgress();
+        if (nodes.Count == 0) return "";
+        var text = new StringBuilder();
+        if (gimmick.IsResolved) text.AppendLine("突破済み");
+        int index = 0;
+        AppendNode(text, nodes[0], progress, gimmick.ParticipantCount, 0, ref index, true);
+        return text.ToString();
+    }
+
+    private static void AppendNode(StringBuilder text, GimmickConditionNode node,
+        IReadOnlyList<GimmickNodeProgress> progress, int participants, int depth, ref int index, bool isAvailable)
+    {
+        int id = index++;
+        var state = id < progress.Count ? progress[id] : default;
+        if (text.Length > 0 && text[text.Length - 1] != '\n') text.AppendLine();
+        text.Append(' ', depth * 2);
+        text.Append(state.IsComplete ? "✓ " : isAvailable ? "・ " : "－ ");
+        if (node is GimmickSpeechCondition speech)
+        {
+            if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color)
+                text.Append("<color=#").Append(ColorUtility.ToHtmlStringRGB(speech.RequiredColor)).Append(">");
+            text.Append(speech.Word.Length > 0 ? speech.Word : "発話");
+            if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color) text.Append("</color>");
+            if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.CallWord ||
+                speech.Speaker == GimmickSpeechCondition.SpeakerMode.Role ||
+                speech.Speaker == GimmickSpeechCondition.SpeakerMode.ExceptRole)
+                text.Append(" ").Append(speech.SpeakerKey)
+                    .Append(speech.Speaker == GimmickSpeechCondition.SpeakerMode.ExceptRole ? "以外" : "");
+            if (speech.Position != GimmickSpeechCondition.PositionMode.Any)
+                text.Append(speech.Position == GimmickSpeechCondition.PositionMode.Leader ? " 先頭" : " 先頭以外");
+            if (speech.Volume != VolumeRequirement.Any)
+                text.Append(speech.Volume == VolumeRequirement.Loud ? " 大声" : " 普通の声");
+        }
+        else text.Append(node is GimmickOrCondition ? "OR（いずれか）" :
+            node is GimmickSequenceCondition ? "順序" : "AND（すべて）");
+        if (node.Children.Count == 0 || node.RequiredCount != 1)
+            text.Append(" ").Append(state.Current).Append("/").Append(node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString());
+        if (node.HasPeopleCondition)
+            text.Append(" ").Append(state.SpeakerCount).Append("/").Append(node.RequiredPeople(participants)).Append("人");
+        bool isNext = isAvailable && !state.IsComplete;
+        foreach (var child in node.Children)
+        {
+            bool childComplete = index < progress.Count && progress[index].IsComplete;
+            AppendNode(text, child, progress, participants, depth + 1, ref index, isNext);
+            if (node is GimmickSequenceCondition && !childComplete) isNext = false;
+        }
     }
 }

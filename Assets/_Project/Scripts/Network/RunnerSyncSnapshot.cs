@@ -28,7 +28,7 @@ public sealed class RunnerSyncSnapshot
     public ulong OpenedObstacleMask { get; }
     public IReadOnlyList<Member> Members { get; }
 
-    /// <summary>未突破のギミックの条件別進捗。番号は深さ優先順で固定する。</summary>
+    /// <summary>待機中または突破直後のギミックの条件別進捗。番号は深さ優先順で固定する。</summary>
     public IReadOnlyList<(int id, GimmickNodeProgress progress)> GimmickProgress { get; }
     public ulong RoundId { get; }
     public RunnerGameSync.Phase GamePhase { get; }
@@ -117,6 +117,8 @@ public sealed class RunnerSyncSnapshot
             if (progressCount > GimmickNodeProgress.MaxNodes || (!started && progressCount != 0)) return false;
             var progress = new List<(int, GimmickNodeProgress)>(progressCount);
             var progressIds = new HashSet<(int, int)>();
+            ulong openedProgressMask = 0;
+            ulong completedRootMask = 0;
             for (int i = 0; i < progressCount; i++)
             {
                 reader.ReadValueSafe(out byte progressId);
@@ -129,12 +131,19 @@ public sealed class RunnerSyncSnapshot
                 if (progressId > 63 || nodeId >= GimmickNodeProgress.MaxNodes || flags > 2 ||
                     !IsFinite(elapsed) || elapsed < 0f || speakers > capacity ||
                     (spokenMask >> capacity) != 0 || BitCount(spokenMask) > speakers ||
-                    !progressIds.Add((progressId, nodeId)) ||
-                    (openedObstacleMask & (1UL << progressId)) != 0) return false;
+                    !progressIds.Add((progressId, nodeId))) return false;
                 var item = new GimmickNodeProgress(nodeId, current, (flags & 1) != 0, (flags & 2) != 0, elapsed, speakers, spokenMask);
                 if (!item.HasProgress) return false;
                 progress.Add((progressId, item));
+                // 突破済みの進捗は最終結果として受理する。ただしルート成立が必須。
+                ulong bit = 1UL << progressId;
+                if ((openedObstacleMask & bit) != 0)
+                {
+                    openedProgressMask |= bit;
+                    if (nodeId == 0 && item.IsComplete) completedRootMask |= bit;
+                }
             }
+            if ((openedProgressMask & ~completedRootMask) != 0) return false;
             reader.ReadValueSafe(out ulong roundId);
             reader.ReadValueSafe(out byte phaseValue);
             reader.ReadValueSafe(out float monsterGap);
