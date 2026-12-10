@@ -14,13 +14,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::GimmickPlacementSettings
   _entries:
   - _name: Door_Shout
-    _prefab: {fileID: 8217106494755985601, guid: 37c0f855eff18d649a8d2bcf021a96a1, type: 3}
+    _prefab: {fileID: 6886449367075145250, guid: 37c0f855eff18d649a8d2bcf021a96a1, type: 3}
     _weight: 1
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
   - _name: Door_WordVolume
-    _prefab: {fileID: 9219918062058806123, guid: 598d9ca203d30434cbbfdaa14852fa0f, type: 3}
+    _prefab: {fileID: 2056851190760042732, guid: 598d9ca203d30434cbbfdaa14852fa0f, type: 3}
     _weight: 1
     _maxCount: 0
     _words: []

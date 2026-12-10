@@ -148,7 +148,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: eb7b799e0764d344d8109aa277355057, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GimmickSpawner
-  _settings: {fileID: 11400000, guid: de1ee24a8d41dc548a644b2f9e8731e1, type: 2}
+  _settings: {fileID: 11400000, guid: c682fb6237b88364fa82cf0699e78cf5, type: 2}
   _stage: {fileID: 1076626551}
   _train: {fileID: 409158921}
   _leaderSwitch: {fileID: 1817701107}
@@ -1003,6 +1003,7 @@ MonoBehaviour:
   _train: {fileID: 409158921}
   _leaderSwitch: {fileID: 1817701107}
   _runnerPrefab: {fileID: 7777102617583595005, guid: e7532d2e0735a2e4fa770e6a341eb567, type: 3}
+  _soloMode: 0
 --- !u!114 &554302635
 MonoBehaviour:
   m_ObjectHideFlags: 0
