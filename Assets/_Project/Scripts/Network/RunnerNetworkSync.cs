@@ -617,6 +617,8 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         identity.Assign(data.Color, data.CallWord.ToString());
         member.gameObject.name = identity.PlayerName;
         _localMembers.Add(data.ClientId, member);
+        // 自分のキャラクターにだけ頭上の△マークを付ける。
+        if (data.ClientId == LocalClientId) LocalPlayerMarker.Attach(member);
     }
 
     private void RemoveMember(ulong clientId)
