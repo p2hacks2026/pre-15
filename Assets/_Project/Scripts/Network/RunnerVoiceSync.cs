@@ -454,7 +454,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     private void MarkResolved(Gimmick gimmick)
     {
         _resolvedGimmickMask |= 1UL << gimmick.GimmickId;
-        if (!gimmick.GetConditionNodes().Any(node => node is GimmickOrCondition || node is GimmickTimingCondition)) return;
+        if (!gimmick.GetConditionNodes().Any(node => node is GimmickOrCondition || node is GimmickTimingCondition || node is GimmickParallelCondition)) return;
         _finalProgress.Clear();
         foreach (var item in gimmick.GetNodeProgress())
             if (item.HasProgress) _finalProgress.Add((gimmick.GimmickId, item));

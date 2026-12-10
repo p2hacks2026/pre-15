@@ -132,6 +132,8 @@ public class GimmickPlacementSettings : ScriptableObject
                             hash = hash * 31 + HashFloat(decay.DelaySeconds);
                             hash = hash * 31 + (decay.RequiresMaintenance ? 1 : 0);
                         }
+                        if (node is GimmickParallelCondition parallel)
+                            hash = hash * 31 + HashFloat(parallel.HoldSeconds);
                         if (node is GimmickTimingCondition timing)
                         {
                             hash = hash * 31 + HashFloat(timing.PeriodSeconds);

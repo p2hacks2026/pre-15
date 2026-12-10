@@ -137,10 +137,18 @@ public sealed class GimmickConditionEvaluator
                 {
                     if (!RefreshCompletedNode(child, context, now)) continue;
                     node.Record(context.Speaker, now, false);
+                    if (node.Definition is GimmickParallelCondition) UpdateParallelNode(node, now);
                     reason = null;
                     return true;
                 }
                 return false;
+            }
+            if (node.Definition is GimmickParallelCondition)
+            {
+                node.Record(context.Speaker, now, false);
+                UpdateParallelNode(node, now);
+                reason = null;
+                return true;
             }
             cycle = node.Definition.IsCycleComplete(node.Children);
             node.Record(context.Speaker, now, cycle);
@@ -151,6 +159,21 @@ public sealed class GimmickConditionEvaluator
             foreach (var child in node.Children) child.Reset();
         reason = null;
         return true;
+    }
+
+    // 並行条件は子を消費せず、成立状態が崩れたときだけ同時成立時間を初期化する。
+    private static bool UpdateParallelNode(GimmickConditionRuntime node, float now)
+    {
+        bool changed = node.UpdateParallelHold(node.Definition.IsCycleComplete(node.Children), now);
+        bool isComplete = IsGoalComplete(node);
+        if (node.IsComplete != isComplete)
+        {
+            node.SetCurrent(isComplete ? 1 : 0);
+            if (isComplete) node.Complete(now);
+            else node.ClearCompletion(now);
+            changed = true;
+        }
+        return changed;
     }
 
     // 維持条件を含むグループは、最後のサイクルの成立を現在も満たす必要がある。
@@ -204,6 +227,11 @@ public sealed class GimmickConditionEvaluator
         }
         bool changed = false;
         foreach (var child in node.Children) changed |= TickNode(child, now);
+        if (node.Definition is GimmickParallelCondition)
+        {
+            node.UpdateClock(now);
+            return UpdateParallelNode(node, now) || changed;
+        }
         var before = node.Snapshot();
         node.UpdateClock(now);
         node.Definition.UpdateState(node, Shared, now);

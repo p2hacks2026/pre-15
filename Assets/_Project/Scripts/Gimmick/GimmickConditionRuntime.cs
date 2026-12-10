@@ -31,6 +31,32 @@ public sealed class GimmickConditionRuntime
     private bool _isAccepting;
     private bool _isInitialWait;
     private float _timingRemaining;
+    private float _parallelHoldStart = -1f;
+    public float ParallelHoldElapsed { get; private set; }
+
+    /// <summary>全条件が成立している区間だけを測る。表示値とは別に判定する。</summary>
+    internal bool UpdateParallelHold(bool allComplete, float now)
+    {
+        var parallel = (GimmickParallelCondition)Definition;
+        float before = ParallelDisplayElapsed;
+        if (!allComplete)
+        {
+            _parallelHoldStart = -1f;
+            ParallelHoldElapsed = 0f;
+        }
+        else
+        {
+            if (_parallelHoldStart < 0f) _parallelHoldStart = now;
+            ParallelHoldElapsed = Mathf.Clamp(now - _parallelHoldStart, 0f, parallel.HoldSeconds);
+        }
+        return before != ParallelDisplayElapsed;
+    }
+
+    // 通信と表示には0.1秒単位の値を使う。成立時は設定値そのものを返す。
+    private float ParallelDisplayElapsed => Definition is GimmickParallelCondition parallel
+        ? (ParallelHoldElapsed >= parallel.HoldSeconds ? parallel.HoldSeconds :
+            (float)(System.Math.Floor((double)ParallelHoldElapsed * 10d) / 10d))
+        : Elapsed;
 
     /// <summary>判定には丸め前の時刻を使い、表示用の残り時間だけ0.1秒単位にする。</summary>
     internal bool UpdateTiming(GimmickTimingCondition timing, float elapsed)
@@ -160,6 +186,8 @@ public sealed class GimmickConditionRuntime
         _decayRemainder = 0d;
         _hasTiming = _isAccepting = _isInitialWait = false;
         _timingRemaining = 0f;
+        _parallelHoldStart = -1f;
+        ParallelHoldElapsed = 0f;
         _speakerCounts.Clear();
         foreach (var child in _children) child.Reset();
     }
@@ -182,6 +210,6 @@ public sealed class GimmickConditionRuntime
     }
 
     public GimmickNodeProgress Snapshot() =>
-        new GimmickNodeProgress(NodeId, Current, IsActive, IsComplete, Elapsed, SpeakerCount, SpokenMask,
+        new GimmickNodeProgress(NodeId, Current, IsActive, IsComplete, ParallelDisplayElapsed, SpeakerCount, SpokenMask,
             _hasTiming, _isAccepting, _isInitialWait, _timingRemaining);
 }

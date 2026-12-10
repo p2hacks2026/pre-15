@@ -31,13 +31,12 @@ public sealed class GimmickSequenceView : MonoBehaviour
 
     public void Refresh()
     {
-        if (_label == null || _gimmick == null ||
-            !(_gimmick.ConditionRoot is GimmickSequenceCondition)) return;
-
+        if (_label == null || _gimmick == null) return;
         var nodes = _gimmick.GetConditionNodes();
-        if (ContainsOr(nodes) || ContainsRole(nodes) || ContainsDecay(nodes) || ContainsTiming(nodes))
+        if (!(_gimmick.ConditionRoot is GimmickSequenceCondition) && !ContainsParallel(nodes)) return;
+        if (ContainsOr(nodes) || ContainsRole(nodes) || ContainsDecay(nodes) || ContainsTiming(nodes) || ContainsParallel(nodes))
         {
-            if (ContainsRole(nodes) || ContainsDecay(nodes) || ContainsTiming(nodes)) ConfigureRoleLabel(_label);
+            if (ContainsRole(nodes) || ContainsDecay(nodes) || ContainsTiming(nodes) || ContainsParallel(nodes)) ConfigureRoleLabel(_label);
             _label.richText = true;
             _label.color = Color.white;
             _label.text = DescribeOrTree(_gimmick);
@@ -113,6 +112,13 @@ public sealed class GimmickSequenceView : MonoBehaviour
         return false;
     }
 
+    internal static bool ContainsParallel(IReadOnlyList<GimmickConditionNode> nodes)
+    {
+        foreach (var node in nodes)
+            if (node is GimmickParallelCondition) return true;
+        return false;
+    }
+
     // 扉と順序表示で共通の仮表示。同期済みの値だけから達成状況を描画する。
     internal static string DescribeOrTree(Gimmick gimmick)
     {
@@ -159,7 +165,7 @@ public sealed class GimmickSequenceView : MonoBehaviour
                 text.Append(speech.Volume == VolumeRequirement.Loud ? " 大声" : " 普通の声");
         }
         else if (!hideHeading) text.Append(node is GimmickOrCondition ? "OR（いずれか）" :
-            node is GimmickSequenceCondition ? "順序" : "AND（すべて）");
+            node is GimmickSequenceCondition ? "順序" : node is GimmickParallelCondition ? "並行（同時成立）" : "AND（すべて）");
         if (node is GimmickRoleCondition role)
         {
             text.AppendLine().Append(' ', indent).Append(role.Role).Append(" ")
@@ -177,11 +183,22 @@ public sealed class GimmickSequenceView : MonoBehaviour
                 .Append("<color=#").Append(color).Append(">[")
                 .Append('#', filled).Append('-', 10 - filled).Append("]</color> ")
                 .Append(Mathf.RoundToInt(ratio * 100f)).Append("% ")
-                .Append(state.IsComplete ? "成立" : "未成立");
+                .Append(state.IsComplete ? (decay.RequiresMaintenance ? "維持中" : "成立") : "未成立");
         }
         else if ((node.Children.Count == 0 || node.RequiredCount != 1) &&
             (!compactRole || node.RequiredCount != 1))
             text.Append(" ").Append(state.Current).Append("/").Append(node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString());
+        if (node is GimmickParallelCondition parallel)
+        {
+            float elapsed = Mathf.Min(state.Elapsed, parallel.HoldSeconds);
+            int filled = parallel.HoldSeconds > 0f
+                ? Mathf.Clamp(Mathf.FloorToInt(elapsed / parallel.HoldSeconds * 10f), 0, 10)
+                : (state.IsComplete ? 10 : 0);
+            text.AppendLine().Append(' ', indent)
+                .Append("同時成立 [").Append('#', filled).Append('-', 10 - filled).Append("] ")
+                .Append(elapsed.ToString("0.0#")).Append("/").Append(parallel.HoldSeconds.ToString("0.0#"))
+                .Append("秒");
+        }
         if (node is GimmickTimingCondition timing)
         {
             text.AppendLine().Append(' ', indent);
