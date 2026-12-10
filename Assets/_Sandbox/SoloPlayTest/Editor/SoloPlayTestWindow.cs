@@ -13,6 +13,14 @@ public sealed class SoloPlayTestWindow : EditorWindow
     private static readonly string[] DefaultPresets =
         { "ひらけ！", "あけろ！", "こわれろ！", "とべ！", "はしれ！", "俺に任せろ！", "", "" };
 
+    // 標準の暗いボタン背景への乗算に頼らず、色と文字のコントラストを明示する。
+    private static readonly Color DefaultButtonColor = new Color(0.68f, 0.81f, 0.93f);
+    private static readonly Color DisabledButtonColor = new Color(0.40f, 0.42f, 0.45f);
+    private static readonly Color EnabledTextColor = new Color(0.08f, 0.11f, 0.15f);
+    private static readonly Color DisabledTextColor = new Color(0.91f, 0.92f, 0.94f);
+    private readonly Dictionary<Color32, GUIStyle> _buttonStyles = new Dictionary<Color32, GUIStyle>();
+    private readonly List<Texture2D> _buttonTextures = new List<Texture2D>();
+
     private string[] _presets;
     private string[] _presetDraft;
     private bool _editingPresets;
@@ -33,6 +41,14 @@ public sealed class SoloPlayTestWindow : EditorWindow
         LoadPresets();
         _editingPresets = false;
         _pauseKeyHeld = false;
+    }
+
+    private void OnDisable()
+    {
+        _buttonStyles.Clear();
+        foreach (Texture2D texture in _buttonTextures)
+            if (texture != null) DestroyImmediate(texture);
+        _buttonTextures.Clear();
     }
 
     private void OnLostFocus() => _pauseKeyHeld = false;
@@ -79,19 +95,19 @@ public sealed class SoloPlayTestWindow : EditorWindow
         {
             if (!network.IsConnected)
             {
-                if (GUILayout.Button("ソロ開始")) StartSolo(network);
+                if (DrawButton("ソロ開始")) StartSolo(network);
             }
             else if (!network.IsStarted)
             {
-                if (GUILayout.Button("ゲーム開始")) StartSolo(network);
+                if (DrawButton("ゲーム開始")) StartSolo(network);
             }
             else
             {
-                if (GUILayout.Button("リスタート")) RestartSolo(network);
-                if (network.IsPlaying && GUILayout.Button(network.IsSoloPaused ? "再開 (F8)" : "一時停止 (F8)"))
+                if (DrawButton("リスタート")) RestartSolo(network);
+                if (network.IsPlaying && DrawButton(network.IsSoloPaused ? "再開 (F8)" : "一時停止 (F8)"))
                     network.TryToggleSoloPause();
             }
-            if (network.IsConnected && GUILayout.Button("ソロ終了（人数変更）"))
+            if (network.IsConnected && DrawButton("ソロ終了（人数変更）"))
                 network.TryCloseSoloRoom();
         }
 
@@ -109,7 +125,7 @@ public sealed class SoloPlayTestWindow : EditorWindow
         {
             _word = EditorGUILayout.TextField("自由入力", _word);
             using (new EditorGUI.DisabledScope(busy || !network.IsPlaying || !RunnerVoiceRequest.IsValid(1, _word)))
-                if (GUILayout.Button("発話")) SubmitWord(network, _word);
+                if (DrawButton("発話")) SubmitWord(network, _word);
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("ギミック移動", EditorStyles.boldLabel);
@@ -123,7 +139,7 @@ public sealed class SoloPlayTestWindow : EditorWindow
                     index = EditorGUILayout.Popup("移動先", Mathf.Max(0, index),
                         targets.Select(g => $"ID {g.id} / {g.trackPosition:F1} m").ToArray());
                     _gimmickId = targets[index].id;
-                    if (GUILayout.Button("指定ギミックへ移動"))
+                    if (DrawButton("指定ギミックへ移動"))
                         _message = network.TryJumpToGimmick(_gimmickId)
                             ? "移動しました。手前をスキップし、一時停止しています。"
                             : "移動できませんでした。後方のギミックはリスタートしてください。";
@@ -164,12 +180,12 @@ public sealed class SoloPlayTestWindow : EditorWindow
             bool selected = selectLeader ? network.IsSoloLeader(member.ClientId) :
                 network.LocalClientId == member.ClientId;
             string label = (selected ? "● " : "") + member.CallWord.ToString();
-            Color previous = GUI.backgroundColor;
-            GUI.backgroundColor = Color.Lerp(previous, member.Color, 0.65f);
-            using (new EditorGUI.DisabledScope(disabled || selected))
+            // 選択済みをグレーアウトせず、明るい色と●で示す。
+            Color color = Color.Lerp(member.Color, Color.white, selected ? 0.52f : 0.34f);
+            using (new EditorGUI.DisabledScope(disabled))
             {
-                if (GUILayout.Button(new GUIContent(label, member.PlayerName.ToString()), GUILayout.MinWidth(0),
-                    GUILayout.ExpandWidth(true), GUILayout.Height(28)))
+                if (DrawButton(new GUIContent(label, member.PlayerName.ToString()), color, GUILayout.MinWidth(0),
+                    GUILayout.ExpandWidth(true), GUILayout.Height(28)) && !selected)
                 {
                     if (selectLeader)
                         _message = network.TrySetSoloLeader(member.ClientId) ? "先頭を交代しました。" : "先頭交代できませんでした。";
@@ -177,9 +193,63 @@ public sealed class SoloPlayTestWindow : EditorWindow
                         _message = network.TrySelectSoloSpeaker(member.ClientId) ? "発話者を変更しました。" : "発話者を変更できませんでした。";
                 }
             }
-            GUI.backgroundColor = previous;
         }
         EditorGUILayout.EndHorizontal();
+    }
+
+    private bool DrawButton(string label, params GUILayoutOption[] options) =>
+        DrawButton(new GUIContent(label), DefaultButtonColor, options);
+
+    private bool DrawButton(GUIContent content, Color color, params GUILayoutOption[] options)
+    {
+        bool enabled = GUI.enabled;
+        Color32 key = enabled ? color : DisabledButtonColor;
+        if (!_buttonStyles.TryGetValue(key, out GUIStyle style))
+        {
+            Color background = key;
+            Color text = enabled ? EnabledTextColor : DisabledTextColor;
+            // Editorの標準スキンとは別の背景にして、ダークテーマでも明るさを保つ。
+            style = new GUIStyle
+            {
+                alignment = TextAnchor.MiddleCenter,
+                clipping = TextClipping.Clip,
+                padding = new RectOffset(6, 6, 5, 5),
+                margin = new RectOffset(2, 2, 2, 2),
+                fontStyle = FontStyle.Bold,
+                stretchWidth = true
+            };
+            Texture2D normal = CreateButtonTexture(background);
+            Texture2D hover = enabled ? CreateButtonTexture(Color.Lerp(background, Color.white, 0.14f)) : normal;
+            Texture2D active = enabled ? CreateButtonTexture(Color.Lerp(background, Color.black, 0.12f)) : normal;
+            SetButtonState(style.normal, normal, text);
+            SetButtonState(style.hover, hover, text);
+            SetButtonState(style.active, active, text);
+            SetButtonState(style.focused, hover, text);
+            SetButtonState(style.onNormal, normal, text);
+            SetButtonState(style.onHover, hover, text);
+            SetButtonState(style.onActive, active, text);
+            SetButtonState(style.onFocused, hover, text);
+            _buttonStyles.Add(key, style);
+        }
+        return GUILayout.Button(content, style, options);
+    }
+
+    private Texture2D CreateButtonTexture(Color color)
+    {
+        var texture = new Texture2D(1, 1, TextureFormat.RGBA32, false)
+        {
+            hideFlags = HideFlags.HideAndDontSave
+        };
+        texture.SetPixel(0, 0, color);
+        texture.Apply(false, true);
+        _buttonTextures.Add(texture);
+        return texture;
+    }
+
+    private static void SetButtonState(GUIStyleState state, Texture2D texture, Color text)
+    {
+        state.background = texture;
+        state.textColor = text;
     }
 
     private void LoadPresets()
@@ -204,7 +274,7 @@ public sealed class SoloPlayTestWindow : EditorWindow
                 string label = $"{index + 1}. " + (string.IsNullOrWhiteSpace(word) ? "未登録" : word);
                 using (new EditorGUI.DisabledScope(!canSpeak || !valid || network == null))
                 {
-                    if (GUILayout.Button(new GUIContent(label, word), GUILayout.MinWidth(0),
+                    if (DrawButton(new GUIContent(label, word), DefaultButtonColor, GUILayout.MinWidth(0),
                         GUILayout.ExpandWidth(true), GUILayout.Height(29)))
                         SubmitWord(network, word);
                 }
@@ -214,7 +284,7 @@ public sealed class SoloPlayTestWindow : EditorWindow
 
         if (!_editingPresets)
         {
-            if (GUILayout.Button("定型発話を編集"))
+            if (DrawButton("定型発話を編集"))
             {
                 _presetDraft = (string[])_presets.Clone();
                 _presetMessage = "";
@@ -228,8 +298,8 @@ public sealed class SoloPlayTestWindow : EditorWindow
             for (int i = 0; i < PresetCount; i++)
                 _presetDraft[i] = EditorGUILayout.TextField($"発話 {i + 1}", _presetDraft[i]);
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("保存して反映")) SavePresets();
-            if (GUILayout.Button("キャンセル"))
+            if (DrawButton("保存して反映")) SavePresets();
+            if (DrawButton("キャンセル"))
             {
                 _editingPresets = false;
                 _presetDraft = null;
