@@ -13,6 +13,58 @@ public static class VolumeConditionTestCreator
     private const string SourceSettings = "Assets/_Project/Data/GimmickPlacementSettings.asset";
     private const string SourceDoor = "Assets/_Project/Prefabs/Stage/Gimmick_Door.prefab";
 
+    private const string ProductionSettings = "Assets/_Project/Data/GimmickPlacementSettings.asset";
+    private const string ProductionFolder = "Assets/_Project/Prefabs/Stage";
+
+    /// <summary>
+    /// 採用する変更を本番へ反映する。声量条件つきの扉2種(大声のみ・言葉+大声)を本番のプレハブにし、
+    /// 本番の配置設定(GimmickPlacementSettings)の候補へ足す。何度実行しても同じ結果になる。
+    /// 反映後は Tools/Solo Play Test/Create or Update Scene でソロ検証シーンを作り直す。
+    /// </summary>
+    [MenuItem("Tools/VolumeConditionTest/本番へ反映")]
+    public static void ApplyToProduction()
+    {
+        if (!EditorUtility.DisplayDialog("本番へ反映",
+            "本番のプレハブ(Gimmick_Door_Shout / Gimmick_Door_WordLoud)を作り、GimmickPlacementSettings の候補へ足します。実行しますか？",
+            "反映する", "キャンセル")) return;
+
+        GameObject shout = MakeVariant(ProductionFolder + "/Gimmick_Door_Shout.prefab", removeWord: true, requirement: 2);
+        GameObject wordLoud = MakeVariant(ProductionFolder + "/Gimmick_Door_WordLoud.prefab", removeWord: false, requirement: 2);
+
+        var settings = AssetDatabase.LoadAssetAtPath<GimmickPlacementSettings>(ProductionSettings);
+        if (settings == null)
+        {
+            Debug.LogError("[本番反映] 配置設定が見つかりません: " + ProductionSettings);
+            return;
+        }
+
+        var settingsObject = new SerializedObject(settings);
+        SerializedProperty entries = settingsObject.FindProperty("_entries");
+        UpsertEntry(entries, "Door_Shout", shout);
+        UpsertEntry(entries, "Door_WordLoud", wordLoud);
+        settingsObject.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(settings);
+        AssetDatabase.SaveAssets();
+        Debug.Log("[本番反映] 完了。続けて Tools/Solo Play Test/Create or Update Scene を実行してください");
+    }
+
+    private static void UpsertEntry(SerializedProperty entries, string name, GameObject prefab)
+    {
+        int index = -1;
+        for (int i = 0; i < entries.arraySize; i++)
+        {
+            if (entries.GetArrayElementAtIndex(i).FindPropertyRelative("_name").stringValue == name) index = i;
+        }
+
+        if (index < 0)
+        {
+            index = entries.arraySize;
+            entries.arraySize = index + 1;
+        }
+
+        SetEntry(entries.GetArrayElementAtIndex(index), name, prefab);
+    }
+
     [MenuItem("Tools/VolumeConditionTest/検証環境を作成")]
     public static void Create()
     {
