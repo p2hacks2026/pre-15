@@ -40,6 +40,10 @@ public class ChaserMonster : MonoBehaviour
     [SerializeField, Min(0f)] private float _catchDistance = 1.2f;
     [Tooltip("画面端に置く際の余白（m）")]
     [SerializeField, Min(0f)] private float _screenMargin = 0.01f;
+    [Tooltip("画面外で接近速度を滑らかに切り替える時間（秒）")]
+    [SerializeField, Min(0.01f)] private float _entryTransitionTime = 1f;
+    [Tooltip("画面内で捕獲に向けて徐々に加速する強さ。0は等速")]
+    [SerializeField, Range(0f, 0.5f)] private float _approachAcceleration = 0.15f;
     [Tooltip("最後尾から見て化け物を置く向き（列の進行方向の反対）")]
     [SerializeField] private Vector3 _backDirection = Vector3.left;
 
@@ -247,7 +251,23 @@ public class ChaserMonster : MonoBehaviour
 
     private float CalculateDisplayGap(float arrivalTime, float catchGap, float edgeGap)
     {
-        return Mathf.Lerp(catchGap, edgeGap, Mathf.Clamp01(arrivalTime / ScreenArrivalTime));
+        float duration = ScreenArrivalTime;
+        float span = Mathf.Max(0f, edgeGap - catchGap);
+        float acceleration = Mathf.Clamp(_approachAcceleration, 0f, 0.5f);
+        if (arrivalTime <= duration)
+        {
+            // 画面内では減速せず、捕獲に向けて緩やかに加速する。
+            // 両端の位置は従来と同じため、出現・捕獲時刻は変わらない。
+            float t = Mathf.Clamp01(arrivalTime / duration);
+            return catchGap + span * (t + acceleration * t * (1f - t));
+        }
+
+        // 画面外の短い区間で、等速移動から画面内への接近速度に連続的につなぐ。
+        // 区間より外側では相対距離を固定して待機する。
+        float transition = Mathf.Max(0.01f, _entryTransitionTime);
+        float u = Mathf.Clamp01((arrivalTime - duration) / transition);
+        float entrySpeed = span / duration * (1f - acceleration);
+        return edgeGap + entrySpeed * transition * (u - 0.5f * u * u);
     }
 
     private void ApplyPosition()
