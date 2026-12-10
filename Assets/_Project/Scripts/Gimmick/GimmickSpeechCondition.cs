@@ -58,8 +58,9 @@ public class GimmickSpeechCondition : GimmickConditionNode
         { reason = "担当者が違います"; return false; }
         if (_speakerMode == SpeakerMode.Role || _speakerMode == SpeakerMode.ExceptRole)
         {
-            if (!shared.TryGetRole(SpeakerKey, out RunnerMember member) ||
-                (_speakerMode == SpeakerMode.Role ? member != context.Speaker : member == context.Speaker))
+            if (shared == null || !shared.IsRoleReady(SpeakerKey) ||
+                (_speakerMode == SpeakerMode.Role ? !shared.HasRole(SpeakerKey, context.Speaker) :
+                    shared.HasRole(SpeakerKey, context.Speaker)))
             { reason = "担当する役割が違います"; return false; }
         }
 

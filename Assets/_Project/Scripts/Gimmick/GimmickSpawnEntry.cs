@@ -87,7 +87,7 @@ public class GimmickSpawnEntry
         if (_prefab == null || colors == null || colors.Count == 0) return false;
         if (!_prefab.HasConditionTree) return true;
         var nodes = _prefab.GetConditionNodes();
-        if (nodes.Count == 0) return false;
+        if (nodes.Count == 0 || !GimmickRoleCondition.ValidateRoles(_prefab.ConditionRoot, colors.Count, out _)) return false;
         var colorTarget = _usePlayerColor ? FindTarget(_prefab, false) : null;
         if (_usePlayerColor && colorTarget == null) return false;
         // ORを含む場合は選択肢単位で成立可能性を評価する。
@@ -120,9 +120,6 @@ public class GimmickSpawnEntry
                     found |= GimmickText.Normalize(alias) == GimmickText.Normalize(speech.SpeakerKey);
                 if (!found) return false;
             }
-            // 現段階には役割を割り当てる標準条件はない。
-            if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Role ||
-                speech.Speaker == GimmickSpeechCondition.SpeakerMode.ExceptRole) return false;
         }
         return true;
     }
@@ -174,7 +171,9 @@ public class GimmickSpawnEntry
                     break;
                 case GimmickSpeechCondition.SpeakerMode.Role:
                 case GimmickSpeechCondition.SpeakerMode.ExceptRole:
-                    return false;
+                    // 役割人数と成立順は事前確認済み。実際の色はプレイ中に決まる。
+                    mask = (1 << colors.Count) - 1;
+                    break;
                 default:
                     mask = (1 << colors.Count) - 1;
                     break;

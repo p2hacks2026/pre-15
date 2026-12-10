@@ -131,7 +131,7 @@ public class DoorGimmickEffect : GimmickEffect
     private string DescribeTree()
     {
         var nodes = _gimmick.GetConditionNodes();
-        if (GimmickSequenceView.ContainsOr(nodes)) return GimmickSequenceView.DescribeOrTree(_gimmick);
+        if (GimmickSequenceView.ContainsOr(nodes) || GimmickSequenceView.ContainsRole(nodes)) return GimmickSequenceView.DescribeOrTree(_gimmick);
         var progress = _gimmick.GetNodeProgress();
         var lines = new System.Collections.Generic.List<string>();
         for (int i = 0; i < nodes.Count; i++)

@@ -35,7 +35,12 @@ public sealed class GimmickConditionEvaluator
     public static bool TryFlatten(GimmickConditionNode root, out List<GimmickConditionNode> nodes, out string error)
     {
         nodes = new List<GimmickConditionNode>();
-        return Flatten(root, nodes, new HashSet<GimmickConditionNode>(), out error);
+        if (!Flatten(root, nodes, new HashSet<GimmickConditionNode>(), out error)) return false;
+        var roles = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in nodes)
+            if (node is GimmickRoleCondition role && !roles.Add(role.Role))
+            { error = "役割の募集条件が重複しています: " + role.Role; return false; }
+        return true;
     }
 
     private static bool Flatten(GimmickConditionNode node, List<GimmickConditionNode> nodes,
@@ -56,6 +61,7 @@ public sealed class GimmickConditionEvaluator
     {
         var runtime = new GimmickConditionRuntime(index++, node) { Shared = Shared };
         _nodes.Add(runtime);
+        if (node is GimmickRoleCondition role) Shared.BindRole(role, runtime);
         foreach (var child in node.Children) runtime.AddChild(Build(child, ref index));
         return runtime;
     }
