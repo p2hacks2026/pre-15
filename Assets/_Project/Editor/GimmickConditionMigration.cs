@@ -84,18 +84,16 @@ public static class GimmickConditionMigration
             serialized.FindProperty("_maxCount").intValue = entries.arraySize;
             serialized.FindProperty("_fixedSeed").intValue = 128;
             serialized.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(settings);
+            // アセットのインポート・シーン切替前に配置設定を確定させる。
+            AssetDatabase.SaveAssets();
 
             Copy(SourceScene, TestScene);
             Scene scene = EditorSceneManager.OpenScene(TestScene, OpenSceneMode.Single);
-            var network = FindOne<RunnerNetworkSync>(scene);
-            var spawner = FindOne<GimmickSpawner>(scene);
             var voice = FindOne<VoiceAbilityInput>(scene);
-            SetProperty(network, "_soloMode", p => p.boolValue = true);
-            SetProperty(spawner, "_settings", p => p.objectReferenceValue = settings);
             var voiceObject = new SerializedObject(voice);
             string voicePath = AssetDatabase.GetAssetPath(voiceObject.FindProperty("_settings").objectReferenceValue);
             Copy(voicePath, TestVoiceSettings);
-            SetProperty(voice, "_settings", p => p.objectReferenceValue = AssetDatabase.LoadAssetAtPath<VoiceSettings>(TestVoiceSettings));
             // 固定配置のシーン固有の言葉・色を保ち、元PrefabへのApplyを防止する。
             foreach (Gimmick gimmick in FindAll<Gimmick>(scene))
             {
@@ -104,6 +102,7 @@ public static class GimmickConditionMigration
                     PrefabUtility.UnpackPrefabInstance(instance, PrefabUnpackMode.OutermostRoot, InteractionMode.UserAction);
                 SetRoot(gimmick, ReadLegacy(gimmick));
             }
+            WireTestScene(scene);
             EditorSceneManager.MarkSceneDirty(scene);
             if (!EditorSceneManager.SaveScene(scene)) throw new InvalidOperationException("検証シーンを保存できません");
             AssetDatabase.SaveAssets();
@@ -114,6 +113,66 @@ public static class GimmickConditionMigration
         {
             Debug.LogError("[条件移行] 検証環境の作成を中断しました。途中生成物は上書きしません: " + e.Message);
         }
+    }
+
+    [MenuItem("Tools/Gimmick Conditions/Repair 128 Test Scene")]
+    public static void RepairTestScene()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(TestScene) == null)
+        {
+            Debug.LogWarning("[条件移行] 先に Create 128 Test Scene を実行してください。");
+            return;
+        }
+        if (!EditorUtility.DisplayDialog("検証シーンの参照修復",
+            "Issue #128の検証シーンの参照のみ再設定します。Prefab・条件設定・本番シーンは変更しません。",
+            "修復", "キャンセル") || !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        try
+        {
+            Scene scene = EditorSceneManager.OpenScene(TestScene, OpenSceneMode.Single);
+            WireTestScene(scene);
+            EditorSceneManager.MarkSceneDirty(scene);
+            if (!EditorSceneManager.SaveScene(scene))
+                throw new InvalidOperationException("検証シーンを保存できません");
+            Debug.Log("[条件移行] 検証シーンの参照修復が完了しました: " + TestScene);
+            SoloPlayTestWindow.Open();
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[条件移行] 検証シーンの参照修復に失敗: " + e.Message);
+        }
+    }
+
+    // 複製したアセットを再取得し、シーン内の参照を明示的に揃えてから検証する。
+    private static void WireTestScene(Scene scene)
+    {
+        if (scene.path != TestScene) throw new InvalidOperationException("検証シーン以外は修復できません");
+        var settings = AssetDatabase.LoadAssetAtPath<GimmickPlacementSettings>(TestSettings);
+        var voiceSettings = AssetDatabase.LoadAssetAtPath<VoiceSettings>(TestVoiceSettings);
+        if (settings == null || voiceSettings == null)
+            throw new InvalidOperationException("検証用の配置設定または音声設定アセットが見つかりません");
+        if (!settings.Validate(out string settingsError))
+            throw new InvalidOperationException("検証用の配置設定が不正です: " + settingsError);
+
+        var network = FindOne<RunnerNetworkSync>(scene);
+        var sync = FindOne<RunnerVoiceSync>(scene);
+        var spawner = FindOne<GimmickSpawner>(scene);
+        var stage = FindOne<StageGenerator>(scene);
+        var train = FindOne<RunnerTrain>(scene);
+        var leader = FindOne<LeaderSwitch>(scene);
+        var voice = FindOne<VoiceAbilityInput>(scene);
+
+        SetProperty(network, "_soloMode", p => p.boolValue = true);
+        SetProperty(spawner, "_settings", p => p.objectReferenceValue = settings);
+        SetProperty(spawner, "_stage", p => p.objectReferenceValue = stage);
+        SetProperty(spawner, "_train", p => p.objectReferenceValue = train);
+        SetProperty(spawner, "_leaderSwitch", p => p.objectReferenceValue = leader);
+        SetProperty(spawner, "_voiceInput", p => p.objectReferenceValue = voice);
+        SetProperty(spawner, "_voiceSync", p => p.objectReferenceValue = sync);
+        SetProperty(sync, "_spawner", p => p.objectReferenceValue = spawner);
+        SetProperty(voice, "_settings", p => p.objectReferenceValue = voiceSettings);
+        if (!spawner.IsConfiguredFor(train, leader, out string error) || !spawner.ValidateSettings(out error))
+            throw new InvalidOperationException("ランダム配置の参照・設定が不正です: " + error);
     }
 
     [MenuItem("Tools/Gimmick Conditions/Apply Migration To Production")]
@@ -272,6 +331,7 @@ public static class GimmickConditionMigration
         set(property);
         serialized.ApplyModifiedPropertiesWithoutUndo();
         PrefabUtility.RecordPrefabInstancePropertyModifications(component);
+        EditorUtility.SetDirty(component);
     }
 
     [MenuItem("Tools/Gimmick Conditions/Run Logic Checks")]

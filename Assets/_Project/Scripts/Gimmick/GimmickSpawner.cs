@@ -32,8 +32,21 @@ public class GimmickSpawner : MonoBehaviour
 
     /// <summary>参照が足りているか。</summary>
     public bool IsConfiguredFor(RunnerTrain train, LeaderSwitch leaderSwitch) =>
-        _settings != null && _stage != null && _voiceSync != null && _voiceInput != null &&
-        _train == train && _leaderSwitch == leaderSwitch;
+        IsConfiguredFor(train, leaderSwitch, out _);
+
+    /// <summary>参照不足・不一致を個別に報告する。Awakeの順序には依存しない。</summary>
+    public bool IsConfiguredFor(RunnerTrain train, LeaderSwitch leaderSwitch, out string error)
+    {
+        var missing = new List<string>();
+        if (_settings == null) missing.Add("Settings が未設定");
+        if (_stage == null) missing.Add("Stage が未設定");
+        if (_voiceSync == null) missing.Add("Voice Sync が未設定");
+        if (_voiceInput == null) missing.Add("Voice Input が未設定");
+        if (_train == null || _train != train) missing.Add("Train が列同期と不一致");
+        if (_leaderSwitch == null || _leaderSwitch != leaderSwitch) missing.Add("Leader Switch が列同期と不一致");
+        error = missing.Count == 0 ? null : string.Join(" / ", missing);
+        return missing.Count == 0;
+    }
 
     /// <summary>設定が使えるか確認する。</summary>
     public bool ValidateSettings(out string error)

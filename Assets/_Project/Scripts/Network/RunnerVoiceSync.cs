@@ -151,8 +151,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         if (_spawner != null)
         {
             // 抽選で使われうる言葉を全て登録する（認識の開始後は足せないため）。
-            string spawnerError = null;
-            if (!_spawner.IsConfiguredFor(train, leaderSwitch) || !_spawner.ValidateSettings(out spawnerError))
+            if (!_spawner.IsConfiguredFor(train, leaderSwitch, out string spawnerError) ||
+                !_spawner.ValidateSettings(out spawnerError))
             {
                 Debug.LogWarning("[発話同期] ランダム配置の設定が不正です: " + spawnerError, this);
                 return false;
