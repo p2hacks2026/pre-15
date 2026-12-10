@@ -417,6 +417,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
                 item.NodeId < 0 || item.NodeId >= GimmickNodeProgress.MaxNodes ||
                 item.Current < 0 || item.Current > GimmickNodeProgress.MaxCount ||
                 !IsFinite(item.Elapsed) || item.Elapsed < 0f || item.SpeakerCount < 0 || item.SpeakerCount > _capacity ||
+                (item.SpokenMask >> _capacity) != 0 || item.SpokenMask < 0 ||
                 !ids.Add((id, item.NodeId)) || !item.HasProgress) return false;
             Slot slot = _slots.Find(s => s.Id == id);
             if (slot != null && slot.Gimmick != null && item.NodeId >= slot.Gimmick.ConditionNodeCount) return false;

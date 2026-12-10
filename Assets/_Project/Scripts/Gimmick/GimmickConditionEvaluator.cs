@@ -53,7 +53,7 @@ public sealed class GimmickConditionEvaluator
 
     private GimmickConditionRuntime Build(GimmickConditionNode node, ref int index)
     {
-        var runtime = new GimmickConditionRuntime(index++, node);
+        var runtime = new GimmickConditionRuntime(index++, node) { Shared = Shared };
         _nodes.Add(runtime);
         foreach (var child in node.Children) runtime.AddChild(Build(child, ref index));
         return runtime;
@@ -134,7 +134,8 @@ public sealed class GimmickConditionEvaluator
         if (node.Definition.IsGoalComplete(node)) node.Complete(now);
         var after = node.Snapshot();
         return changed || before.Current != after.Current || before.IsActive != after.IsActive ||
-            before.IsComplete != after.IsComplete || before.SpeakerCount != after.SpeakerCount;
+            before.IsComplete != after.IsComplete || before.SpeakerCount != after.SpeakerCount ||
+            before.SpokenMask != after.SpokenMask;
     }
 
     public void Reset()

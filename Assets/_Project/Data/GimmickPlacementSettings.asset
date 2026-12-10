@@ -19,30 +19,72 @@ MonoBehaviour:
     _maxCount: 0
     _words: []
     _usePlayerColor: 1
+    _wordNodeId: -1
+    _colorNodeId: -1
   - _name: Door_Shout
     _prefab: {fileID: 443364633076294167, guid: cd8d1449b8d6eba458515b25aa9a99bc, type: 3}
     _weight: 1
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
   - _name: Door_WordLoud
     _prefab: {fileID: 4266385356542572092, guid: e8227933c80f22942adc83f329080205, type: 3}
     _weight: 1
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
   - _name: Door_Repeat
     _prefab: {fileID: 7109684903828578688, guid: 497d495bc6c349d409463813756ba963, type: 3}
     _weight: 1
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
   - _name: Door_RepeatLoud
     _prefab: {fileID: 4489704069669243751, guid: f6fe0478756003d4dab03a263653e528, type: 3}
     _weight: 1
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Door_PeopleAll
+    _prefab: {fileID: 8177946740571265300, guid: 37c18b373ee10f948892946955bea9e8, type: 3}
+    _weight: 1
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Door_People2
+    _prefab: {fileID: 8762517118805725749, guid: 87dc6be763d540140b2d59ec89b7440c, type: 3}
+    _weight: 1
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Door_People2Count3
+    _prefab: {fileID: 4626599186203116655, guid: 4b231e0df3270584ebb7b75dcea0e08d, type: 3}
+    _weight: 1
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Door_PeopleGroup
+    _prefab: {fileID: 4352341426486136264, guid: a0ab29e0830b7ff41a237b2003873656, type: 3}
+    _weight: 1
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
   _minCount: 2
   _maxCount: 5
   _sectionStart: 35
