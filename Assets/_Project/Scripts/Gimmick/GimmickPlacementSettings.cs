@@ -120,6 +120,11 @@ public class GimmickPlacementSettings : ScriptableObject
                         hash = hash * 31 + node.RequiredCount;
                         hash = hash * 31 + (node.RequiresContinuousInput ? 1 : 0);
                         hash = hash * 31 + HashFloat(node.TimeLimitSeconds);
+                        if (node is GimmickRoleCondition role)
+                        {
+                            hash = hash * 31 + StableHash(role.Role);
+                            hash = hash * 31 + role.MaxMembers;
+                        }
                         if (node is GimmickSpeechCondition speech)
                         {
                             hash = hash * 31 + StableHash(GimmickText.Normalize(speech.Word));

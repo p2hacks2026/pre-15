@@ -129,6 +129,19 @@ public class Gimmick : MonoBehaviour
     public int ParticipantCount => _train != null ? _train.Members.Count : 0;
 
     /// <summary>発話者の担当色の番号(0〜3)。見つからなければ -1。人の識別と、発話済みの表示に使う。</summary>
+    public string DescribeRoleMembers(int mask)
+    {
+        var labels = new List<string>();
+        for (int i = 0; i < GimmickConditionNode.MaxPeople; i++)
+        {
+            if ((mask & (1 << i)) == 0) continue;
+            if (_leaderSwitch != null && _leaderSwitch.TryGetColorEntry(i, out Color color, out string callWord))
+                labels.Add("<color=#" + ColorUtility.ToHtmlStringRGB(color) + ">" + callWord + "</color>");
+            else labels.Add((i + 1) + "番");
+        }
+        return labels.Count == 0 ? "なし" : string.Join("・", labels);
+    }
+
     public int GetColorIndex(RunnerMember member)
     {
         RunnerIdentity identity = member != null && _leaderSwitch != null ? _leaderSwitch.GetIdentity(member) : null;
@@ -184,6 +197,8 @@ public class Gimmick : MonoBehaviour
         if (HasConditionTree)
         {
             if (!GimmickConditionEvaluator.TryFlatten(_conditionRoot, out var nodes, out error)) return false;
+            if (!GimmickRoleCondition.ValidateRoles(_conditionRoot, colors.Count, out string roleError))
+                Debug.LogWarning("[ギミック] " + roleError, this);
             foreach (var node in nodes)
             {
                 if (node.RequiredCount == 0)
@@ -256,9 +271,6 @@ public class Gimmick : MonoBehaviour
                     return true;
                 case GimmickSpeechCondition.SpeakerMode.CallWord:
                     keys.Add("call:" + GimmickText.Normalize(speech.SpeakerKey));
-                    return true;
-                case GimmickSpeechCondition.SpeakerMode.Role:
-                    keys.Add("role:" + speech.SpeakerKey);
                     return true;
                 default:
                     return false;
