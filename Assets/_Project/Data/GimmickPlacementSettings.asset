@@ -109,6 +109,14 @@ MonoBehaviour:
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
+  - _name: Door_ProgressDecay
+    _prefab: {fileID: 8167179850315956297, guid: e454985f5badb0942956d54ce13740fa, type: 3}
+    _weight: 1
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
   _minCount: 2
   _maxCount: 5
   _sectionStart: 35
