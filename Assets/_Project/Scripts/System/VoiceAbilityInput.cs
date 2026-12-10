@@ -23,8 +23,8 @@ public class VoiceAbilityInput : MonoBehaviour
     private VoiceMeter _meter;
     private VoiceMeter _previewMeter;
     private VoskKeywordRecognizer _recognizer;
-    private float _normalDbfs;
-    private float _shoutDbfs;
+    private float? _rangeMinOverride;
+    private float? _rangeMaxOverride;
     private float? _thresholdOverride;
 
     /// <summary>発話を1回聞き取るたびに認識結果を通知する。</summary>
@@ -37,11 +37,17 @@ public class VoiceAbilityInput : MonoBehaviour
     /// <summary>声が出ているとみなす音量（dBFS）。設定がなければ -35。</summary>
     public float VoiceThresholdDbfs => _thresholdOverride ?? (_settings != null ? _settings.VoiceThresholdDbfs : -35f);
 
-    /// <summary>いまのパッション0%の音量（dBFS）。</summary>
-    public float NormalDbfs => _normalDbfs;
+    /// <summary>声量0%にあたる音量（dBFS）。ロビーで設定した値があればそれ、なければ設定アセットの値。</summary>
+    public float VoiceRangeMinDbfs => _rangeMinOverride ?? (_settings != null ? _settings.NormalVoiceDbfs : -28f);
 
-    /// <summary>いまのパッション100%の音量（dBFS）。</summary>
-    public float ShoutDbfs => _shoutDbfs;
+    /// <summary>声量100%にあたる音量（dBFS）。ロビーで設定した値があればそれ、なければ設定アセットの値。</summary>
+    public float VoiceRangeMaxDbfs => _rangeMaxOverride ?? (_settings != null ? _settings.ShoutVoiceDbfs : -14f);
+
+    /// <summary>いまの声量（0〜1）。範囲の最小〜最大で換算する。</summary>
+    public float LivePassion => Mathf.InverseLerp(VoiceRangeMinDbfs, VoiceRangeMaxDbfs, LiveDbfs);
+
+    /// <summary>範囲の最小と最大の最低の差（dB）。逆転・同値を防ぐ。</summary>
+    public const float MinRangeGapDb = 3f;
 
     /// <summary>認識の準備ができているか。</summary>
     public bool IsRecognizerReady => _recognizer != null && _recognizer.IsReady;
@@ -162,8 +168,6 @@ public class VoiceAbilityInput : MonoBehaviour
             return;
         }
 
-        _normalDbfs = _settings.NormalVoiceDbfs;
-        _shoutDbfs = _settings.ShoutVoiceDbfs;
         _meter = new VoiceMeter(VoiceThresholdDbfs);
         _recognizer = new VoskKeywordRecognizer(
             Path.Combine(Application.streamingAssetsPath, _settings.ModelFolderName),
@@ -230,18 +234,18 @@ public class VoiceAbilityInput : MonoBehaviour
     }
 
     /// <summary>
-    /// 実行中だけ、普通の声と大声の音量を差し替える（設定のデータは書き換えない）。
-    /// 大声が普通の声以下のときは無視する。
+    /// 実行中だけ、声量の最小（0%）と最大（100%）の音量（dBFS）を差し替える（設定のデータは書き換えない）。
+    /// 認識の再開後も保たれる。最大が最小より MinRangeGapDb 以上大きくないときは無視して false。
     /// </summary>
-    public bool SetBaseline(float normalDbfs, float shoutDbfs)
+    public bool SetVoiceRange(float minDbfs, float maxDbfs)
     {
-        if (shoutDbfs <= normalDbfs)
+        if (float.IsNaN(minDbfs) || float.IsNaN(maxDbfs) || maxDbfs - minDbfs < MinRangeGapDb - 0.001f)
         {
             return false;
         }
 
-        _normalDbfs = normalDbfs;
-        _shoutDbfs = shoutDbfs;
+        _rangeMinOverride = Mathf.Clamp(minDbfs, -80f, 0f);
+        _rangeMaxOverride = Mathf.Clamp(maxDbfs, -80f, 0f);
         return true;
     }
 
@@ -261,7 +265,7 @@ public class VoiceAbilityInput : MonoBehaviour
             delaySeconds = 0f;
         }
 
-        float passion = Mathf.InverseLerp(_normalDbfs, _shoutDbfs, dbfs);
+        float passion = Mathf.InverseLerp(VoiceRangeMinDbfs, VoiceRangeMaxDbfs, dbfs);
         string keyword = RemoveWhitespace(text);
         Heard?.Invoke(new VoiceHeard(keyword, dbfs, passion, delaySeconds));
     }
