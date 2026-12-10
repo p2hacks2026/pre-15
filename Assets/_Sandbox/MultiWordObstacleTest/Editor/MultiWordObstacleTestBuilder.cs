@@ -124,6 +124,140 @@ public static class MultiWordObstacleTestBuilder
         SoloPlayTestWindow.Open();
     }
 
+    private const string ThreeWordPrefab = "Assets/_Project/Prefabs/Stage/MultiWordObstacle_3Words.prefab";
+    private const string PlacementPath = "Assets/_Project/Data/GimmickPlacementSettings.asset";
+    private const string ProductionMenu = "Tools/Multi Word Obstacle/Apply to Production";
+
+    [MenuItem(ProductionMenu)]
+    public static void ApplyToProduction()
+    {
+        if (!CanCreate()) return;
+        var settings = AssetDatabase.LoadAssetAtPath<GimmickPlacementSettings>(PlacementPath);
+        var two = AssetDatabase.LoadAssetAtPath<GameObject>(TestPrefab)?.GetComponent<Gimmick>();
+        if (settings == null || two == null ||
+            !(two.ConditionRoot is GimmickSequenceCondition sequence) ||
+            sequence.Children.Count != 2 ||
+            !(sequence.Children[0] is GimmickSpeechCondition first) ||
+            !(sequence.Children[1] is GimmickSpeechCondition second) ||
+            !GimmickConditionEvaluator.TryFlatten(sequence, out _, out _) ||
+            !settings.Validate(out _))
+        {
+            Debug.LogError("[複数語] 2語Prefabまたは本番配置設定が未生成・不正です。先に検証環境を生成してください");
+            return;
+        }
+
+        var three = AssetDatabase.LoadAssetAtPath<GameObject>(ThreeWordPrefab)?.GetComponent<Gimmick>();
+        if (three != null && (!(three.ConditionRoot is GimmickSequenceCondition existing) ||
+            existing.Children.Count != 3 || !GimmickConditionEvaluator.TryFlatten(existing, out _, out _)))
+        {
+            Debug.LogError("[複数語] 既存の3語Prefabが不正です。上書きしません");
+            return;
+        }
+        if (three == null && AssetDatabase.LoadMainAssetAtPath(ThreeWordPrefab) != null)
+        {
+            Debug.LogError("[複数語] 3語Prefabの保存先が使用されています");
+            return;
+        }
+
+        // 同名の別候補を上書きしない。Prefabが同じ候補も重複追加しない。
+        foreach (var entry in settings.Entries)
+        {
+            if ((entry.Name == "Door_MultiWord" && entry.Prefab != two) ||
+                (entry.Name == "Door_MultiWord3" && (three == null || entry.Prefab != three)))
+            {
+                Debug.LogError("[複数語] 本番配置設定に同名の別候補があります");
+                return;
+            }
+            if ((entry.Prefab == two || (three != null && entry.Prefab == three)) &&
+                (entry.UsePlayerColor || entry.Words.Count != 0))
+            {
+                Debug.LogError("[複数語] 登録済み候補の言葉・色の抽選設定を確認してください。上書きしません");
+                return;
+            }
+        }
+
+        if (!EditorUtility.DisplayDialog("複数語ギミックの本番反映",
+            "3語Prefabを必要に応じて生成し、本番の配置候補に2語・3語を追加します。既存の候補やシーンは上書きしません。",
+            "反映する", "キャンセル")) return;
+
+        if (three == null)
+        {
+            // 検証済みの2語Prefabを複製して、色を維持した3語条件に差し替える。
+            if (!AssetDatabase.CopyAsset(TestPrefab, ThreeWordPrefab))
+            {
+                Debug.LogError("[複数語] 3語Prefabの複製に失敗しました");
+                return;
+            }
+            var root = PrefabUtility.LoadPrefabContents(ThreeWordPrefab);
+            try
+            {
+                var component = root.GetComponent<Gimmick>();
+                component.SetConditionRoot(CreateSequence(second.RequiredColor, first.RequiredColor, true));
+                EditorUtility.SetDirty(component);
+                PrefabUtility.SaveAsPrefabAsset(root, ThreeWordPrefab, out bool saved);
+                if (!saved)
+                {
+                    Debug.LogError("[複数語] 3語Prefabの保存に失敗しました");
+                    return;
+                }
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+            three = AssetDatabase.LoadAssetAtPath<GameObject>(ThreeWordPrefab)?.GetComponent<Gimmick>();
+            if (three == null || !(three.ConditionRoot is GimmickSequenceCondition created) ||
+                created.Children.Count != 3 || !GimmickConditionEvaluator.TryFlatten(created, out _, out _))
+            {
+                Debug.LogError("[複数語] 生成した3語Prefabの設定を確認してください");
+                return;
+            }
+        }
+
+        var serialized = new SerializedObject(settings);
+        var entries = serialized.FindProperty("_entries");
+        int added = 0;
+        if (AppendProductionEntry(entries, two, "Door_MultiWord")) added++;
+        if (AppendProductionEntry(entries, three, "Door_MultiWord3")) added++;
+        if (added > 0)
+        {
+            Undo.RecordObject(settings, "複数語ギミックを本番配置に追加");
+            serialized.ApplyModifiedProperties();
+            EditorUtility.SetDirty(settings);
+            AssetDatabase.SaveAssets();
+        }
+        if (!settings.Validate(out string error))
+        {
+            Debug.LogError("[複数語] 本番配置設定が不正です: " + error);
+            return;
+        }
+        Selection.activeObject = settings;
+        Debug.Log("[複数語] 本番反映完了: 追加 " + added + " 件。2語・3語の候補を確認してください", settings);
+    }
+
+    [MenuItem(ProductionMenu, true)]
+    private static bool CanApplyToProduction() => CanCreate();
+
+    private static bool AppendProductionEntry(SerializedProperty entries, Gimmick prefab, string name)
+    {
+        for (int i = 0; i < entries.arraySize; i++)
+            if (entries.GetArrayElementAtIndex(i).FindPropertyRelative("_prefab").objectReferenceValue == prefab)
+                return false;
+
+        int index = entries.arraySize;
+        entries.InsertArrayElementAtIndex(index);
+        var entry = entries.GetArrayElementAtIndex(index);
+        entry.FindPropertyRelative("_name").stringValue = name;
+        entry.FindPropertyRelative("_prefab").objectReferenceValue = prefab;
+        entry.FindPropertyRelative("_weight").floatValue = 1f;
+        entry.FindPropertyRelative("_maxCount").intValue = 1;
+        entry.FindPropertyRelative("_words").arraySize = 0;
+        entry.FindPropertyRelative("_usePlayerColor").boolValue = false;
+        entry.FindPropertyRelative("_wordNodeId").intValue = -1;
+        entry.FindPropertyRelative("_colorNodeId").intValue = -1;
+        return true;
+    }
+
     [MenuItem(MenuPath, true)]
     private static bool CanCreate() => !EditorApplication.isPlayingOrWillChangePlaymode;
 
