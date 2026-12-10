@@ -260,10 +260,8 @@ public class VoskKeywordRecognizer
 
         RecognitionJson result = JsonUtility.FromJson<RecognitionJson>(json);
         string text = result?.text?.Trim() ?? "";
-        if (text.Length > 0)
-        {
-            _utterances.Enqueue(text);
-        }
+        // 声は出たが言葉が認識されなかった場合も、言葉不問の声量条件のために未知語として届ける。
+        _utterances.Enqueue(text.Length > 0 ? text : UnknownWord);
     }
 
     /// <summary>限定する言葉から Vosk の文法（JSON）を作る。モデルの語彙にない言い方は警告して外す。</summary>

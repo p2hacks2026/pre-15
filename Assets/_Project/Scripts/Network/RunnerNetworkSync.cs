@@ -544,17 +544,17 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         _localMembers.TryGetValue(clientId, out member) && member != null;
 
     /// <summary>ホスト自身も、ゲストと同じ発話番号・話者判定を通る。</summary>
-    public bool SendVoiceRequest(ulong sequence, string word)
+    public bool SendVoiceRequest(ulong sequence, string word, float passion)
     {
         if (_voiceSync == null || !_hasConnection || !IsPlaying || _isEnding ||
             _networkManager == null || !_networkManager.IsConnectedClient || _networkManager.ShutdownInProgress ||
-            !TryGetMember(LocalClientId, out _) || !RunnerVoiceRequest.IsValid(sequence, word)) return false;
-        if (IsHost) return ProcessVoiceRequest(LocalClientId, sequence, word);
+            !TryGetMember(LocalClientId, out _) || !RunnerVoiceRequest.IsValid(sequence, word, passion)) return false;
+        if (IsHost) return ProcessVoiceRequest(LocalClientId, sequence, word, RunnerVoiceRequest.ClampPassion(passion));
         if (!HasSnapshot || _messageManager == null) return false;
         var writer = new FastBufferWriter(RunnerVoiceRequest.BufferSize, Allocator.Temp);
         try
         {
-            if (!RunnerVoiceRequest.TryWrite(ref writer, RoundId, sequence, word)) return false;
+            if (!RunnerVoiceRequest.TryWrite(ref writer, RoundId, sequence, word, passion)) return false;
             _messageManager.SendNamedMessage(VoiceMessage, NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
             return true;
         }
@@ -567,21 +567,21 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     private void HandleVoiceRequest(ulong senderId, FastBufferReader reader)
     {
         if (!IsHost || senderId == NetworkManager.ServerClientId ||
-            !RunnerVoiceRequest.TryRead(ref reader, out ulong roundId, out ulong sequence, out string word)) return;
+            !RunnerVoiceRequest.TryRead(ref reader, out ulong roundId, out ulong sequence, out string word, out float passion)) return;
         if (roundId != RoundId)
         {
             Debug.Log("[発話同期] 前回または異なるプレイの発話を拒否", this);
             return;
         }
-        ProcessVoiceRequest(senderId, sequence, word);
+        ProcessVoiceRequest(senderId, sequence, word, passion);
     }
 
-    private bool ProcessVoiceRequest(ulong clientId, ulong sequence, string word)
+    private bool ProcessVoiceRequest(ulong clientId, ulong sequence, string word, float passion)
     {
         if (_voiceSync == null || !IsHost || !IsPlaying || _isEnding ||
             _networkManager.ShutdownInProgress || !_readyClients.Contains(clientId) ||
             !_networkManager.ConnectedClientsIds.Contains(clientId) || !TryGetMember(clientId, out RunnerMember speaker)) return false;
-        bool changed = _voiceSync.ProcessRequest(clientId, sequence, word, speaker);
+        bool changed = _voiceSync.ProcessRequest(clientId, sequence, word, passion, speaker);
         if (changed) _hasPendingSnapshot = true;
         return changed;
     }

@@ -294,32 +294,32 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         if (!_isListening) _voiceInput.SetNetworkListening(false);
     }
 
-    private void HandleHeard(VoiceHeard heard) => SubmitLocalUtterance(heard.Text);
+    private void HandleHeard(VoiceHeard heard) => SubmitLocalUtterance(heard.Text, heard.Passion);
 
     /// <summary>発話ごとに番号を増やし、認識した言葉だけを送る。</summary>
-    public bool SubmitLocalUtterance(string word)
+    public bool SubmitLocalUtterance(string word, float passion)
     {
         if (!_isConfigured || _network == null || !_network.IsConnected || !_network.IsPlaying ||
             _network.IsEnding || _lastLocalSequence == ulong.MaxValue ||
-            !RunnerVoiceRequest.IsValid(_lastLocalSequence + 1, word)) return false;
+            !RunnerVoiceRequest.IsValid(_lastLocalSequence + 1, word, passion)) return false;
         _lastLocalSequence++;
-        Debug.Log("[発話同期] 発話 #" + _lastLocalSequence + ": " + word, this);
-        return _network.SendVoiceRequest(_lastLocalSequence, word);
+        Debug.Log("[発話同期] 発話 #" + _lastLocalSequence + ": " + word + " (" + (passion * 100f).ToString("F0") + "%)", this);
+        return _network.SendVoiceRequest(_lastLocalSequence, word, passion);
     }
 
     /// <summary>送信元IDから特定された話者だけを受け取る。重複は判定前に除外する。</summary>
-    public bool ProcessRequest(ulong clientId, ulong sequence, string word, RunnerMember speaker)
+    public bool ProcessRequest(ulong clientId, ulong sequence, string word, float passion, RunnerMember speaker)
     {
         if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsPlaying || _network.IsEnding ||
             !_train.HasLocalAuthority || !_network.TryGetMember(clientId, out RunnerMember actualSpeaker) ||
-            actualSpeaker != speaker || !RunnerVoiceRequest.IsValid(sequence, word)) return false;
+            actualSpeaker != speaker || !RunnerVoiceRequest.IsValid(sequence, word, passion)) return false;
         if (_lastSequenceByClient.TryGetValue(clientId, out ulong last) && sequence <= last)
         {
             Debug.Log("[発話同期] 重複または古い発話を拒否: ID " + clientId + " #" + sequence, this);
             return false;
         }
         _lastSequenceByClient[clientId] = sequence;
-        Debug.Log("[発話同期] 話者: " + speaker.name + " / #" + sequence + " / " + word, this);
+        Debug.Log("[発話同期] 話者: " + speaker.name + " / #" + sequence + " / " + word + " (" + (passion * 100f).ToString("F0") + "%)", this);
 
         // 一つの発話を二つの操作に使わない。呼びかけを優先し、残りは停止中の障害物へ渡す。
         if (_leaderSwitch.IsCallWord(word)) return _leaderSwitch.TrySwitchTo(word, speaker);
@@ -330,7 +330,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             Debug.Log("[発話同期] 無効な呼びかけ、または判定待ちのギミックがありません: " + word, this);
             return false;
         }
-        if (!gimmick.TryResolve(new GimmickContext(word, speaker, _leaderSwitch))) return false;
+        if (!gimmick.TryResolve(new GimmickContext(word, speaker, _leaderSwitch, RunnerVoiceRequest.ClampPassion(passion)))) return false;
         _resolvedGimmickMask |= 1UL << gimmick.GimmickId;
         return true;
     }
