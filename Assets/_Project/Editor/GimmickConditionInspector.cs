@@ -24,6 +24,7 @@ public sealed class GimmickConditionInspector : Editor
                 if (GUILayout.Button("条件グループを作成")) Replace(root, new GimmickConditionGroup());
                 if (GUILayout.Button("順序条件を作成")) Replace(root, new GimmickSequenceCondition());
                 if (GUILayout.Button("OR条件を作成")) Replace(root, new GimmickOrCondition());
+                if (GUILayout.Button("並行条件を作成")) Replace(root, new GimmickParallelCondition());
             }
         }
         else
@@ -65,12 +66,13 @@ public sealed class GimmickConditionInspector : Editor
             if (GUILayout.Button("グループを設定")) Replace(property, new GimmickConditionGroup());
             if (GUILayout.Button("順序条件を設定")) Replace(property, new GimmickSequenceCondition());
             if (GUILayout.Button("OR条件を設定")) Replace(property, new GimmickOrCondition());
+            if (GUILayout.Button("並行条件を設定")) Replace(property, new GimmickParallelCondition());
             return;
         }
         int id = index++;
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
-            EditorGUILayout.LabelField("条件 " + id + " / " + (value is GimmickSequenceCondition ? "順序 (Sequence)" : value is GimmickOrCondition ? "グループ (OR)" : value is GimmickConditionGroup ? "グループ (AND)" : value is GimmickRoleCondition ? "役割募集条件" : value is GimmickDecayCondition ? "進捗減少条件" : value is GimmickTimingCondition ? "タイミング条件" : "発話条件"),
+            EditorGUILayout.LabelField("条件 " + id + " / " + (value is GimmickSequenceCondition ? "順序 (Sequence)" : value is GimmickOrCondition ? "グループ (OR)" : value is GimmickParallelCondition ? "並行条件" : value is GimmickConditionGroup ? "グループ (AND)" : value is GimmickRoleCondition ? "役割募集条件" : value is GimmickDecayCondition ? "進捗減少条件" : value is GimmickTimingCondition ? "タイミング条件" : "発話条件"),
                 EditorStyles.boldLabel);
             if (value is GimmickRoleCondition)
             {
@@ -85,10 +87,12 @@ public sealed class GimmickConditionInspector : Editor
                 Field(property, "_delaySeconds", "減少開始までの猶予 (秒)");
                 Field(property, "_requiresMaintenance", "成立後も維持する");
             }
+            else if (value is GimmickParallelCondition)
+                Field(property, "_holdSeconds", "全条件の同時成立維持時間 (秒)");
             else Field(property, "_requiredCount", "必要回数 (0: 上限なし)");
             if (!(value is GimmickDecayCondition)) Field(property, "_requiresContinuousInput", "連続入力");
             Field(property, "_timeLimitSeconds", "制限時間 (秒)");
-            if (!(value is GimmickRoleCondition))
+            if (!(value is GimmickRoleCondition) && !(value is GimmickParallelCondition))
             {
                 Field(property, "_peopleMode", "必要人数の決め方");
                 if (property.FindPropertyRelative("_peopleMode").enumValueIndex == (int)PeopleRequirement.Specified)
@@ -148,6 +152,7 @@ public sealed class GimmickConditionInspector : Editor
                 if (GUILayout.Button("グループを追加")) Add(children, new GimmickConditionGroup());
                 if (GUILayout.Button("順序条件を追加")) Add(children, new GimmickSequenceCondition());
                 if (GUILayout.Button("OR条件を追加")) Add(children, new GimmickOrCondition());
+                if (GUILayout.Button("並行条件を追加")) Add(children, new GimmickParallelCondition());
             }
             else
             {
