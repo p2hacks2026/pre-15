@@ -85,6 +85,22 @@ MonoBehaviour:
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
+  - _name: Door_MultiWord
+    _prefab: {fileID: 4023725637706999194, guid: 59e063394c9361e40a8152e71bf16044, type: 3}
+    _weight: 1
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Door_MultiWord3
+    _prefab: {fileID: 4023725637706999194, guid: d488b514ed4cb784980c9951491a0195, type: 3}
+    _weight: 1
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
   _minCount: 2
   _maxCount: 5
   _sectionStart: 35
