@@ -8,8 +8,9 @@ using UnityEngine;
 /// <summary>列の全状態。配列の順序が先頭からの並び順を表す。</summary>
 public sealed class RunnerSyncSnapshot
 {
-    private const byte FormatVersion = 6;
-    public const int BufferSize = 1024;
+    private const byte FormatVersion = 7;
+    // 最大32条件に残り時間が付く場合も、4人分の名前と合わせて収まる。
+    public const int BufferSize = 1200;
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
     public struct Member
@@ -71,10 +72,12 @@ public sealed class RunnerSyncSnapshot
             writer.WriteValueSafe((byte)id);
             writer.WriteValueSafe((byte)progress.NodeId);
             writer.WriteValueSafe((ushort)progress.Current);
-            writer.WriteValueSafe((byte)((progress.IsActive ? 1 : 0) | (progress.IsComplete ? 2 : 0)));
+            writer.WriteValueSafe((byte)((progress.IsActive ? 1 : 0) | (progress.IsComplete ? 2 : 0) |
+                (progress.HasTiming ? 4 : 0) | (progress.IsAccepting ? 8 : 0) | (progress.IsInitialWait ? 16 : 0)));
             writer.WriteValueSafe(progress.Elapsed);
             writer.WriteValueSafe((byte)progress.SpeakerCount);
             writer.WriteValueSafe((byte)progress.SpokenMask);
+            if (progress.HasTiming) writer.WriteValueSafe(progress.TimingRemaining);
         }
         writer.WriteValueSafe(RoundId);
         writer.WriteValueSafe((byte)GamePhase);
@@ -128,11 +131,19 @@ public sealed class RunnerSyncSnapshot
                 reader.ReadValueSafe(out float elapsed);
                 reader.ReadValueSafe(out byte speakers);
                 reader.ReadValueSafe(out byte spokenMask);
-                if (progressId > 63 || nodeId >= GimmickNodeProgress.MaxNodes || flags > 2 ||
+                bool hasTiming = (flags & 4) != 0;
+                bool isAccepting = (flags & 8) != 0;
+                bool isInitialWait = (flags & 16) != 0;
+                float timingRemaining = 0f;
+                if (hasTiming) reader.ReadValueSafe(out timingRemaining);
+                if (progressId > 63 || nodeId >= GimmickNodeProgress.MaxNodes || flags > 31 || (flags & 3) == 3 ||
+                    (!hasTiming && (isAccepting || isInitialWait)) || (isAccepting && isInitialWait) ||
+                    !IsFinite(timingRemaining) || timingRemaining < 0f ||
                     !IsFinite(elapsed) || elapsed < 0f || speakers > capacity ||
                     (spokenMask >> capacity) != 0 || BitCount(spokenMask) > speakers ||
                     !progressIds.Add((progressId, nodeId))) return false;
-                var item = new GimmickNodeProgress(nodeId, current, (flags & 1) != 0, (flags & 2) != 0, elapsed, speakers, spokenMask);
+                var item = new GimmickNodeProgress(nodeId, current, (flags & 1) != 0, (flags & 2) != 0, elapsed, speakers, spokenMask,
+                    hasTiming, isAccepting, isInitialWait, timingRemaining);
                 if (!item.HasProgress) return false;
                 progress.Add((progressId, item));
                 // 突破済みの進捗は最終結果として受理する。ただしルート成立が必須。

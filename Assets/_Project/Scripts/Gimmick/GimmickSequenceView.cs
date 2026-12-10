@@ -35,9 +35,9 @@ public sealed class GimmickSequenceView : MonoBehaviour
             !(_gimmick.ConditionRoot is GimmickSequenceCondition)) return;
 
         var nodes = _gimmick.GetConditionNodes();
-        if (ContainsOr(nodes) || ContainsRole(nodes) || ContainsDecay(nodes))
+        if (ContainsOr(nodes) || ContainsRole(nodes) || ContainsDecay(nodes) || ContainsTiming(nodes))
         {
-            if (ContainsRole(nodes) || ContainsDecay(nodes)) ConfigureRoleLabel(_label);
+            if (ContainsRole(nodes) || ContainsDecay(nodes) || ContainsTiming(nodes)) ConfigureRoleLabel(_label);
             _label.richText = true;
             _label.color = Color.white;
             _label.text = DescribeOrTree(_gimmick);
@@ -103,6 +103,13 @@ public sealed class GimmickSequenceView : MonoBehaviour
     {
         foreach (var node in nodes)
             if (node is GimmickDecayCondition) return true;
+        return false;
+    }
+
+    internal static bool ContainsTiming(IReadOnlyList<GimmickConditionNode> nodes)
+    {
+        foreach (var node in nodes)
+            if (node is GimmickTimingCondition) return true;
         return false;
     }
 
@@ -175,6 +182,25 @@ public sealed class GimmickSequenceView : MonoBehaviour
         else if ((node.Children.Count == 0 || node.RequiredCount != 1) &&
             (!compactRole || node.RequiredCount != 1))
             text.Append(" ").Append(state.Current).Append("/").Append(node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString());
+        if (node is GimmickTimingCondition timing)
+        {
+            text.AppendLine().Append(' ', indent);
+            if (state.IsComplete || gimmick.IsResolved) text.Append("成立");
+            else if (!isAvailable) text.Append("順番待ち");
+            else if (!state.HasTiming) text.Append("到達待ち");
+            else
+            {
+                float duration = state.IsInitialWait ? timing.InitialDelaySeconds :
+                    state.IsAccepting ? timing.WindowSeconds : timing.PeriodSeconds - timing.WindowSeconds;
+                float ratio = duration > 0f ? Mathf.Clamp01(state.TimingRemaining / duration) : 0f;
+                int filled = Mathf.Clamp(Mathf.CeilToInt(ratio * 10f), 0, 10);
+                string color = state.IsAccepting ? "70D69A" : "FFC05A";
+                text.Append("<color=#").Append(color).Append(">")
+                    .Append(state.IsAccepting ? "受付中 " : "受付待ち ")
+                    .Append('[').Append('#', filled).Append('-', 10 - filled).Append("]</color> ")
+                    .Append(state.TimingRemaining.ToString("F1")).Append("秒");
+            }
+        }
         if (node.HasPeopleCondition)
             text.Append(" ").Append(state.SpeakerCount).Append("/").Append(node.RequiredPeople(participants)).Append("人");
         bool isNext = isAvailable && !state.IsComplete;

@@ -27,6 +27,32 @@ public sealed class GimmickConditionRuntime
     private float _lastTick = -1f;
     private float _lastDecayTime = -1f;
     private double _decayRemainder;
+    private bool _hasTiming;
+    private bool _isAccepting;
+    private bool _isInitialWait;
+    private float _timingRemaining;
+
+    /// <summary>判定には丸め前の時刻を使い、表示用の残り時間だけ0.1秒単位にする。</summary>
+    internal bool UpdateTiming(GimmickTimingCondition timing, float elapsed)
+    {
+        bool accepting = timing.IsAccepting(elapsed);
+        bool initialWait = timing.IsInitialWait(elapsed);
+        float remaining = (float)(System.Math.Ceiling((double)timing.GetRemainingSeconds(elapsed) * 10d) / 10d);
+        bool changed = !_hasTiming || _isAccepting != accepting || _isInitialWait != initialWait || _timingRemaining != remaining;
+        _hasTiming = true;
+        _isAccepting = accepting;
+        _isInitialWait = initialWait;
+        _timingRemaining = remaining;
+        return changed;
+    }
+
+    internal bool ClearTiming()
+    {
+        if (!_hasTiming) return false;
+        _hasTiming = _isAccepting = _isInitialWait = false;
+        _timingRemaining = 0f;
+        return true;
+    }
 
     internal bool HasMaintenance
     {
@@ -132,6 +158,8 @@ public sealed class GimmickConditionRuntime
         Elapsed = 0f;
         FirstTime = LastTime = _lastTick = _lastDecayTime = -1f;
         _decayRemainder = 0d;
+        _hasTiming = _isAccepting = _isInitialWait = false;
+        _timingRemaining = 0f;
         _speakerCounts.Clear();
         foreach (var child in _children) child.Reset();
     }
@@ -154,5 +182,6 @@ public sealed class GimmickConditionRuntime
     }
 
     public GimmickNodeProgress Snapshot() =>
-        new GimmickNodeProgress(NodeId, Current, IsActive, IsComplete, Elapsed, SpeakerCount, SpokenMask);
+        new GimmickNodeProgress(NodeId, Current, IsActive, IsComplete, Elapsed, SpeakerCount, SpokenMask,
+            _hasTiming, _isAccepting, _isInitialWait, _timingRemaining);
 }

@@ -454,7 +454,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     private void MarkResolved(Gimmick gimmick)
     {
         _resolvedGimmickMask |= 1UL << gimmick.GimmickId;
-        if (!gimmick.GetConditionNodes().Any(node => node is GimmickOrCondition)) return;
+        if (!gimmick.GetConditionNodes().Any(node => node is GimmickOrCondition || node is GimmickTimingCondition)) return;
         _finalProgress.Clear();
         foreach (var item in gimmick.GetNodeProgress())
             if (item.HasProgress) _finalProgress.Add((gimmick.GimmickId, item));
@@ -487,11 +487,19 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             if (id < 0 || id > 63 || (_validGimmickMask & (1UL << id)) == 0 ||
                 item.NodeId < 0 || item.NodeId >= GimmickNodeProgress.MaxNodes ||
                 item.Current < 0 || item.Current > GimmickNodeProgress.MaxCount ||
-                !IsFinite(item.Elapsed) || item.Elapsed < 0f || item.SpeakerCount < 0 || item.SpeakerCount > _capacity ||
+                !IsFinite(item.Elapsed) || item.Elapsed < 0f ||
+                !IsFinite(item.TimingRemaining) || item.TimingRemaining < 0f ||
+                (!item.HasTiming && (item.IsAccepting || item.IsInitialWait || item.TimingRemaining != 0f)) ||
+                (item.IsAccepting && item.IsInitialWait) || item.SpeakerCount < 0 || item.SpeakerCount > _capacity ||
                 (item.SpokenMask >> _capacity) != 0 || item.SpokenMask < 0 ||
                 !ids.Add((id, item.NodeId)) || !item.HasProgress) return false;
             Slot slot = _slots.Find(s => s.Id == id);
-            if (slot != null && slot.Gimmick != null && item.NodeId >= slot.Gimmick.ConditionNodeCount) return false;
+            if (slot != null && slot.Gimmick != null)
+            {
+                if (item.NodeId >= slot.Gimmick.ConditionNodeCount) return false;
+                if (item.HasTiming && (!slot.Gimmick.HasConditionTree ||
+                    !(slot.Gimmick.GetConditionNodes()[item.NodeId] is GimmickTimingCondition))) return false;
+            }
         }
         return true;
     }
