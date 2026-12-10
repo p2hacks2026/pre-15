@@ -10,7 +10,7 @@ using UnityEngine;
 /// <summary>Relay/NGOと列のロジックを接続する。表示用プレイヤーは各端末で生成する。</summary>
 [DefaultExecutionOrder(-50)]
 [RequireComponent(typeof(NetworkManager), typeof(RelaySessionController))]
-public sealed class RunnerNetworkSync : MonoBehaviour
+public sealed partial class RunnerNetworkSync : MonoBehaviour
 {
     private const string SnapshotMessage = "RunnerSync.Snapshot.v3";
     private const string VoiceMessage = "RunnerSync.Voice.v2";
@@ -64,7 +64,11 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     private float _interpolationElapsed;
     private bool _isInterpolating;
 
-    public bool IsHost => _hasConnection && _networkManager != null && _networkManager.IsHost && _networkManager.IsConnectedClient;
+    public bool IsHost =>
+#if UNITY_EDITOR
+        IsSoloMode ? _hasConnection :
+#endif
+        _hasConnection && _networkManager != null && _networkManager.IsHost && _networkManager.IsConnectedClient;
     public bool IsConnected => _hasConnection;
     public bool IsStarted => _isStarted;
     public bool IsPlaying => _isStarted && !_isEnding &&
@@ -72,14 +76,23 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     public ulong RoundId => _gameSync != null ? _gameSync.RoundId : 0UL;
     public bool CanRestart => IsHost && _isStarted && !_isStarting && !_isEnding &&
         _gameSync != null && _gameSync.IsFinished && _gameSync.RoundId < ulong.MaxValue &&
-        _session.HasSession && !_session.IsBusy && CanStartCore();
+        HasRoomForStart && CanStartCore();
     public bool IsStarting => _isStarting;
     public bool IsEnding => _isEnding;
     public bool HasSnapshot => _lastSnapshot != null;
-    public bool CanStart => IsHost && !_isStarted && !_isStarting && !_isEnding && _session.HasSession && !_session.IsBusy && CanStartCore();
+    public bool CanStart => IsHost && !_isStarted && !_isStarting && !_isEnding && HasRoomForStart && CanStartCore();
+    private bool HasRoomForStart =>
+#if UNITY_EDITOR
+        IsSoloMode ? _hasConnection :
+#endif
+        _session.HasSession && !_session.IsBusy;
     public int PlayerCount => _members.Count;
     public int ReadyCount => IsHost ? _readyClients.Count : 0;
-    public ulong LocalClientId => _networkManager != null ? _networkManager.LocalClientId : 0;
+    public ulong LocalClientId =>
+#if UNITY_EDITOR
+        IsSoloMode ? _soloSpeakerId :
+#endif
+        _networkManager != null ? _networkManager.LocalClientId : 0;
     public float Distance => _train != null ? _train.DistanceTravelled : 0f;
     public bool IsStopped => _train == null || _train.IsStopped;
     public string StatusMessage { get; private set; } = "未接続";
@@ -144,6 +157,13 @@ public sealed class RunnerNetworkSync : MonoBehaviour
 
     private void LateUpdate()
     {
+#if UNITY_EDITOR
+        if (IsSoloMode)
+        {
+            TickSolo();
+            return;
+        }
+#endif
         if (!_isConfigured || !_networkManager.IsListening || _networkManager.ShutdownInProgress || !_networkManager.IsConnectedClient)
         {
             if (_hasConnection) ResetState();
@@ -451,6 +471,9 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         _awaitingPlacementRound = roundId;
         _placementAcks.Clear();
         _placementRejects.Clear();
+#if UNITY_EDITOR
+        if (IsSoloMode) return await PrepareSoloPlacementAsync(generation);
+#endif
         if (_voiceSync.WaitsForRecognizer) _voiceSync.WarmUpRecognizer();
         var recipients = _members.Keys.Where(id => id != NetworkManager.ServerClientId &&
             _networkManager.ConnectedClientsIds.Contains(id)).ToList();
@@ -546,6 +569,10 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     /// <summary>ホスト自身も、ゲストと同じ発話番号・話者判定を通る。</summary>
     public bool SendVoiceRequest(ulong sequence, string word)
     {
+#if UNITY_EDITOR
+        if (IsSoloMode)
+            return !_isStarting && ProcessVoiceRequest(_soloSpeakerId, sequence, word);
+#endif
         if (_voiceSync == null || !_hasConnection || !IsPlaying || _isEnding ||
             _networkManager == null || !_networkManager.IsConnectedClient || _networkManager.ShutdownInProgress ||
             !TryGetMember(LocalClientId, out _) || !RunnerVoiceRequest.IsValid(sequence, word)) return false;
@@ -579,11 +606,19 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     private bool ProcessVoiceRequest(ulong clientId, ulong sequence, string word)
     {
         if (_voiceSync == null || !IsHost || !IsPlaying || _isEnding ||
-            _networkManager.ShutdownInProgress || !_readyClients.Contains(clientId) ||
-            !_networkManager.ConnectedClientsIds.Contains(clientId) || !TryGetMember(clientId, out RunnerMember speaker)) return false;
+            !IsVoiceSenderConnected(clientId) || !_readyClients.Contains(clientId) ||
+            !TryGetMember(clientId, out RunnerMember speaker)) return false;
         bool changed = _voiceSync.ProcessRequest(clientId, sequence, word, speaker);
         if (changed) _hasPendingSnapshot = true;
         return changed;
+    }
+
+    private bool IsVoiceSenderConnected(ulong clientId)
+    {
+#if UNITY_EDITOR
+        if (IsSoloMode) return _members.ContainsKey(clientId);
+#endif
+        return !_networkManager.ShutdownInProgress && _networkManager.ConnectedClientsIds.Contains(clientId);
     }
 
     private void CreateMember(ulong clientId)
@@ -777,6 +812,11 @@ public sealed class RunnerNetworkSync : MonoBehaviour
 
     private bool CanStartCore()
     {
+#if UNITY_EDITOR
+        if (IsSoloMode)
+            return IsHost && _members.Count >= MinPlayers && _members.Count <= _session.MaxPlayers &&
+                _members.Keys.All(id => _readyClients.Contains(id));
+#endif
         if (!IsHost || _pendingApprovals.Count != 0 || _members.Count < MinPlayers || _members.Count > _session.MaxPlayers) return false;
         var connected = _networkManager.ConnectedClientsIds;
         return connected.Count == _members.Count && _members.Keys.All(id => connected.Contains(id) && _readyClients.Contains(id));
@@ -785,6 +825,9 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     public async Task<bool> TryStartAsync()
     {
         if (!CanStart) return false;
+#if UNITY_EDITOR
+        if (IsSoloMode) return await TryStartSoloAsync();
+#endif
         int generation = _roomGeneration;
         // 先にNGOの参加受付を閉じ、非同期のMPSロック処理中も新規接続を拒否する。
         _isStarting = true;
@@ -818,17 +861,22 @@ public sealed class RunnerNetworkSync : MonoBehaviour
                 _voiceSync.ApplyPlan(_pendingPlan);
                 _pendingPlan = null;
             }
-            _isStarted = true;
-            if (_gameSync != null) _gameSync.BeginHostRound();
-            _train.Resume(this);
-            _hasPendingSnapshot = true;
-            StatusMessage = "開始済み";
+            BeginHostRound();
             return true;
         }
         finally
         {
             if (this != null && generation == _roomGeneration) _isStarting = false;
         }
+    }
+
+    private void BeginHostRound()
+    {
+        _isStarted = true;
+        if (_gameSync != null) _gameSync.BeginHostRound();
+        _train.Resume(this);
+        _hasPendingSnapshot = true;
+        StatusMessage = "開始済み";
     }
 
     /// <summary>ゲーム終了時は接続を維持したまま、進行と発話を止める。</summary>
@@ -844,6 +892,13 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     public bool TryRestartRound()
     {
         if (!CanRestart) return false;
+#if UNITY_EDITOR
+        if (IsSoloMode)
+        {
+            _ = TryRestartSoloAsync();
+            return true;
+        }
+#endif
         if (!HasPlacement)
         {
             ResetHostRound(true);
@@ -879,6 +934,14 @@ public sealed class RunnerNetworkSync : MonoBehaviour
     public async Task<bool> TryReturnToTitleAsync()
     {
         if (!CanRestart) return false;
+#if UNITY_EDITOR
+        if (IsSoloMode)
+        {
+            SetSoloPaused(false);
+            ResetHostRound(false);
+            return true;
+        }
+#endif
         int generation = _roomGeneration;
         _isStarting = true; // MPSの処理中もNGOは参加を拒否する。
         try
@@ -958,7 +1021,16 @@ public sealed class RunnerNetworkSync : MonoBehaviour
         _isStarted = playing;
         if (playing && _pendingPlan != null) _voiceSync.ApplyPlan(_pendingPlan);
         _pendingPlan = null;
-        _gameSync.ResetHostRound(playing);
+#if UNITY_EDITOR
+        if (IsSoloMode && !_gameSync.IsFinished)
+        {
+            // ソロ検証では結果を待たず、プレイ途中からも同じ初期化を通す。
+            _gameSync.ResetHostToWaiting();
+            if (playing) _gameSync.BeginHostRound();
+        }
+        else
+#endif
+            _gameSync.ResetHostRound(playing);
         if (playing) _train.Resume(this);
         _hasPendingSnapshot = true;
         StatusMessage = _gameSync.StateLabel;
@@ -994,6 +1066,9 @@ public sealed class RunnerNetworkSync : MonoBehaviour
 
     private void ResetState()
     {
+#if UNITY_EDITOR
+        ClearSoloState();
+#endif
         ++_roomGeneration;
         UnregisterMessageHandlers();
         if (_voiceSync != null) _voiceSync.ResetSession();
