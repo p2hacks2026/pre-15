@@ -117,17 +117,10 @@ public class DoorGimmickEffect : GimmickEffect
 
     private void OnTreeSpeechEvaluated(GimmickContext context, bool accepted)
     {
-        var nodes = _gimmick.GetConditionNodes();
-        bool hasVolume = false;
-        bool isTooLoud = false;
-        foreach (var node in nodes)
-        {
-            if (!(node is GimmickSpeechCondition speech) || speech.Volume == VolumeRequirement.Any) continue;
-            hasVolume = true;
-            if (nodes.Count == 1 && speech.Volume == VolumeRequirement.Normal &&
-                context.Passion * 100f >= context.LoudThresholdPercent) isTooLoud = true;
-        }
-        if (!hasVolume) return;
+        var speech = _gimmick.LastEvaluatedVolumeCondition;
+        if (speech == null) return;
+        bool isTooLoud = speech.Volume == VolumeRequirement.Normal &&
+            context.Passion * 100f >= context.LoudThresholdPercent;
         _volumeText = "いま " + (context.Passion * 100f).ToString("F0") + "%(境目 " +
             context.LoudThresholdPercent.ToString("F0") + "%)";
         _volumeColor = accepted ? new Color(0.3f, 0.9f, 0.4f)

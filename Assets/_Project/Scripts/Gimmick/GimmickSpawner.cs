@@ -116,6 +116,80 @@ public class GimmickSpawner : MonoBehaviour
         return isGenerated;
     }
 
+#if UNITY_EDITOR
+    public IReadOnlyList<GimmickSpawnEntry> SoloPlacementEntries =>
+        _settings != null ? _settings.Entries : Array.Empty<GimmickSpawnEntry>();
+
+    /// <summary>ソロ専用。共有設定を変更せず、選択された候補を各1個配置する。</summary>
+    public bool TryGenerateSoloPlan(IReadOnlyList<int> colorSlots, IReadOnlyList<(int id, float position)> fixedGimmicks,
+        IReadOnlyList<int> entryIndices, ulong roundId, out GimmickPlacementPlan plan, out string error)
+    {
+        plan = null;
+        if (_settings == null || _stage == null || entryIndices == null || entryIndices.Count == 0)
+        {
+            error = "配置候補を1種類以上選択してください";
+            return false;
+        }
+
+        var selected = new HashSet<int>(entryIndices);
+        var colors = new List<Color>();
+        var aliases = new List<string>();
+        foreach (int slot in colorSlots)
+        {
+            if (!_leaderSwitch.TryGetColorEntry(slot, out Color color, out string callWord))
+            { error = "参加者の担当色が不正です"; return false; }
+            colors.Add(color);
+            aliases.Add(callWord);
+            aliases.Add(_voiceSync.GetPlayerName(slot));
+        }
+
+        float maxStop = 0f;
+        foreach (int index in selected)
+        {
+            if (index < 0 || index >= _settings.Entries.Count)
+            { error = "配置候補が変更されました。設定を保存し直してください"; return false; }
+            GimmickSpawnEntry entry = _settings.Entries[index];
+            if (!entry.CanAppear(colors, aliases))
+            { error = "現在の参加者では成立できない候補: " + entry.Name; return false; }
+            maxStop = Mathf.Max(maxStop, entry.Prefab.StopDistance);
+        }
+
+        GimmickPlacementRules original = _settings.CreateRules(_stage.TotalLength);
+        var entries = new List<GimmickEntryRule>(original.Entries.Count);
+        for (int i = 0; i < original.Entries.Count; i++)
+        {
+            GimmickEntryRule entry = original.Entries[i];
+            entries.Add(new GimmickEntryRule(selected.Contains(i) ? 1f : 0f, 1,
+                entry.WordCount, entry.UsePlayerColor, entry.StopDistance));
+        }
+
+        int seed = _settings.FixedSeed;
+        if (seed == 0)
+        {
+            unchecked { seed = (int)(DateTime.UtcNow.Ticks ^ Guid.NewGuid().GetHashCode()); }
+            if (seed == 0) seed = 1;
+        }
+
+        // まず本番と同じ間隔で試し、全種類などで収まらない場合だけソロ用の間隔に詰める。
+        var rules = new GimmickPlacementRules(entries, selected.Count, selected.Count,
+            original.SectionStart, original.SectionEnd, original.MinSpacing);
+        bool generated = GimmickPlacementGenerator.TryGenerate(rules, colorSlots, fixedGimmicks, seed, roundId,
+            _settings.Signature(), out plan, out error);
+        float compactSpacing = maxStop + 1f;
+        if (!generated && compactSpacing < original.MinSpacing)
+        {
+            rules = new GimmickPlacementRules(entries, selected.Count, selected.Count,
+                original.SectionStart, original.SectionEnd, compactSpacing);
+            generated = GimmickPlacementGenerator.TryGenerate(rules, colorSlots, fixedGimmicks, seed, roundId,
+                _settings.Signature(), out plan, out error);
+        }
+
+        if (!generated) return false;
+        Debug.Log("[ソロ検証] 指定配置: " + plan.Items.Count + " 個 / 間隔 " + rules.MinSpacing + "m", this);
+        return true;
+    }
+#endif
+
     /// <summary>受け取った計画が使えるか確認する（ゲスト用）。capacity は色表の人数。</summary>
     public bool ValidatePlan(GimmickPlacementPlan plan, int capacity, IReadOnlyList<(int id, float position)> fixedGimmicks, out string error)
     {

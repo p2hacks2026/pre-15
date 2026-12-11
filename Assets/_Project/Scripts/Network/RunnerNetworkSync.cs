@@ -513,8 +513,16 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     private async Task<(bool ok, string error)> PreparePlacementAsync(ulong roundId, int generation)
     {
         var colorSlots = _colorSlots.Values.Distinct().OrderBy(slot => slot).ToList();
-        if (!_voiceSync.TryGeneratePlan(colorSlots, roundId, out GimmickPlacementPlan plan, out string error))
-            return (false, "配置を決められません: " + error);
+        GimmickPlacementPlan plan;
+        string error;
+#if UNITY_EDITOR
+        bool generated = IsSoloMode
+            ? TryGenerateSoloPlan(colorSlots, roundId, out plan, out error)
+            : _voiceSync.TryGeneratePlan(colorSlots, roundId, out plan, out error);
+#else
+        bool generated = _voiceSync.TryGeneratePlan(colorSlots, roundId, out plan, out error);
+#endif
+        if (!generated) return (false, "配置を決められません: " + error);
 
         _pendingPlan = plan;
         _awaitingPlacementRound = roundId;

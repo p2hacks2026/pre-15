@@ -36,6 +36,9 @@ public sealed class GimmickConditionEvaluator
     public bool IsComplete => Root != null && Root.IsComplete;
     public bool DidExpireDuringTick { get; private set; }
 
+    // 今回の発話で実際に評価した声量条件。受理された末端を優先する。
+    internal GimmickSpeechCondition LastEvaluatedVolumeCondition { get; private set; }
+
     public GimmickConditionEvaluator(GimmickConditionNode root, float maxInterval, Gimmick gimmick)
     {
         SetMaxInterval(maxInterval);
@@ -92,6 +95,7 @@ public sealed class GimmickConditionEvaluator
 
     public bool Advance(in GimmickContext context, float now, out string reason)
     {
+        LastEvaluatedVolumeCondition = null;
         reason = "一致する未完了条件がありません";
         if (!IsValid || _isRemote || IsComplete) return false;
         Tick(now);
@@ -112,10 +116,15 @@ public sealed class GimmickConditionEvaluator
             if (node.Definition is GimmickTimingCondition timing &&
                 (_timingStart < 0f || !timing.IsAccepting(Math.Max(0f, now - _timingStart))))
             { reason = "発話受付時間外です"; return false; }
-            if (!node.Definition.Matches(context, Shared, out reason)) return false;
+            if (!node.Definition.Matches(context, Shared, out reason))
+            {
+                RememberVolumeMismatch(node, context, reason);
+                return false;
+            }
             if (node.Definition is GimmickSimultaneousCondition &&
                 node.SpeakerCounts.ContainsKey(context.Speaker))
             { reason = "この受付では発話済みです"; return false; }
+            RememberAcceptedVolume(node);
             node.Record(context.Speaker, now, true);
         }
         else
@@ -165,6 +174,23 @@ public sealed class GimmickConditionEvaluator
         return true;
     }
 
+    private void RememberAcceptedVolume(GimmickConditionRuntime node)
+    {
+        // 他の枝の声量不一致を、実際に受理された条件の成功表示にしない。
+        LastEvaluatedVolumeCondition = node.Definition is GimmickSpeechCondition speech &&
+            speech.Volume != VolumeRequirement.Any ? speech : null;
+    }
+
+    private void RememberVolumeMismatch(GimmickConditionRuntime node, in GimmickContext context, string reason)
+    {
+        // Matches は言葉・話者・位置を確認してから声量を判定する。
+        if (LastEvaluatedVolumeCondition != null || reason != GimmickSpeechCondition.VolumeMismatchReason ||
+            !(node.Definition is GimmickSpeechCondition speech)) return;
+        if (speech is GimmickRoleCondition role && !Shared.CanAssignRole(role.Role, context.Speaker, role.MaxMembers)) return;
+        if (speech is GimmickSimultaneousCondition && node.SpeakerCounts.ContainsKey(context.Speaker)) return;
+        LastEvaluatedVolumeCondition = speech;
+    }
+
     // 並行条件は子を消費せず、成立状態が崩れたときだけ同時成立時間を初期化する。
     private static bool UpdateParallelNode(GimmickConditionRuntime node, float now)
     {
@@ -190,7 +216,13 @@ public sealed class GimmickConditionEvaluator
         if (!node.IsComplete || !node.HasMaintenance) return false;
         if (node.Children.Count == 0)
         {
-            if (!node.Definition.RequiresMaintenance || !node.Definition.Matches(context, Shared, out _)) return false;
+            if (!node.Definition.RequiresMaintenance) return false;
+            if (!node.Definition.Matches(context, Shared, out string reason))
+            {
+                RememberVolumeMismatch(node, context, reason);
+                return false;
+            }
+            RememberAcceptedVolume(node);
             node.Record(context.Speaker, now, true);
             node.Definition.OnAccepted(context, node, Shared, now);
             node.Complete(now);
@@ -269,6 +301,7 @@ public sealed class GimmickConditionEvaluator
     public void Reset()
     {
         _timingStart = -1f;
+        LastEvaluatedVolumeCondition = null;
         Root?.Reset();
         _remote.Clear();
         _isRemote = false;
