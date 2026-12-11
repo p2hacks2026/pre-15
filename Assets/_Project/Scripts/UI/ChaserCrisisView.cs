@@ -21,13 +21,14 @@ public class ChaserCrisisView : MonoBehaviour
     [SerializeField, Min(0f)] private float _dangerTime = 5f;
 
     [Header("強度")]
-    [Tooltip("赤の濃さの最大")]
-    [SerializeField, Range(0f, 1f)] private float _edgeStrength = 0.7f;
+    [Tooltip("最低の色（アルファ含む）。左の縁は常にこの色。全縁も警戒の入りはこの色")]
+    [SerializeField] private Color _minColor = new Color(0.75f, 0.12f, 0.12f, 0.35f);
+    [Tooltip("最大の色（アルファ含む）。全縁は危険に向けてこの色へ変わり、拍動はこの色で行う")]
+    [SerializeField] private Color _maxColor = new Color(0.85f, 0.08f, 0.08f, 0.8f);
     [Tooltip("危険時の拍動の回数（回/秒）。点滅を避けるため上限あり")]
     [SerializeField, Range(0.2f, MaxPulseRate)] private float _pulseRate = 1.2f;
     [Tooltip("強まる・解除されるときの追従の速さ")]
     [SerializeField, Min(0.1f)] private float _fadeSpeed = 3f;
-    [SerializeField] private Color _edgeColor = new Color(0.75f, 0.12f, 0.12f, 1f);
 
     [Header("音（空なら鳴らさない）")]
     [Tooltip("警戒以上で鳴らすループの接近音")]
@@ -48,7 +49,7 @@ public class ChaserCrisisView : MonoBehaviour
     {
         _leftEdge = CreateEdge("LeftEdge", true);
         _fullEdge = CreateEdge("FullEdge", false);
-        ApplyAlpha(0f, 0f);
+        Clear();
     }
 
     private void OnDisable()
@@ -69,9 +70,9 @@ public class ChaserCrisisView : MonoBehaviour
             ? Mathf.MoveTowards(_level, target, _fadeSpeed * Time.deltaTime)
             : 0f;
 
-        float left = Mathf.Clamp01(_level);          // 注意以上
-        float full = Mathf.Clamp01(_level - 1f);     // 警戒以上
-        float danger = Mathf.Clamp01(_level - 2f);   // 危険
+        float left = Mathf.Clamp01(_level);          // 注意以上（左の縁の出方）
+        float full = Mathf.Clamp01(_level - 1f);     // 警戒以上（全縁の出方）
+        float danger = Mathf.Clamp01(_level - 2f);   // 危険（最低色→最大色、拍動の強さ）
 
         float pulse = 1f;
         if (danger > 0f)
@@ -85,7 +86,9 @@ public class ChaserCrisisView : MonoBehaviour
             _lastBeat = -1;
         }
 
-        ApplyAlpha(left * (1f - full * 0.6f), full * pulse);
+        // 左は最低色で固定。全縁は最低色から最大色へ変わり、危険では最大色で拍動する。
+        ApplyColor(_leftEdge, _minColor, left);
+        ApplyColor(_fullEdge, Color.Lerp(_minColor, _maxColor, danger), full * pulse);
         UpdateApproachSound(full);
     }
 
@@ -148,7 +151,11 @@ public class ChaserCrisisView : MonoBehaviour
             _approachHandle = null;
         }
 
-        if (_leftEdge != null && _fullEdge != null) ApplyAlpha(0f, 0f);
+        if (_leftEdge != null && _fullEdge != null)
+        {
+            ApplyColor(_leftEdge, _minColor, 0f);
+            ApplyColor(_fullEdge, _minColor, 0f);
+        }
     }
 
     private bool FindReferences()
@@ -166,18 +173,12 @@ public class ChaserCrisisView : MonoBehaviour
         return false;
     }
 
-    private void ApplyAlpha(float left, float full)
+    /// <summary>色のアルファに出方（0〜1）を掛けて反映する。</summary>
+    private static void ApplyColor(Image image, Color color, float amount)
     {
-        SetAlpha(_leftEdge, left * _edgeStrength);
-        SetAlpha(_fullEdge, full * _edgeStrength);
-    }
-
-    private void SetAlpha(Image image, float alpha)
-    {
-        Color c = _edgeColor;
-        c.a = Mathf.Clamp01(alpha);
-        image.color = c;
-        image.enabled = c.a > 0.001f;
+        color.a = Mathf.Clamp01(color.a * amount);
+        image.color = color;
+        image.enabled = color.a > 0.001f;
     }
 
     private Image CreateEdge(string objectName, bool leftOnly)
