@@ -30,6 +30,12 @@ public sealed class RoomWaitingScreen : MonoBehaviour
     [SerializeField] private TMP_Text _sectionText;
     [SerializeField] private TMP_Text _ruleStatus;
     [SerializeField] private CharacterPreviewView _characterPreview;
+    [SerializeField] private TMP_Text[] _memberRoleTexts;
+    [SerializeField] private GameObject _personalPanel;
+    [SerializeField] private GameObject _registrationPanel;
+    [SerializeField] private GameObject _calibrationPanel;
+    [SerializeField] private Button _openPersonalButton;
+    [SerializeField] private Button _closePersonalButton;
     private GameRuleSettings _shownRules = GameRuleSettings.CreateDefault();
     private ulong? _displayedClientId;
     private string _displayedName;
@@ -52,7 +58,10 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_difficultyButton != null) _difficultyButton.onClick.AddListener(ChangeDifficulty);
         if (_callModeButton != null) _callModeButton.onClick.AddListener(ChangeCallMode);
         if (_sectionSlider != null) _sectionSlider.onValueChanged.AddListener(ChangeSectionCount);
+        if (_openPersonalButton != null) _openPersonalButton.onClick.AddListener(OpenPersonal);
+        if (_closePersonalButton != null) _closePersonalButton.onClick.AddListener(ClosePersonal);
         CloseRules();
+        ClosePersonal();
     }
 
     private void OnDestroy()
@@ -67,12 +76,14 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_difficultyButton != null) _difficultyButton.onClick.RemoveListener(ChangeDifficulty);
         if (_callModeButton != null) _callModeButton.onClick.RemoveListener(ChangeCallMode);
         if (_sectionSlider != null) _sectionSlider.onValueChanged.RemoveListener(ChangeSectionCount);
+        if (_openPersonalButton != null) _openPersonalButton.onClick.RemoveListener(OpenPersonal);
+        if (_closePersonalButton != null) _closePersonalButton.onClick.RemoveListener(ClosePersonal);
     }
 
     public void SetVisible(bool isVisible)
     {
         if (_panel != null && _panel.activeSelf != isVisible) _panel.SetActive(isVisible);
-        if (!isVisible) { _displayedClientId = null; _displayedName = null; CloseRules(); }
+        if (!isVisible) { _displayedClientId = null; _displayedName = null; CloseRules(); ClosePersonal(); }
     }
 
     public void Refresh(string roomCode, int maxPlayers,
@@ -80,9 +91,10 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         bool isHost, bool canStart, bool canLeave, string status)
     {
         _roomCode = roomCode ?? string.Empty;
+        bool styled = _memberRoleTexts != null && _memberRoleTexts.Length > 0;
         if (_roomCodeText != null)
-            _roomCodeText.text = "参加コード: " + (string.IsNullOrEmpty(_roomCode) ? "取得中" : _roomCode);
-        if (_countText != null) _countText.text = $"参加人数 {members.Count} / {maxPlayers}";
+            _roomCodeText.text = (styled ? "" : "参加コード: ") + (string.IsNullOrEmpty(_roomCode) ? "取得中" : _roomCode);
+        if (_countText != null) _countText.text = (styled ? "" : "参加人数 ") + $"{members.Count} / {maxPlayers}";
         if (_statusText != null)
             _statusText.text = isHost || members.Count == 0 ? status : "ホストの開始を待っています。\n" + status;
 
@@ -107,9 +119,23 @@ public sealed class RoomWaitingScreen : MonoBehaviour
                     var member = members[i];
                     string role = member.ClientId == NetworkManager.ServerClientId ? " (ホスト)" : "";
                     if (member.ClientId == localClientId) role += " (自分)";
-                    _memberTexts[i].text = $"{member.PlayerName} / {member.CallWord}{role}";
+                    _memberTexts[i].text = _memberRoleTexts != null && i < _memberRoleTexts.Length
+                        ? member.PlayerName.ToString() : $"{member.PlayerName} / {member.CallWord}{role}";
                 }
                 else _memberTexts[i].text = "参加待ち";
+            }
+            if (_memberRoleTexts != null && i < _memberRoleTexts.Length && _memberRoleTexts[i] != null)
+            {
+                var label = _memberRoleTexts[i];
+                label.gameObject.SetActive(i < maxPlayers && occupied);
+                if (occupied)
+                {
+                    var member = members[i];
+                    string role = member.CallWord.ToString();
+                    if (member.ClientId == NetworkManager.ServerClientId) role += "  HOST";
+                    if (member.ClientId == localClientId) role += "  自分";
+                    label.text = role;
+                }
             }
             if (_memberColors != null && i < _memberColors.Length && _memberColors[i] != null)
             {
@@ -165,8 +191,29 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (label != null) label.text = text;
     }
 
-    private void OpenRules() { if (_rulePanel != null) _rulePanel.SetActive(true); }
+    private void OpenRules() { ClosePersonal(); if (_rulePanel != null) _rulePanel.SetActive(true); }
     private void CloseRules() { if (_rulePanel != null) _rulePanel.SetActive(false); }
+    private void OpenPersonal() { CloseRules(); SetPersonalVisible(true); }
+    private void ClosePersonal() => SetPersonalVisible(false);
+
+    private void SetPersonalVisible(bool visible)
+    {
+        if (_personalPanel == null) return;
+        _personalPanel.SetActive(visible);
+        if (_registrationPanel != null) _registrationPanel.SetActive(visible);
+        if (_calibrationPanel != null)
+        {
+            var group = _calibrationPanel.GetComponent<CanvasGroup>();
+            if (group != null)
+            {
+                // 声量範囲の保存値・音量測定を従来通りロビー中に反映する。
+                group.alpha = visible ? 1f : 0f;
+                group.interactable = visible;
+                group.blocksRaycasts = visible;
+            }
+            else _calibrationPanel.SetActive(visible);
+        }
+    }
     private void ChangeMode() => SubmitRules(new GameRuleSettings(
         _shownRules.Mode == GameMode.Random ? GameMode.Endless : GameMode.Random,
         _shownRules.SectionCount, _shownRules.Difficulty, _shownRules.CallMode));

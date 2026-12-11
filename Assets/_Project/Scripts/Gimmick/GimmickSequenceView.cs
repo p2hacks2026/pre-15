@@ -70,10 +70,7 @@ public sealed class GimmickSequenceView : MonoBehaviour
             // ゲストでは停止状態と道上の位置から表示段階だけを判断する。
             bool waiting = _gimmick.IsWaiting || (_screenNetwork.IsStopped &&
                 _gimmick.TrackPosition - _screenStage.LeaderTrackPosition <= _gimmick.StopDistance + 0.1f);
-            string conditionText = _screenSource.text;
-            if (_screenSource.color != Color.white)
-                conditionText = "<color=#" + ColorUtility.ToHtmlStringRGBA(_screenSource.color) + ">" + conditionText + "</color>";
-            _panelView.Show(_gimmick, conditionText, waiting);
+            _panelView.Show(_gimmick, _screenSource.text, waiting);
             return;
         }
         if (!show)

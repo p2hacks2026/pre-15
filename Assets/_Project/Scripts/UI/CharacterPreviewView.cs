@@ -15,7 +15,7 @@ public sealed class CharacterPreviewView : MonoBehaviour
     [SerializeField] private bool _titlePreview;
     [SerializeField] private bool _running;
     [SerializeField] private Vector3 _viewDirection = new Vector3(0.35f, 0.10f, -1f);
-    [SerializeField, Range(1f, 2f)] private float _padding = 1.18f;
+    [SerializeField, Range(1f, 2f)] private float _padding = 1.06f;
     private GameObject _previewRoot;
     private GameObject[] _models;
     private RenderTexture[] _textures;
@@ -128,7 +128,19 @@ public sealed class CharacterPreviewView : MonoBehaviour
             Vector3 direction = _viewDirection.sqrMagnitude > 0.001f ? _viewDirection.normalized : Vector3.back;
             camera.transform.position = bounds.center + direction * (radius * 4f + 0.5f);
             camera.transform.LookAt(bounds.center);
-            var texture = new RenderTexture(384, 512, 24, RenderTextureFormat.ARGB32);
+            // AABBの8頂点をカメラの横・縦方向へ投影して、モデルが画面を占める割合を揃える。
+            float halfWidth = 0f, halfHeight = 0f;
+            for (int x = -1; x <= 1; x += 2)
+            for (int y = -1; y <= 1; y += 2)
+            for (int z = -1; z <= 1; z += 2)
+            {
+                var corner = Vector3.Scale(bounds.extents, new Vector3(x, y, z));
+                halfWidth = Mathf.Max(halfWidth, Mathf.Abs(Vector3.Dot(corner, camera.transform.right)));
+                halfHeight = Mathf.Max(halfHeight, Mathf.Abs(Vector3.Dot(corner, camera.transform.up)));
+            }
+            camera.aspect = 0.75f;
+            camera.orthographicSize = Mathf.Max(0.1f, Mathf.Max(halfHeight, halfWidth / camera.aspect)) * _padding;
+            var texture = new RenderTexture(576, 768, 24, RenderTextureFormat.ARGB32);
             texture.name = "TemporaryUICharacter" + i;
             texture.Create();
             _textures[i] = texture;
@@ -143,7 +155,8 @@ public sealed class CharacterPreviewView : MonoBehaviour
             light.type = LightType.Point;
             light.cullingMask = 1 << 30;
             light.range = radius * 8f;
-            light.intensity = 3f;
+            light.intensity = 4f;
+            light.color = new Color(0.88f, 0.95f, 1f);
             light.shadows = LightShadows.None;
         }
     }

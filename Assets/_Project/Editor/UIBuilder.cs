@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -40,6 +41,10 @@ public static class UIBuilder
     private static GameObject _previewModel;
     private static RuntimeAnimatorController _previewController;
     private static Material[] _previewMaterials;
+    private static GameObject _previewCorridor;
+    private static readonly Dictionary<string, UnityEngine.Rect> CoreBoundsCache = new();
+    private static readonly Color MenuBackground = new Color(0.046f, 0.085f, 0.115f, 1f);
+    private static readonly Color CardBackground = new Color(0.075f, 0.135f, 0.18f, 1f);
 
     [MenuItem(Menu + "Build All UI")]
     public static void BuildAllUI()
@@ -136,7 +141,11 @@ public static class UIBuilder
 
     private static void PrepareAssets()
     {
+        CoreBoundsCache.Clear();
         foreach (string key in RequiredSprites) SpriteFor(key);
+        var stagePanel = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Stage/Panel_Mvp_0.prefab");
+        Require(stagePanel != null && stagePanel.transform.Find("CorridorVisual") != null, "廊下の表示用モデルがありません");
+        _previewCorridor = stagePanel.transform.Find("CorridorVisual").gameObject;
         _font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
             "Assets/_ThirdParty/Fonts/NotoSansJP/NotoSansJP-Regular SDF.asset");
         Require(_font != null, "日本語TMPフォントが見つかりません");
@@ -163,6 +172,133 @@ public static class UIBuilder
         return sprite;
     }
 
+    // PNGのアルファを直接読み、有効描画領域を求める。インポート設定・元素材は変更しない。
+    // 発光の薄い端は寸法の基準から外すが、画像自体は切り捨てない。
+    private static UnityEngine.Rect CoreBounds(string key)
+    {
+        if (CoreBoundsCache.TryGetValue(key, out var bounds)) return bounds;
+        // 選択素材と通常素材は同じボタン座標系。通常時の縦棒だけを拡大しない。
+        if (key == "Title/TitleMenuSelected" || key == "Title/TitleMenuNormal")
+        {
+            bounds = UnityEngine.Rect.MinMaxRect(0.075f, 0.30f, 0.87f, 0.70f);
+            CoreBoundsCache[key] = bounds;
+            return bounds;
+        }
+        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        try
+        {
+            Require(tex.LoadImage(File.ReadAllBytes(Sprites + key + ".png"), false), "PNGを読み込めません: " + key);
+            var pixels = tex.GetPixels32();
+            int maxAlpha = 0;
+            foreach (var pixel in pixels) maxAlpha = Mathf.Max(maxAlpha, pixel.a);
+            int threshold = Mathf.Max(1, Mathf.RoundToInt(maxAlpha * 0.74f));
+            int minX = tex.width, minY = tex.height, maxX = -1, maxY = -1;
+            for (int y = 0; y < tex.height; y++)
+            for (int x = 0; x < tex.width; x++)
+            {
+                if (pixels[y * tex.width + x].a < threshold) continue;
+                minX = Mathf.Min(minX, x); minY = Mathf.Min(minY, y);
+                maxX = Mathf.Max(maxX, x); maxY = Mathf.Max(maxY, y);
+            }
+            Require(maxX >= minX && maxY >= minY, "透明な画像です: " + key);
+            bounds = UnityEngine.Rect.MinMaxRect((float)minX / tex.width, (float)minY / tex.height,
+                (maxX + 1f) / tex.width, (maxY + 1f) / tex.height);
+            CoreBoundsCache[key] = bounds;
+            return bounds;
+        }
+        finally { UnityEngine.Object.DestroyImmediate(tex); }
+    }
+
+    // Slotが実際の絵の配置枠。余白を外側に逃がすため、光彩を残したまま本体を揃えられる。
+    private static Image ArtAt(Transform parent, string name, float x, float y, float w, float h,
+        string key, Color? color = null, bool fit = true, string boundsKey = null)
+    {
+        var slot = Child(parent, name);
+        Place(slot, x, y, w, h);
+        var fitRect = Child(slot, "Fit");
+        Place(fitRect, 0, 0, 1, 1);
+        var sprite = SpriteFor(boundsKey ?? key);
+        var bounds = CoreBounds(boundsKey ?? key);
+        var fitter = Add<AspectRatioFitter>(fitRect.gameObject);
+        fitter.enabled = fit;
+        if (fit)
+        {
+            fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            fitter.aspectRatio = sprite.rect.width * bounds.width / (sprite.rect.height * bounds.height);
+        }
+        Record(fitter);
+        var artwork = Child(fitRect, "Artwork");
+        artwork.anchorMin = new Vector2(-bounds.xMin / bounds.width, -bounds.yMin / bounds.height);
+        artwork.anchorMax = new Vector2((1f - bounds.xMin) / bounds.width, (1f - bounds.yMin) / bounds.height);
+        artwork.offsetMin = artwork.offsetMax = Vector2.zero;
+        artwork.localScale = Vector3.one;
+        Record(artwork);
+        var image = Add<Image>(artwork.gameObject);
+        Paint(image, key, color ?? Color.white, false, false);
+        return image;
+    }
+
+    private static RectTransform ArtSlot(Image image) => (RectTransform)image.transform.parent.parent;
+
+    // 設計値は1920x1080の画面におけるピクセル座標。比率への変換はここでだけ行う。
+    private static void At(Component item, float x, float y, float w, float h) =>
+        Place(item, x / 1920f, y / 1080f, w / 1920f, h / 1080f);
+
+    private static Image ArtPx(Transform parent, string name, float x, float y, float w, float h,
+        string key, Color? color = null, bool fit = true) =>
+        ArtAt(parent, name, x / 1920f, y / 1080f, w / 1920f, h / 1080f, key, color, fit);
+
+    private static TMP_Text TextPx(Transform parent, string name, string text, float size,
+        float x, float y, float w, float h, Color? color = null, TextAlignmentOptions alignment = TextAlignmentOptions.Center)
+        => TextAt(parent, name, text, size, x / 1920f, y / 1080f, w / 1920f, h / 1080f, color, alignment);
+
+    private static void TextPx(TMP_Text label, float x, float y, float w, float h, float size,
+        TextAlignmentOptions alignment = TextAlignmentOptions.Center, FontStyles style = FontStyles.Normal)
+    {
+        if (label == null) return;
+        At(label, x, y, w, h);
+        Format(label, size, White, alignment);
+        label.fontStyle = style;
+        Record(label);
+    }
+
+    private static void FitDesignArea(RectTransform rect)
+    {
+        var fitter = Add<AspectRatioFitter>(rect.gameObject);
+        fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        fitter.aspectRatio = 1920f / 1080f;
+        fitter.enabled = true;
+        Record(fitter);
+    }
+
+    private static void Round(Image image, Color color, bool raycast = false)
+    {
+        if (image == null) return;
+        var sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+        image.sprite = sprite;
+        image.type = sprite != null ? Image.Type.Sliced : Image.Type.Simple;
+        image.color = color;
+        image.preserveAspect = false;
+        image.raycastTarget = raycast;
+        Record(image);
+    }
+
+    private static Image CardAt(Transform parent, string name, float x, float y, float w, float h, Color color)
+    {
+        var image = ImageAt(parent, name, x, y, w, h, null, color, false);
+        Round(image, color);
+        return image;
+    }
+
+    private static Button NewButton(Transform parent, string name, string label)
+    {
+        var rect = Child(parent, name);
+        var button = Add<Button>(rect.gameObject);
+        button.targetGraphic = Add<Image>(rect.gameObject);
+        TextAt(rect, "Label", label, 38, 0.06f, 0.08f, 0.88f, 0.84f);
+        return button;
+    }
+
     private static T FindOne<T>(Scene scene) where T : Component
     {
         var values = scene.GetRootGameObjects().SelectMany(x => x.GetComponentsInChildren<T>(true)).ToArray();
@@ -178,7 +314,13 @@ public static class UIBuilder
         BuildHUD(FindOne<ChaserDistanceView>(scene).GetComponentInParent<Canvas>(true).gameObject);
         BuildResult(FindOne<ResultScreen>(scene));
         // ロビーの声量調整・名前登録は現在シーン側の追加オブジェクト。
-        BuildCalibration(FindOne<VoiceCalibrationPanel>(scene));
+        var calibration = FindOne<VoiceCalibrationPanel>(scene);
+        BuildCalibration(calibration);
+        Bind(FindOne<RoomWaitingScreen>(scene), "_calibrationPanel", calibration.gameObject);
+        // キャリブレーションのStart/OnEnableを従来通りロビーで実行する。
+        // 見た目だけCanvasGroupで隠し、保存済み声量範囲の反映を省略しない。
+        calibration.gameObject.SetActive(true);
+        Record(calibration.gameObject);
     }
 
     private static void EditPrefab(string name, Action<GameObject> build)
@@ -342,26 +484,33 @@ public static class UIBuilder
         var panel = Ref<GameObject>(owner, "_panel");
         var rect = Rect(panel);
         Place(rect, 0, 0, 1, 1);
+        FitDesignArea(rect);
         Paint(panel.GetComponent<Image>(), null, color, false, true);
+        // 16:9以外でも背後の本番画面が余白から見えないようにする。
+        var matte = ImageAt(rect, "UI206OuterMatte", -2, -2, 5, 5, null, color, false);
+        matte.transform.SetAsFirstSibling();
         return rect;
     }
 
     private static void ButtonStyle(Button button, string sprite, string label = null, bool preserve = false)
     {
         if (button == null) return;
-        var img = button.targetGraphic as Image ?? button.GetComponent<Image>();
-        Require(img != null, button.name + ": ボタン画像がありません");
-        Paint(img, sprite, Color.white, preserve, true);
-        button.targetGraphic = img;
+        var hit = Add<Image>(button.gameObject);
+        Paint(hit, null, Color.clear, false, true);
+        bool menu = sprite == "Title/TitleMenuNormal";
+        var art = ArtAt(button.transform, "UI206ButtonArt", 0, 0, 1, 1, sprite, Color.white, preserve,
+            menu ? "Title/TitleMenuSelected" : null);
+        ArtSlot(art).SetAsFirstSibling();
+        button.targetGraphic = art;
         button.transition = Selectable.Transition.ColorTint;
         var colors = button.colors;
         colors.normalColor = Color.white;
-        colors.highlightedColor = Cyan;
-        colors.pressedColor = new Color(0.46f, 0.73f, 0.82f);
-        colors.selectedColor = Cyan;
-        colors.disabledColor = new Color(0.48f, 0.48f, 0.48f, 0.65f);
+        colors.highlightedColor = new Color(0.86f, 1f, 1f);
+        colors.pressedColor = new Color(0.52f, 0.84f, 0.9f);
+        colors.selectedColor = Color.white;
+        colors.disabledColor = new Color(0.55f, 0.55f, 0.55f, 0.66f);
         button.colors = colors;
-        if (sprite == "Title/TitleMenuNormal")
+        if (menu)
         {
             button.transition = Selectable.Transition.SpriteSwap;
             var selected = SpriteFor("Title/TitleMenuSelected");
@@ -372,58 +521,140 @@ public static class UIBuilder
         if (text != null)
         {
             if (label != null) text.text = label;
-            Format(text, 40, White, TextAlignmentOptions.Center);
+            Place(text, menu ? 0.105f : 0.10f, 0.04f, menu ? 0.86f : 0.80f, 0.92f);
+            Format(text, menu ? 64f : 48f, White, menu ? TextAlignmentOptions.Left : TextAlignmentOptions.Center);
+            text.fontStyle = FontStyles.Bold;
+            Record(text);
         }
-        var legacy = button.GetComponentInChildren<Text>(true);
-        if (legacy != null && label != null) { legacy.text = label; legacy.color = White; Record(legacy); }
+        Record(button);
+    }
+
+    private static void RegularButtonStyle(Button button, string label = null, bool primary = false, float size = 40f)
+    {
+        if (button == null) return;
+        var img = Add<Image>(button.gameObject);
+        Round(img, primary ? new Color(0.14f, 0.43f, 0.49f) : CardBackground, true);
+        button.targetGraphic = img;
+        button.transition = Selectable.Transition.ColorTint;
+        var colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(0.63f, 1f, 1f);
+        colors.pressedColor = new Color(0.52f, 0.75f, 0.82f);
+        colors.selectedColor = new Color(0.75f, 1f, 1f);
+        colors.disabledColor = new Color(0.42f, 0.42f, 0.42f, 0.74f);
+        button.colors = colors;
+        ArtAt(button.transform, "UI206Outline", 0.01f, 0.02f, 0.98f, 0.96f,
+            "Settings/SettingsVoiceTestFrame", primary ? Cyan : new Color(0.42f, 0.66f, 0.73f), false);
+        var text = button.GetComponentInChildren<TMP_Text>(true);
+        if (text != null)
+        {
+            if (label != null) text.text = label;
+            Place(text, 0.07f, 0.08f, 0.86f, 0.84f);
+            Format(text, size, White, TextAlignmentOptions.Center);
+            text.fontStyle = FontStyles.Bold;
+            Record(text);
+        }
         Record(button);
     }
 
     private static void InputStyle(TMP_InputField input)
     {
         if (input == null) return;
-        Paint(input.targetGraphic as Image, null, Track, false, true);
-        Format(input.textComponent, 30, White, TextAlignmentOptions.Left);
-        Format(input.placeholder as TMP_Text, 26, new Color(0.70f, 0.78f, 0.84f), TextAlignmentOptions.Left);
+        Round(input.targetGraphic as Image, CardBackground, true);
+        ArtAt(input.transform, "UI206InputOutline", 0, 0, 1, 1, "Settings/SettingsVoiceTestFrame",
+            new Color(0.46f, 0.68f, 0.74f, 0.75f), false);
+        Format(input.textComponent, 40, White, TextAlignmentOptions.Left);
+        Format(input.placeholder as TMP_Text, 32, new Color(0.70f, 0.78f, 0.84f), TextAlignmentOptions.Left);
         Record(input);
     }
 
     private static void SliderStyle(Slider slider)
     {
         if (slider == null) return;
+        var background = slider.transform.Find("Background") ?? slider.transform.Find("Track");
+        if (background != null)
+        {
+            Place((RectTransform)background, 0, 0.40f, 1, 0.20f);
+            Round(background.GetComponent<Image>(), Track, true);
+        }
+        if (slider.fillRect != null)
+        {
+            var fill = slider.fillRect;
+            Place((RectTransform)fill.parent, 0, 0.40f, 1, 0.20f);
+            fill.anchorMin = Vector2.zero;
+            fill.anchorMax = new Vector2(slider.normalizedValue, 1);
+            fill.offsetMin = fill.offsetMax = Vector2.zero;
+            Round(fill.GetComponent<Image>(), Cyan);
+            Record(fill);
+        }
         if (slider.handleRect != null)
         {
-            var img = slider.handleRect.GetComponent<Image>();
-            Paint(img, "Settings/SettingsSliderHandle", Color.white, true, true);
-            // スライダー自身が移動アンカーを制御するため、アンカーは変更しない。
             var handle = slider.handleRect;
-            var size = handle.sizeDelta;
-            size.x = 28f;
-            handle.sizeDelta = size;
+            Place((RectTransform)handle.parent, 0, 0, 1, 1);
+            handle.anchorMin = new Vector2(slider.normalizedValue, 0);
+            handle.anchorMax = new Vector2(slider.normalizedValue, 1);
+            handle.sizeDelta = new Vector2(74f, 0f);
+            handle.anchoredPosition = Vector2.zero;
+            Paint(handle.GetComponent<Image>(), null, Color.clear, false, true);
+            var art = ArtAt(handle, "UI206HandleArt", 0, 0.03f, 1, 0.94f, "Settings/SettingsSliderHandle");
+            slider.targetGraphic = art;
             Record(handle);
         }
-        if (slider.fillRect != null) Paint(slider.fillRect.GetComponent<Image>(), null, Cyan, false, false);
-        var background = slider.transform.Find("Background") ?? slider.transform.Find("Track");
-        if (background != null) Paint(background.GetComponent<Image>(), null, Track, false, true);
         Record(slider);
+    }
+
+    private static void HorizontalGauge(RectTransform fill, float x, float y, float w, float h)
+    {
+        var track = (RectTransform)fill.parent;
+        Place(track, x, y, w, h);
+        Round(track.GetComponent<Image>(), Track);
+        fill.anchorMin = Vector2.zero;
+        fill.anchorMax = new Vector2(0, 1);
+        fill.offsetMin = fill.offsetMax = Vector2.zero;
+        Round(fill.GetComponent<Image>(), Cyan);
+        Record(fill);
+        ArtAt(track, "UI206GaugeOutline", -0.005f, -0.08f, 1.01f, 1.16f,
+            "Settings/SettingsVoiceTestFrame", new Color(0.61f, 0.86f, 0.91f), false);
+    }
+
+    private static void Backdrop(RectTransform panel, bool lobby)
+    {
+        var rect = Child(panel, "UI206Backdrop");
+        Place(rect, 0, 0, 1, 1);
+        var image = Add<RawImage>(rect.gameObject);
+        image.color = MenuBackground;
+        image.raycastTarget = false;
+        var view = Add<MenuBackdropView>(rect.gameObject);
+        Bind(view, "_corridor", _previewCorridor);
+        Bind(view, "_image", image);
+        var so = new SerializedObject(view);
+        so.FindProperty("_isLobby").boolValue = lobby;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        Record(view);
+        rect.SetSiblingIndex(1);
+    }
+
+    private static void TitleLine(Transform parent, float x, float y, float w, float h)
+    {
+        ImageAt(parent, "UI206TitleLine", x / 1920f, y / 1080f, w / 1920f, h / 1080f, null, Cyan, false);
     }
 
     private static CharacterPreviewView Preview(Transform panel, bool title)
     {
         var root = Child(panel, "UI206CharacterPreview");
-        Place(root, title ? 0.43f : 0.05f, title ? 0.25f : 0.16f, title ? 0.55f : 0.90f, title ? 0.65f : 0.40f);
+        // 4人の足元を同じ高さに揃え、タイトルでは右側の領域に収める。
+        At(root, title ? 1090f : 205f, title ? 525f : 288f, title ? 810f : 1510f, title ? 360f : 380f);
         var view = Add<CharacterPreviewView>(root.gameObject);
         var slots = new RawImage[4];
         for (int i = 0; i < slots.Length; i++)
         {
             var frame = Child(root, "Slot" + i);
-            Place(frame, i * 0.25f + 0.008f, 0, 0.234f, 1);
+            Place(frame, i * 0.25f + (title ? -0.014f : 0.012f), 0, title ? 0.278f : 0.226f, 1);
             var rect = Child(frame, "Viewport");
             Place(rect, 0, 0, 1, 1);
             slots[i] = Add<RawImage>(rect.gameObject);
             slots[i].raycastTarget = false;
             slots[i].color = Color.white;
-            // RenderTextureは実行中だけ作る。
             Record(slots[i]);
             var aspect = Add<AspectRatioFitter>(rect.gameObject);
             aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
@@ -437,7 +668,8 @@ public static class UIBuilder
         BindArray(view, "_slots", slots);
         var so = new SerializedObject(view);
         so.FindProperty("_titlePreview").boolValue = title;
-        so.FindProperty("_running").boolValue = title;
+        so.FindProperty("_running").boolValue = true;
+        so.FindProperty("_padding").floatValue = 1.05f;
         so.ApplyModifiedPropertiesWithoutUndo();
         Record(view);
         return view;
@@ -445,174 +677,294 @@ public static class UIBuilder
 
     private static void BuildTitle(TitleScreen screen)
     {
-        var panel = Panel(screen, new Color(0.025f, 0.045f, 0.075f, 0.28f));
+        var panel = Panel(screen, MenuBackground);
+        Backdrop(panel, false);
         var online = Ref<GameObject>(screen, "_onlineControls");
         Place(Rect(online), 0, 0, 1, 1);
-        var plate = ImageAt(panel, "UI206TitlePlate", -0.045f, -0.18f, 0.73f, 1.36f, "Title/TitlePanel", Color.white, false);
-        plate.transform.SetAsFirstSibling();
+        var plate = ArtPx(panel, "UI206TitlePlate", 0, -5, 1170, 1090, "Title/TitlePanel",
+            new Color(0.50f, 0.67f, 0.76f), false);
+        ArtSlot(plate).SetSiblingIndex(2);
+        // 元素材の斜め境界と同じ向きにシアンの細い線を重ねる。
+        var edge = ImageAt(panel, "UI206TitleEdge", 0.54f, 0.5f, 0, 0, null, Cyan, false);
+        var edgeRect = Rect(edge);
+        edgeRect.anchorMin = edgeRect.anchorMax = new Vector2(0.557f, 0.5f);
+        edgeRect.sizeDelta = new Vector2(4, 1100);
+        edgeRect.anchoredPosition = Vector2.zero;
+        edgeRect.localRotation = Quaternion.Euler(0, 0, -10f);
+        edgeRect.SetSiblingIndex(3);
+        Record(edgeRect);
+
         var title = panel.Find("GameTitle")?.GetComponent<TMP_Text>();
-        if (title != null)
-        {
-            TextLayout(title, 0.035f, 0.09f, 0.40f, 0.20f, 96, TextAlignmentOptions.Left);
-            title.fontStyle = FontStyles.Bold | FontStyles.Italic;
-            Record(title);
-        }
+        TextPx(title, 105, 135, 1050, 155, 135, TextAlignmentOptions.Left, FontStyles.Bold | FontStyles.Italic);
+        TitleLine(panel, 225, 299, 640, 7);
+        for (int i = 0; i < 3; i++)
+            ArtPx(panel, "UI206TitleSlash" + i, 890 + i * 33, 293, 24, 15, "HUD/HUDProgressSegment", Cyan, false);
         var create = Ref<Button>(screen, "_createButton");
-        Place(create, 0.065f, 0.36f, 0.29f, 0.085f);
+        At(create, 235, 402, 710, 95);
         ButtonStyle(create, "Title/TitleMenuNormal", "ルーム作成");
+        var openJoin = NewButton(online.transform, "UI206OpenJoin", "ルーム参加");
+        At(openJoin, 235, 520, 710, 95);
+        ButtonStyle(openJoin, "Title/TitleMenuNormal", "ルーム参加");
+        var settings = Ref<Button>(screen, "_settingsButton");
+        At(settings, 235, 638, 710, 95);
+        ButtonStyle(settings, "Title/TitleMenuNormal", "設定");
+        // 参加フォームは選択時だけ表示。既存の参加処理と入力欄はそのまま使う。
+        var dialog = CardAt(online.transform, "UI206JoinDialog", 0.088f, 0.35f, 0.43f, 0.40f, CardBackground);
+        dialog.transform.SetAsFirstSibling();
+        ArtAt(dialog.transform, "Outline", 0, 0, 1, 1, "Settings/SettingsVoiceTestFrame", Cyan, false);
+        TextAt(dialog.transform, "Heading", "ルーム参加", 60, 0.09f, 0.06f, 0.82f, 0.19f, White, TextAlignmentOptions.Left);
+        TextAt(dialog.transform, "Help", "参加コードを入力してください", 31, 0.09f, 0.25f, 0.82f, 0.12f, White, TextAlignmentOptions.Left);
         var input = Ref<TMP_InputField>(screen, "_joinCodeInput");
-        Place(input, 0.065f, 0.465f, 0.26f, 0.062f);
+        At(input, 240, 545, 680, 82);
         InputStyle(input);
         var join = Ref<Button>(screen, "_joinButton");
-        Place(join, 0.065f, 0.55f, 0.29f, 0.085f);
-        ButtonStyle(join, "Title/TitleMenuNormal", "ルーム参加");
-        var settings = Ref<Button>(screen, "_settingsButton");
-        Place(settings, 0.065f, 0.66f, 0.29f, 0.085f);
-        ButtonStyle(settings, "Title/TitleMenuNormal", "設定");
-        TextLayout(Ref<TMP_Text>(screen, "_statusText"), 0.11f, 0.80f, 0.27f, 0.14f, 26, TextAlignmentOptions.Left);
+        At(join, 565, 680, 355, 82);
+        RegularButtonStyle(join, "参加", true, 46);
+        var closeJoin = NewButton(dialog.transform, "Close", "戻る");
+        Place(closeJoin, 0.08f, 0.70f, 0.37f, 0.19f);
+        RegularButtonStyle(closeJoin, "戻る", false, 40);
+        Bind(screen, "_joinPanel", dialog.gameObject);
+        Bind(screen, "_openJoinButton", openJoin);
+        Bind(screen, "_closeJoinButton", closeJoin);
+        dialog.gameObject.SetActive(false);
+        input.gameObject.SetActive(false);
+        join.gameObject.SetActive(false);
+        Record(dialog.gameObject); Record(input.gameObject); Record(join.gameObject);
+        TextPx(Ref<TMP_Text>(screen, "_statusText"), 185, 860, 760, 100, 30, TextAlignmentOptions.Left);
         Preview(panel, true);
-        BuildMenuMic(panel, 0.025f, 0.88f);
+        BuildMenuMic(panel, 0.035f, 0.87f);
     }
 
     private static void BuildLobby(RoomWaitingScreen screen)
     {
-        var panel = Panel(screen, new Color(0.035f, 0.065f, 0.11f, 0.83f));
+        var panel = Panel(screen, MenuBackground);
+        Backdrop(panel, true);
         var heading = panel.Find("Heading")?.GetComponent<TMP_Text>();
-        TextLayout(heading, 0.035f, 0.035f, 0.26f, 0.09f, 68, TextAlignmentOptions.Left);
-        if (heading != null) { heading.text = "LOBBY"; heading.fontStyle = FontStyles.Bold | FontStyles.Italic; Record(heading); }
-        ImageAt(panel, "UI206LobbyLine", 0.035f, 0.125f, 0.24f, 0.006f, null, Cyan, false);
-        BuildMenuMic(panel, 0.005f, 0.875f);
-        TextLayout(Ref<TMP_Text>(screen, "_roomCodeText"), 0.64f, 0.035f, 0.25f, 0.07f, 36);
+        TextPx(heading, 75, 27, 500, 95, 88, TextAlignmentOptions.Left, FontStyles.Bold | FontStyles.Italic);
+        if (heading != null) { heading.text = "LOBBY"; Record(heading); }
+        TitleLine(panel, 73, 127, 450, 8);
+        TextPx(panel, "UI206RoomCodeHeading", "ROOM CODE", 34, 1460, 28, 400, 42,
+            White, TextAlignmentOptions.Left).fontStyle = FontStyles.Bold;
+        var code = CardAt(panel, "UI206RoomCodeCard", 1450f / 1920, 80f / 1080, 400f / 1920, 82f / 1080,
+            new Color(0.038f, 0.062f, 0.098f, 0.96f));
+        ArtAt(code.transform, "Outline", 0, 0, 1, 1, "Settings/SettingsVoiceTestFrame", Cyan, false);
+        code.transform.SetSiblingIndex(2);
+        TextPx(Ref<TMP_Text>(screen, "_roomCodeText"), 1470, 87, 300, 67, 58,
+            TextAlignmentOptions.Center, FontStyles.Bold);
         var copy = Ref<Button>(screen, "_copyButton");
-        Place(copy, 0.895f, 0.035f, 0.045f, 0.07f);
+        At(copy, 1778, 99, 52, 50);
         ButtonStyle(copy, "Lobby/LobbyCopyIcon", "", true);
-        var leave = Ref<Button>(screen, "_leaveButton");
-        Place(leave, 0.945f, 0.035f, 0.045f, 0.07f);
-        ButtonStyle(leave, "Lobby/LobbyExitIcon", "", true);
-        TextLayout(Ref<TMP_Text>(screen, "_countText"), 0.42f, 0.10f, 0.22f, 0.055f, 34);
-        ImageAt(panel, "UI206PlayerIcon", 0.37f, 0.10f, 0.045f, 0.055f, "Lobby/LobbyPlayerIcon");
+        ArtPx(panel, "UI206CountFrame", 755, 150, 410, 96, "Lobby/LobbyNamePlate", Cyan, false);
+        ArtPx(panel, "UI206PlayerIcon", 805, 168, 66, 60, "Lobby/LobbyPlayerIcon");
+        TextPx(Ref<TMP_Text>(screen, "_countText"), 880, 160, 210, 74, 58,
+            TextAlignmentOptions.Center, FontStyles.Bold);
+
         var preview = Preview(panel, false);
         Bind(screen, "_characterPreview", preview);
+        ImageAt(panel, "UI206FootLine", 0.10f, 0.619f, 0.80f, 0.006f, null, Cyan, false);
         var names = new TMP_Text[4];
         var plates = new Image[4];
+        var roles = new TMP_Text[4];
         for (int i = 0; i < 4; i++)
         {
-            // 旧オブジェクトを削除せず、新しい表示だけに参照を付け替える。
             var oldName = panel.Find("Member" + (i + 1));
             var oldColor = panel.Find("Color" + (i + 1));
             if (oldName != null) { oldName.gameObject.SetActive(false); Record(oldName.gameObject); }
             if (oldColor != null) { oldColor.gameObject.SetActive(false); Record(oldColor.gameObject); }
-            plates[i] = ImageAt(panel, "UI206Member" + i, 0.055f + 0.225f * i, 0.56f, 0.215f, 0.077f,
+            float x = 218f + 377.5f * i;
+            plates[i] = ArtPx(panel, "UI206Member" + i, x, 693, 352, 86,
                 "Lobby/LobbyNamePlate", Color.gray, false);
-            names[i] = TextAt(plates[i].transform, "Name", "参加待ち", 30, 0.04f, 0.06f, 0.92f, 0.88f);
+            names[i] = TextAt(ArtSlot(plates[i]), "Name", "参加待ち", 50, 0.12f, 0.10f, 0.76f, 0.80f);
+            names[i].fontStyle = FontStyles.Bold;
+            roles[i] = TextPx(panel, "UI206MemberRole" + i, "", 27, x, 785, 352, 43,
+                new Color(0.76f, 0.88f, 0.93f));
         }
         BindArray(screen, "_memberTexts", names);
         BindArray(screen, "_memberColors", plates);
-        var start = Ref<Button>(screen, "_startButton");
-        Place(start, 0.76f, 0.86f, 0.22f, 0.10f);
-        ButtonStyle(start, "Lobby/LobbyStartButton", "START");
-        ImageAt(start.transform, "UI206StartArrow", 0.79f, 0.18f, 0.16f, 0.64f, "Lobby/LobbyStartArrow");
+        BindArray(screen, "_memberRoleTexts", roles);
+
+        BuildMenuMic(panel, 0.044f, 0.865f);
+        var leave = Ref<Button>(screen, "_leaveButton");
+        At(leave, 198, 918, 68, 68);
+        ButtonStyle(leave, "Lobby/LobbyExitIcon", "", true);
+        TextPx(panel, "UI206LeaveLabel", "退出", 37, 269, 918, 102, 68, White, TextAlignmentOptions.Left);
+        // 退出ボタンのヒット領域に文字も含める。
+        At(leave, 198, 918, 168, 68);
+        var leaveArt = leave.transform.Find("UI206ButtonArt") as RectTransform;
+        Place(leaveArt, 0, 0, 0.40f, 1);
+        var leaveLabel = panel.Find("UI206LeaveLabel");
+        if (leaveLabel != null) leaveLabel.SetAsLastSibling();
+
+        var personal = NewButton(panel, "UI206OpenPersonal", "名前・マイク");
+        At(personal, 395, 910, 255, 82);
+        RegularButtonStyle(personal, "名前・マイク", false, 35);
         var rules = Ref<Button>(screen, "_openRulesButton");
-        Place(rules, 0.085f, 0.87f, 0.17f, 0.075f);
-        ButtonStyle(rules, "Title/TitleMenuNormal", "ルール設定");
-        TextLayout(Ref<TMP_Text>(screen, "_statusText"), 0.27f, 0.87f, 0.45f, 0.10f, 24);
+        At(rules, 680, 910, 250, 82);
+        RegularButtonStyle(rules, "ルール設定", false, 35);
+        var start = Ref<Button>(screen, "_startButton");
+        At(start, 1340, 877, 530, 132);
+        ButtonStyle(start, "Lobby/LobbyStartButton", "ゲーム開始");
+        var startLabel = start.GetComponentInChildren<TMP_Text>(true);
+        Place(startLabel, 0.24f, 0.10f, 0.61f, 0.80f);
+        Format(startLabel, 48, White, TextAlignmentOptions.Center);
+        ArtAt(start.transform, "UI206StartArrow", 0.85f, 0.30f, 0.10f, 0.40f, "Lobby/LobbyStartArrow");
+        ImageAt(panel, "UI206LobbyFooter", 0.10f, 0.946f, 0.58f, 0.004f, null, Cyan, false);
+        TextPx(Ref<TMP_Text>(screen, "_statusText"), 430, 833, 1060, 66, 25);
+
+        var personalPanel = ImageAt(panel, "UI206PersonalPanel", -2, -2, 5, 5, null,
+            new Color(0.02f, 0.03f, 0.06f, 0.79f), false);
+        // 全画面の入力を遮るモーダル。内容部分は16:9の領域に戻して配置する。
+        personalPanel.raycastTarget = true;
+        Record(personalPanel);
+        var personalCanvas = Add<Canvas>(personalPanel.gameObject);
+        personalCanvas.overrideSorting = true;
+        personalCanvas.sortingOrder = 40;
+        Add<GraphicRaycaster>(personalPanel.gameObject);
+        Record(personalCanvas);
+        var modalArea = Child(personalPanel.transform, "DesignArea");
+        Place(modalArea, 0.4f, 0.4f, 0.2f, 0.2f);
+        var card = CardAt(modalArea, "Card", 0.20f, 0.145f, 0.60f, 0.71f, MenuBackground);
+        ArtAt(card.transform, "Outline", 0, 0, 1, 1, "Settings/SettingsVoiceTestFrame", Cyan, false);
+        TextPx(modalArea, "PersonalHeading", "名前・マイク設定", 48, 440, 183, 800, 75, White,
+            TextAlignmentOptions.Left).fontStyle = FontStyles.Bold;
+        var close = NewButton(modalArea, "Close", "閉じる");
+        At(close, 1350, 180, 155, 64);
+        RegularButtonStyle(close, "閉じる", false, 32);
+        Bind(screen, "_personalPanel", personalPanel.gameObject);
+        Bind(screen, "_openPersonalButton", personal);
+        Bind(screen, "_closePersonalButton", close);
+        personalPanel.gameObject.SetActive(false);
+        Record(personalPanel.gameObject);
+
         var registration = panel.Find("PlayerNameRegistration") as RectTransform;
         if (registration != null)
         {
-            Place(registration, 0.04f, 0.65f, 0.43f, 0.19f);
-            Paint(registration.GetComponent<Image>(), null, Dark, false, false);
+            At(registration, 435, 295, 1050, 222);
+            Round(registration.GetComponent<Image>(), CardBackground);
+            var canvas = Add<Canvas>(registration.gameObject);
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = 41;
+            Add<GraphicRaycaster>(registration.gameObject);
+            Record(canvas);
             var nameInput = Ref<TMP_InputField>(screen, "_playerNameInput");
-            Place(nameInput, 0.04f, 0.30f, 0.65f, 0.34f);
+            Place(nameInput, 0.04f, 0.28f, 0.65f, 0.35f);
             InputStyle(nameInput);
             var register = Ref<Button>(screen, "_registerNameButton");
-            Place(register, 0.71f, 0.30f, 0.25f, 0.34f);
-            ButtonStyle(register, "Title/TitleMenuNormal", "登録");
-            TextLayout(Ref<TMP_Text>(screen, "_playerNameStatus"), 0.04f, 0.68f, 0.92f, 0.28f, 24, TextAlignmentOptions.Left);
-            TextLayout(registration.Find("Label")?.GetComponent<TMP_Text>(), 0.04f, 0.04f, 0.92f, 0.23f, 26, TextAlignmentOptions.Left);
+            Place(register, 0.72f, 0.28f, 0.24f, 0.35f);
+            RegularButtonStyle(register, "登録", true, 38);
+            TextLayout(Ref<TMP_Text>(screen, "_playerNameStatus"), 0.04f, 0.67f, 0.92f, 0.28f, 27, TextAlignmentOptions.Left);
+            TextLayout(registration.Find("Label")?.GetComponent<TMP_Text>(), 0.04f, 0.04f, 0.92f, 0.23f, 32, TextAlignmentOptions.Left);
+            Bind(screen, "_registrationPanel", registration.gameObject);
+            registration.gameObject.SetActive(false);
+            Record(registration.gameObject);
         }
+
         var rulePanel = Ref<GameObject>(screen, "_rulePanel");
-        Place(Rect(rulePanel), 0.21f, 0.15f, 0.58f, 0.70f);
-        Paint(rulePanel.GetComponent<Image>(), null, Dark, false, true);
-        // 既存のルール設定UIを最前面にするため独立Canvasを利用する。
-        var canvas = Add<Canvas>(rulePanel);
-        canvas.overrideSorting = true;
-        canvas.sortingOrder = 35;
+        Place(Rect(rulePanel), 0.21f, 0.14f, 0.58f, 0.72f);
+        Round(rulePanel.GetComponent<Image>(), MenuBackground, true);
+        var ruleCanvas = Add<Canvas>(rulePanel);
+        ruleCanvas.overrideSorting = true;
+        ruleCanvas.sortingOrder = 35;
         Add<GraphicRaycaster>(rulePanel);
-        Record(canvas);
-        TextLayout(rulePanel.transform.Find("Heading")?.GetComponent<TMP_Text>(), 0.06f, 0.04f, 0.88f, 0.11f, 48);
+        Record(ruleCanvas);
+        ArtAt(rulePanel.transform, "UI206Outline", 0, 0, 1, 1, "Settings/SettingsVoiceTestFrame", Cyan, false);
+        TextLayout(rulePanel.transform.Find("Heading")?.GetComponent<TMP_Text>(), 0.06f, 0.04f, 0.88f, 0.11f, 52);
         var mode = Ref<Button>(screen, "_modeButton");
         var difficulty = Ref<Button>(screen, "_difficultyButton");
         var call = Ref<Button>(screen, "_callModeButton");
-        var close = Ref<Button>(screen, "_closeRulesButton");
-        Place(mode, 0.10f, 0.18f, 0.80f, 0.12f); ButtonStyle(mode, "Title/TitleMenuNormal");
-        Place(difficulty, 0.10f, 0.32f, 0.80f, 0.12f); ButtonStyle(difficulty, "Title/TitleMenuNormal");
-        Place(call, 0.10f, 0.46f, 0.80f, 0.12f); ButtonStyle(call, "Title/TitleMenuNormal");
-        TextLayout(Ref<TMP_Text>(screen, "_sectionText"), 0.10f, 0.60f, 0.28f, 0.10f, 32);
+        var closeRules = Ref<Button>(screen, "_closeRulesButton");
+        Place(mode, 0.10f, 0.18f, 0.80f, 0.12f); RegularButtonStyle(mode);
+        Place(difficulty, 0.10f, 0.32f, 0.80f, 0.12f); RegularButtonStyle(difficulty);
+        Place(call, 0.10f, 0.46f, 0.80f, 0.12f); RegularButtonStyle(call);
+        TextLayout(Ref<TMP_Text>(screen, "_sectionText"), 0.10f, 0.60f, 0.28f, 0.10f, 36);
         var slider = Ref<Slider>(screen, "_sectionSlider");
         Place(slider, 0.40f, 0.60f, 0.49f, 0.10f); SliderStyle(slider);
-        TextLayout(Ref<TMP_Text>(screen, "_ruleStatus"), 0.10f, 0.72f, 0.80f, 0.10f, 24);
-        Place(close, 0.35f, 0.84f, 0.30f, 0.11f); ButtonStyle(close, "Title/TitleMenuNormal", "閉じる");
+        TextLayout(Ref<TMP_Text>(screen, "_ruleStatus"), 0.10f, 0.72f, 0.80f, 0.10f, 28);
+        Place(closeRules, 0.35f, 0.84f, 0.30f, 0.11f); RegularButtonStyle(closeRules, "閉じる");
     }
 
     private static void BuildCalibration(VoiceCalibrationPanel panel)
     {
-        Place(panel, 0.50f, 0.65f, 0.46f, 0.19f);
-        Paint(panel.GetComponent<Image>(), null, Dark, false, false);
+        At(panel, 435, 546, 1050, 344);
+        Round(panel.GetComponent<Image>(), CardBackground);
+        var canvas = Add<Canvas>(panel.gameObject);
+        canvas.overrideSorting = true;
+        canvas.sortingOrder = 41;
+        Add<GraphicRaycaster>(panel.gameObject);
+        Record(canvas);
+        var group = Add<CanvasGroup>(panel.gameObject);
+        group.alpha = 0f;
+        group.interactable = false;
+        group.blocksRaycasts = false;
+        Record(group);
+        TextAt(panel.transform, "UI206CalibrationHeading", "声量調整・マイクテスト", 34,
+            0.04f, 0.015f, 0.92f, 0.15f, White, TextAlignmentOptions.Left).fontStyle = FontStyles.Bold;
         var min = Ref<Slider>(panel, "_minSlider");
         var max = Ref<Slider>(panel, "_maxSlider");
-        Place(min, 0.22f, 0.06f, 0.72f, 0.19f); SliderStyle(min);
-        Place(max, 0.22f, 0.30f, 0.72f, 0.19f); SliderStyle(max);
+        Place(min, 0.25f, 0.19f, 0.67f, 0.20f); SliderStyle(min);
+        Place(max, 0.25f, 0.41f, 0.67f, 0.20f); SliderStyle(max);
         var fill = Ref<RectTransform>(panel, "_gaugeFill");
-        var track = (RectTransform)fill.parent;
-        Place(track, 0.05f, 0.54f, 0.90f, 0.17f);
-        Paint(track.GetComponent<Image>(), "Settings/SettingsVoiceTestFrame", Color.white, false, false);
-        Paint(fill.GetComponent<Image>(), "HUD/HUDVoiceFill", Color.white, false, false);
-        TextLayout(Ref<TMP_Text>(panel, "_valueText"), 0.05f, 0.72f, 0.90f, 0.25f, 23);
-        // 同名の旧ラベルも重複しないように配置する。
+        HorizontalGauge(fill, 0.05f, 0.66f, 0.90f, 0.13f);
+        TextLayout(Ref<TMP_Text>(panel, "_valueText"), 0.05f, 0.80f, 0.90f, 0.19f, 27);
         var labels = panel.transform.Cast<Transform>().Where(t => t.name == "Label")
             .Select(t => t.GetComponent<TMP_Text>()).Where(t => t != null).ToArray();
         foreach (var label in labels)
         {
             if (label == Ref<TMP_Text>(panel, "_valueText")) continue;
             string text = label.text ?? "";
-            if (text.Contains("最大") || text.Contains("100%")) TextLayout(label, 0.03f, 0.29f, 0.18f, 0.20f, 24);
-            else if (text.Contains("最小") || text.Contains("0%")) TextLayout(label, 0.03f, 0.05f, 0.18f, 0.20f, 24);
+            if (text.Contains("最大") || text.Contains("100%")) TextLayout(label, 0.04f, 0.41f, 0.20f, 0.20f, 29);
+            else if (text.Contains("最小") || text.Contains("0%")) TextLayout(label, 0.04f, 0.19f, 0.20f, 0.20f, 29);
             else { label.gameObject.SetActive(false); Record(label.gameObject); }
         }
     }
 
     private static void BuildSettings(SettingsScreen screen)
     {
-        var panel = Panel(screen, Dark);
+        var panel = Panel(screen, MenuBackground);
         var heading = panel.Find("Heading")?.GetComponent<TMP_Text>();
-        TextLayout(heading, 0.045f, 0.055f, 0.40f, 0.11f, 76, TextAlignmentOptions.Left);
-        if (heading != null) { heading.text = "SETTINGS"; heading.fontStyle = FontStyles.Italic; Record(heading); }
-        ImageAt(panel, "UI206SettingsLine", 0.045f, 0.17f, 0.28f, 0.006f, null, Cyan, false);
-        BuildMenuMic(panel, 0.025f, 0.875f);
-        ImageAt(panel, "UI206SettingsDivider", 0.50f, 0.22f, 0.002f, 0.57f, null, Cyan, false);
-        TextAt(panel, "UI206MicHeading", "MIC / マイク設定", 46, 0.06f, 0.20f, 0.40f, 0.09f, Cyan, TextAlignmentOptions.Left);
-        TextAt(panel, "UI206SoundHeading", "SOUND / サウンド設定", 46, 0.55f, 0.20f, 0.40f, 0.09f, Cyan, TextAlignmentOptions.Left);
-        TextLayout(panel.Find("ThresholdLabel")?.GetComponent<TMP_Text>(), 0.07f, 0.33f, 0.37f, 0.07f, 32, TextAlignmentOptions.Left);
+        TextPx(heading, 108, 24, 760, 86, 66, TextAlignmentOptions.Left, FontStyles.Bold | FontStyles.Italic);
+        if (heading != null) { heading.text = "SETTINGS"; Record(heading); }
+        TitleLine(panel, 108, 109, 520, 7);
+        ImageAt(panel, "UI206MicHeadingLine", 0.055f, 0.174f, 0.003f, 0.045f, null, Cyan, false);
+        ImageAt(panel, "UI206SoundHeadingLine", 0.535f, 0.174f, 0.003f, 0.045f, null, Cyan, false);
+        TextPx(panel, "UI206MicHeading", "マイク設定", 48, 143, 170, 650, 75, White, TextAlignmentOptions.Left).fontStyle = FontStyles.Bold;
+        TextPx(panel, "UI206SoundHeading", "サウンド設定", 48, 1075, 170, 690, 75, White, TextAlignmentOptions.Left).fontStyle = FontStyles.Bold;
+        var thresholdLabel = panel.Find("ThresholdLabel")?.GetComponent<TMP_Text>();
+        TextPx(thresholdLabel, 130, 303, 690, 55, 40, TextAlignmentOptions.Left);
+        if (thresholdLabel != null) { thresholdLabel.text = "マイク感度"; Record(thresholdLabel); }
         var threshold = Ref<Slider>(screen, "_thresholdSlider");
-        Place(threshold, 0.07f, 0.42f, 0.36f, 0.06f); SliderStyle(threshold);
-        TextLayout(panel.Find("MicLabel")?.GetComponent<TMP_Text>(), 0.07f, 0.55f, 0.37f, 0.07f, 32, TextAlignmentOptions.Left);
+        At(threshold, 140, 365, 650, 78); SliderStyle(threshold);
+        Bind(screen, "_thresholdValue", TextPx(panel, "UI206ThresholdValue", "-35 dB", 34, 805, 365, 105, 78));
+        TextPx(panel, "UI206ThresholdHelp", "右に動かすほど小さな声を拾いにくくなります", 25, 135, 452, 790, 44,
+            new Color(0.70f, 0.79f, 0.84f), TextAlignmentOptions.Left);
+        var micLabel = panel.Find("MicLabel")?.GetComponent<TMP_Text>();
+        TextPx(micLabel, 130, 565, 700, 55, 40, TextAlignmentOptions.Left);
+        if (micLabel != null) { micLabel.text = "マイク入力テスト"; Record(micLabel); }
         var fill = Ref<RectTransform>(screen, "_micBarFill");
-        var track = (RectTransform)fill.parent;
-        Place(track, 0.07f, 0.64f, 0.36f, 0.075f);
-        Paint(track.GetComponent<Image>(), "Settings/SettingsVoiceTestFrame", Color.white, false, false);
-        Paint(fill.GetComponent<Image>(), "HUD/HUDVoiceFill", Color.white, false, false);
-        TextLayout(panel.Find("VolumeLabel")?.GetComponent<TMP_Text>(), 0.56f, 0.33f, 0.37f, 0.07f, 32, TextAlignmentOptions.Left);
+        HorizontalGauge(fill, 140f / 1920f, 642f / 1080f, 650f / 1920f, 56f / 1080f);
+        Bind(screen, "_micValue", TextPx(panel, "UI206MicValue", "-60 dB", 31, 800, 630, 125, 80));
+        TextPx(panel, "UI206MicHelp", "話すとバーが反応します", 26, 135, 721, 760, 50,
+            new Color(0.70f, 0.79f, 0.84f), TextAlignmentOptions.Left);
+        var volumeLabel = panel.Find("VolumeLabel")?.GetComponent<TMP_Text>();
+        TextPx(volumeLabel, 1055, 303, 690, 55, 40, TextAlignmentOptions.Left);
+        if (volumeLabel != null) { volumeLabel.text = "マスター音量"; Record(volumeLabel); }
         var volume = Ref<Slider>(screen, "_volumeSlider");
-        Place(volume, 0.56f, 0.42f, 0.36f, 0.06f); SliderStyle(volume);
+        At(volume, 1060, 365, 650, 78); SliderStyle(volume);
+        Bind(screen, "_volumeValue", TextPx(panel, "UI206VolumeValue", "100", 36, 1720, 365, 115, 78));
+        ImageAt(panel, "UI206SettingsFooter", 0.042f, 0.845f, 0.925f, 0.003f, null, new Color(0.45f, 0.64f, 0.73f), false);
         var back = Ref<Button>(screen, "_backButton");
-        Place(back, 0.80f, 0.82f, 0.17f, 0.13f);
-        ButtonStyle(back, "Settings/SettingsBackButton", "戻る", true);
+        At(back, 1605, 918, 300, 150);
+        ButtonStyle(back, "Settings/SettingsBackButton", "戻る");
+        var backLabel = back.GetComponentInChildren<TMP_Text>(true);
+        Place(backLabel, 0.52f, 0.53f, 0.40f, 0.38f);
+        Format(backLabel, 42, White, TextAlignmentOptions.Center);
+        BuildMenuMic(panel, 0.052f, 0.88f);
     }
 
     private static void BuildMenuMic(Transform panel, float x, float y)
     {
-        var icon = ImageAt(panel, "UI206MicStatus", x, y, 0.075f, 0.11f, "Common/UI_Mic_Off");
-        var view = Add<MicrophoneStatusView>(icon.gameObject);
+        var icon = ArtAt(panel, "UI206MicStatus", x, y, 0.055f, 0.095f, "Common/UI_Mic_Off");
+        var view = Add<MicrophoneStatusView>(ArtSlot(icon).gameObject);
         Bind(view, "_icon", icon);
         Bind(view, "_onSprite", SpriteFor("Common/UI_Mic_On"));
         Bind(view, "_offSprite", SpriteFor("Common/UI_Mic_Off"));
@@ -620,20 +972,36 @@ public static class UIBuilder
 
     private static void BuildResult(ResultScreen screen)
     {
-        var panel = Panel(screen, new Color(0.035f, 0.065f, 0.10f, 0.91f));
+        var panel = Panel(screen, MenuBackground);
+        var canvas = screen.GetComponent<Canvas>();
+        canvas.sortingOrder = 15;
+        Record(canvas);
         var old = Ref<Text>(screen, "_resultText", false);
         if (old != null) { old.enabled = false; Record(old); }
-        TextAt(panel, "UI206ResultHeading", "RESULT", 64, 0.20f, 0.12f, 0.60f, 0.14f, Cyan);
-        var result = TextAt(panel, "UI206ResultText", "脱出結果", 100, 0.17f, 0.29f, 0.66f, 0.19f);
+        var card = CardAt(panel, "UI206ResultCard", 0.15f, 0.12f, 0.70f, 0.76f,
+            new Color(0.055f, 0.096f, 0.137f));
+        card.transform.SetSiblingIndex(1);
+        ArtAt(card.transform, "Frame", 0, 0, 1, 1, "Gimmick/Gimmick_Frame",
+            new Color(0.41f, 0.57f, 0.68f), false);
+        var heading = TextPx(panel, "UI206ResultHeading", "RESULT", 76, 560, 181, 800, 95, White);
+        heading.fontStyle = FontStyles.Bold | FontStyles.Italic;
+        var accent = ImageAt(panel, "UI206ResultAccent", 0.32f, 0.268f, 0.36f, 0.007f, null, Cyan, false);
+        var icon = ImageAt(panel, "UI206ResultIcon", 0.44f, 0.31f, 0.12f, 0.14f, "Gimmick/Gimmick_Check", Cyan, true);
+        var result = TextPx(panel, "UI206ResultText", "脱出結果", 112, 460, 480, 1000, 145);
+        result.fontStyle = FontStyles.Bold;
         Bind(screen, "_styledResultText", result);
+        Bind(screen, "_resultAccent", accent);
+        Bind(screen, "_resultIcon", icon);
+        Bind(screen, "_successSprite", SpriteFor("Gimmick/Gimmick_Check"));
+        Bind(screen, "_failureSprite", SpriteFor("Gimmick/Gimmick_Exclamation"));
         var restart = Ref<Button>(screen, "_restartButton");
         var title = Ref<Button>(screen, "_titleButton");
         var leave = Ref<Button>(screen, "_leaveButton");
-        Place(restart, 0.15f, 0.59f, 0.22f, 0.09f); ButtonStyle(restart, "Title/TitleMenuNormal", "リトライ");
-        Place(title, 0.39f, 0.59f, 0.22f, 0.09f); ButtonStyle(title, "Title/TitleMenuNormal", "ロビーに戻る");
         Place(Rect(Ref<GameObject>(screen, "_onlineControls")), 0, 0, 1, 1);
-        Place(leave, 0.63f, 0.59f, 0.22f, 0.09f); ButtonStyle(leave, "Title/TitleMenuNormal", "退出");
-        TextLayout(Ref<TMP_Text>(screen, "_statusText"), 0.17f, 0.75f, 0.66f, 0.14f, 30);
+        At(restart, 400, 695, 410, 104); RegularButtonStyle(restart, "リトライ", true, 51);
+        At(title, 840, 695, 385, 104); RegularButtonStyle(title, "ロビーに戻る", false, 43);
+        At(leave, 1255, 695, 265, 104); RegularButtonStyle(leave, "退出", false, 43);
+        TextPx(Ref<TMP_Text>(screen, "_statusText"), 405, 820, 1110, 95, 29);
     }
 
     private static void BuildHUD(GameObject root)
@@ -641,7 +1009,6 @@ public static class UIBuilder
         var old = root.GetComponentInChildren<ChaserDistanceView>(true);
         Require(old != null, "HUDの既存距離表示が見つかりません");
         CanvasSetup(root.GetComponent<Canvas>());
-        // #159の危機演出は既存コンポーネントを維持する。
         Require(root.GetComponentInChildren<ChaserCrisisView>(true) != null, "危機演出が不足しています");
         old.enabled = false; Record(old);
         var oldTrack = Ref<RectTransform>(old, "_track");
@@ -652,49 +1019,79 @@ public static class UIBuilder
         canvas.sortingOrder = 5; Record(canvas);
         var content = Child(root.transform, "UI206Gameplay");
         Place(content, 0, 0, 1, 1);
+        FitDesignArea(content);
+        CardAt(content, "TopReadability", 0.177f, 0.010f, 0.70f, 0.172f,
+            new Color(0.022f, 0.04f, 0.075f, 0.86f));
         var track = Child(content, "ProgressTrack");
-        Place(track, 0.20f, 0.10f, 0.60f, 0.018f);
+        At(track, 430, 105, 1030, 25);
         var segments = new Image[24];
         for (int i = 0; i < segments.Length; i++)
-            segments[i] = ImageAt(track, "Segment" + i, (i + 0.5f) / 24f - 0.043f, -0.8f, 0.086f, 2.6f, "HUD/HUDProgressSegment", Color.white, false);
+            segments[i] = ArtAt(track, "Segment" + i, i / 24f + 0.003f, 0, 0.0355f, 1,
+                "HUD/HUDProgressSegment", Color.white, false);
         var team = Child(track, "TeamMarker");
-        Marker(team, 0, 1f, 168, 60, 9);
+        Marker(team, 0, 1f, 220, 87, 4);
+        var teamPeople = Child(team, "People");
+        Marker(teamPeople, 0.5f, 1f, 176, 40, -41);
         var teamIcons = new Image[4];
         for (int i = 0; i < 4; i++)
-            teamIcons[i] = ImageAt(team, "Member" + i, i * 0.25f, 0, 0.24f, 0.62f, "Gimmick/Gimmick_Person");
-        ImageAt(team, "Leader", 0.26f, 0.49f, 0.48f, 0.73f, "HUD/HUDLeaderMarker");
+            teamIcons[i] = ImageAt(teamPeople, "Member" + i, i * 0.25f, 0, 0.24f, 1,
+                "Gimmick/Gimmick_Person");
+        ArtAt(team, "Pointer", 0.40f, 0.52f, 0.20f, 0.33f, "HUD/HUDLeaderMarker");
         var enemy = Child(track, "EnemyMarker");
-        Marker(enemy, 0, 0, 142, 135, -49);
-        ImageAt(enemy, "Icon", 0.17f, -0.13f, 0.66f, 0.85f, "HUD/HUDEnemyMarker");
-        var enemyText = TextAt(enemy, "Distance", "", 30, 0, 0.72f, 1, 0.28f, new Color(1f, 0.40f, 0.44f));
+        Marker(enemy, 0, 0, 170, 62, -64);
+        var enemyArt = ArtAt(enemy, "Icon", 0, 0, 1, 1, "HUD/HUDEnemyMarker");
+        var enemyIcon = ArtSlot(enemyArt);
+        Marker(enemyIcon, 0.5f, 1f, 62, 64, 10);
+        var enemyText = TextAt(enemy, "Distance", "", 35, 0, 0.05f, 1, 0.60f,
+            new Color(1f, 0.32f, 0.41f));
+        enemyText.fontStyle = FontStyles.Bold;
         var goal = Child(track, "GoalMarker");
-        Marker(goal, 1f, 0, 152, 135, -49);
-        ImageAt(goal, "Icon", 0.18f, -0.13f, 0.64f, 0.85f, "HUD/HUDGoalIcon");
-        var goalText = TextAt(goal, "Distance", "", 30, 0, 0.72f, 1, 0.28f);
-        var warning = ImageAt(content, "Warning", 0.92f, 0.87f, 0.06f, 0.10f,
-            "HUD/HUDTeamMarker", Color.white);
+        Marker(goal, 1f, 0, 174, 122, -42);
+        goal.anchoredPosition += new Vector2(132f, 0);
+        Record(goal);
+        ArtAt(goal, "Icon", 0.24f, 0.04f, 0.52f, 0.58f, "HUD/HUDGoalIcon");
+        var goalText = TextAt(goal, "Distance", "", 35, 0, 0.67f, 1, 0.33f);
+        goalText.fontStyle = FontStyles.Bold;
+
         var progress = Add<StageProgressView>(root);
         Bind(progress, "_content", content.gameObject);
         Bind(progress, "_track", track);
         BindArray(progress, "_segments", segments);
         Bind(progress, "_teamMarker", team);
+        Bind(progress, "_teamIcons", teamPeople);
         BindArray(progress, "_teamMembers", teamIcons);
         Bind(progress, "_enemyMarker", enemy);
+        Bind(progress, "_enemyIcon", enemyIcon);
         Bind(progress, "_enemyText", enemyText);
         Bind(progress, "_goalText", goalText);
-        Bind(progress, "_warning", warning);
+        Bind(progress, "_warning", null);
+
         var mic = Child(content, "Microphone");
-        Place(mic, 0.025f, 0.90f, 0.24f, 0.065f);
-        var icon = ImageAt(mic, "Icon", 0, 0, 0.13f, 1, "Common/UI_Mic_Off");
-        var gauge = ImageAt(mic, "Gauge", 0.16f, 0.21f, 0.62f, 0.58f, "HUD/HUDVoiceBackground", Color.white, false);
-        var fill = ImageAt(gauge.transform, "Fill", 0, 0, 0, 1, "HUD/HUDVoiceFill", Color.white, false);
-        var value = TextAt(mic, "Value", "OFF", 28, 0.80f, 0, 0.20f, 1);
+        Place(mic, 0, 0, 1, 1);
+        var icon = ArtPx(mic, "MicIcon", 64, 935, 87, 113, "Common/UI_Mic_Off");
+        var passionBackground = ArtPx(mic, "PassionBackground", 1748, 897, 120, 146, "HUD/HUDVoiceBackground");
+        var passionFill = ArtAt(mic, "PassionFill", 1748f / 1920, 897f / 1080, 120f / 1920, 146f / 1080,
+            "HUD/HUDVoiceFill", Color.white, true, "HUD/HUDVoiceBackground");
+        passionFill.type = Image.Type.Filled;
+        passionFill.fillMethod = Image.FillMethod.Vertical;
+        passionFill.fillOrigin = (int)Image.OriginVertical.Bottom;
+        passionFill.fillAmount = 0;
+        Record(passionFill);
+        var value = TextPx(mic, "Value", "0%", 29, 1720, 1041, 178, 34);
+        value.fontStyle = FontStyles.Bold;
         var micView = Add<MicrophoneStatusView>(mic.gameObject);
         Bind(micView, "_icon", icon);
         Bind(micView, "_onSprite", SpriteFor("Common/UI_Mic_On"));
         Bind(micView, "_offSprite", SpriteFor("Common/UI_Mic_Off"));
-        Bind(micView, "_fill", Rect(fill));
+        Bind(micView, "_fill", null);
+        Bind(micView, "_passionFill", passionFill);
         Bind(micView, "_value", value);
+        var core = CoreBounds("HUD/HUDVoiceBackground");
+        var so = new SerializedObject(micView);
+        so.FindProperty("_fillMin").floatValue = core.yMin;
+        so.FindProperty("_fillMax").floatValue = core.yMax;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        Record(micView);
         content.gameObject.SetActive(false); Record(content.gameObject);
         BuildGimmick(root);
     }
@@ -710,30 +1107,36 @@ public static class UIBuilder
 
     private static void BuildGimmick(GameObject root)
     {
-        var panel = Child(root.transform, "UI206GimmickPanel");
-        Place(panel, 0.34f, 0.18f, 0.45f, 0.29f);
-        ImageAt(panel, "Background", 0, 0, 1, 1, "Gimmick/Gimmick_Background", Color.white, false);
-        ImageAt(panel, "Frame", 0, 0, 1, 1, "Gimmick/Gimmick_Frame", Color.white, false);
-        ImageAt(panel, "LeftConditionFrame", 0.10f, 0.10f, 0.22f, 0.15f, "Gimmick/Gimmick_ConditionFrame_L", Color.white, false);
-        ImageAt(panel, "RightConditionFrame", 0.70f, 0.10f, 0.22f, 0.15f, "Gimmick/Gimmick_ConditionFrame_R", Color.white, false);
-        ImageAt(panel, "Decoration", 0.75f, 0.73f, 0.16f, 0.12f, "Gimmick/Gimmick_Decoration");
-        var condition = TextAt(panel, "Condition", "", 62, 0.24f, 0.28f, 0.65f, 0.48f);
+        var safe = Child(root.transform, "UI206GimmickSafeArea");
+        Place(safe, 0, 0, 1, 1);
+        FitDesignArea(safe);
+        var panel = Child(safe, "UI206GimmickPanel");
+        Place(panel, 0.32f, 0.16f, 0.36f, 0.26f);
+        ArtAt(panel, "Background", 0, 0, 1, 1, "Gimmick/Gimmick_Background", Color.white, false, "Gimmick/Gimmick_Frame");
+        ArtAt(panel, "Frame", 0, 0, 1, 1, "Gimmick/Gimmick_Frame", Color.white, false);
+        ArtAt(panel, "LeftConditionFrame", 0.08f, 0.13f, 0.24f, 0.07f, "Gimmick/Gimmick_ConditionFrame_L", Color.white, false);
+        ArtAt(panel, "RightConditionFrame", 0.68f, 0.13f, 0.24f, 0.07f, "Gimmick/Gimmick_ConditionFrame_R", Color.white, false);
+        ArtAt(panel, "Decoration", 0.77f, 0.80f, 0.15f, 0.09f, "Gimmick/Gimmick_Decoration");
+        var condition = TextAt(panel, "Condition", "", 88, 0.12f, 0.24f, 0.76f, 0.37f);
         condition.richText = true;
-        condition.fontSizeMin = 14f;
-        var state = TextAt(panel, "State", "", 24, 0.34f, 0.11f, 0.32f, 0.13f, Cyan);
+        condition.fontStyle = FontStyles.Bold;
+        condition.fontSizeMin = 26f;
+        var detail = TextAt(panel, "Details", "", 38, 0.12f, 0.60f, 0.76f, 0.15f, White);
+        var progressText = TextAt(panel, "Progress", "", 46, 0.12f, 0.73f, 0.76f, 0.15f, White);
+        progressText.fontStyle = FontStyles.Bold;
         var people = new Image[4];
         for (int i = 0; i < people.Length; i++)
-            people[i] = ImageAt(panel, "Person" + i, 0.11f + i * 0.044f, 0.10f, 0.040f, 0.11f, "Gimmick/Gimmick_Person");
-        var exclamation = ImageAt(panel, "Exclamation", 0.77f, 0.10f, 0.038f, 0.11f, "Gimmick/Gimmick_Exclamation");
-        ImageAt(exclamation.transform, "Second", 1.1f, 0, 1, 1, "Gimmick/Gimmick_Exclamation");
-        ImageAt(exclamation.transform, "Third", 2.2f, 0, 1, 1, "Gimmick/Gimmick_Exclamation");
-        var check = ImageAt(panel, "Check", 0.36f, 0.27f, 0.28f, 0.43f, "Gimmick/Gimmick_Check",
+            people[i] = ArtAt(panel, "Person" + i, 0.105f + i * 0.048f, 0.063f, 0.046f, 0.12f, "Gimmick/Gimmick_Person");
+        var exclamation = ImageAt(panel, "ExclamationGroup", 0.74f, 0.055f, 0.15f, 0.13f, null, Color.clear, false);
+        for (int i = 0; i < 3; i++)
+            ArtAt(exclamation.transform, "Mark" + i, i / 3f, 0, 0.28f, 1, "Gimmick/Gimmick_Exclamation");
+        var check = ArtAt(panel, "Check", 0.31f, 0.24f, 0.38f, 0.46f, "Gimmick/Gimmick_Check",
             new Color(0.42f, 1f, 0.75f));
         var volume = Child(panel, "Volume");
-        Place(volume, 0.09f, 0.26f, 0.12f, 0.58f);
-        var volumeFrame = ImageAt(volume, "Frame", 0, 0, 1, 0.84f, "Gimmick/Volume_Frame", Color.white, false);
+        Place(volume, 0.095f, 0.25f, 0.115f, 0.60f);
+        var volumeFrame = ImageAt(volume, "Frame", 0, 0, 1, 0.85f, "Gimmick/Volume_Frame", Color.white, false);
         var volumeTrack = Child(volumeFrame.transform, "Track");
-        Place(volumeTrack, 0.14f, 0.06f, 0.72f, 0.88f);
+        Place(volumeTrack, 0.12f, 0.055f, 0.76f, 0.89f);
         var volumeFill = ImageAt(volumeTrack, "Fill", 0, 0, 1, 1, "Gimmick/Volume_Fill", Color.white, false);
         volumeFill.type = Image.Type.Filled;
         volumeFill.fillMethod = Image.FillMethod.Vertical;
@@ -741,23 +1144,27 @@ public static class UIBuilder
         volumeFill.fillAmount = 0;
         Record(volumeFill);
         for (int i = 1; i < 6; i++)
-            ImageAt(volumeTrack, "Divider" + i, 0, i / 6f - 0.007f, 1, 0.014f, null,
-                new Color(0.06f, 0.07f, 0.09f), false);
-        var threshold = ImageAt(volumeTrack, "Threshold", 0, 0, 1, 0.05f, "Gimmick/Volume_Threshold");
-        var thresholdRect = Rect(threshold);
-        thresholdRect.anchorMin = thresholdRect.anchorMax = new Vector2(0.5f, 0.75f);
-        thresholdRect.sizeDelta = new Vector2(62f, 18f);
+            ImageAt(volumeTrack, "Divider" + i, 0, i / 6f - 0.012f, 1, 0.024f, null,
+                new Color(0.045f, 0.052f, 0.067f), false);
+        var threshold = ArtAt(volumeTrack, "Threshold", 0, 0, 1, 1, "Gimmick/Volume_Threshold");
+        var thresholdRect = ArtSlot(threshold);
+        thresholdRect.anchorMin = thresholdRect.anchorMax = new Vector2(0.0f, 0.75f);
+        thresholdRect.pivot = new Vector2(0.31f, 0.5f);
+        thresholdRect.sizeDelta = new Vector2(105f, 23f);
         thresholdRect.anchoredPosition = Vector2.zero;
         Record(thresholdRect);
-        var volumeText = TextAt(volume, "Value", "0%", 24, 0, 0.84f, 1, 0.16f);
+        var volumeText = TextAt(volume, "Value", "0%", 26, 0, 0.86f, 1, 0.14f);
+        var segmentRow = Child(panel, "Segments");
+        Place(segmentRow, 0.24f, 0.88f, 0.52f, 0.045f);
         var counts = new Image[10];
         for (int i = 0; i < counts.Length; i++)
-            counts[i] = ImageAt(panel, "Count" + i, 0.25f + i * 0.049f, 0.77f, 0.045f, 0.055f,
+            counts[i] = ImageAt(segmentRow, "Count" + i, i * 0.10f, 0, 0.088f, 1,
                 "Gimmick/Gimmick_HorizontalSegment", Color.white, false);
         var view = Add<GimmickPanelView>(root);
         Bind(view, "_panel", panel);
         Bind(view, "_conditionText", condition);
-        Bind(view, "_stateText", state);
+        Bind(view, "_stateText", detail);
+        Bind(view, "_progressText", progressText);
         Bind(view, "_volumeRoot", volume.gameObject);
         Bind(view, "_volumeFill", volumeFill);
         Bind(view, "_volumeTrack", volumeTrack);
@@ -767,6 +1174,7 @@ public static class UIBuilder
         BindArray(view, "_segments", counts);
         Bind(view, "_exclamation", exclamation);
         Bind(view, "_check", check);
+        Bind(view, "_checkSlot", ArtSlot(check));
         panel.gameObject.SetActive(false); Record(panel.gameObject);
     }
 
@@ -783,28 +1191,49 @@ public static class UIBuilder
         var gimmick = FindOne<GimmickPanelView>(scene);
         var calibration = FindOne<VoiceCalibrationPanel>(scene);
         Ref<Button>(title, "_createButton"); Ref<Button>(title, "_joinButton"); Ref<Button>(title, "_settingsButton");
-        Ref<TMP_InputField>(title, "_joinCodeInput");
+        Ref<TMP_InputField>(title, "_joinCodeInput"); Ref<GameObject>(title, "_joinPanel"); Ref<Button>(title, "_openJoinButton"); Ref<Button>(title, "_closeJoinButton");
         Ref<Button>(lobby, "_startButton"); Ref<Button>(lobby, "_copyButton"); Ref<Button>(lobby, "_leaveButton");
         Ref<TMP_InputField>(lobby, "_playerNameInput"); Ref<Button>(lobby, "_registerNameButton");
         Ref<Button>(lobby, "_openRulesButton"); Ref<Slider>(lobby, "_sectionSlider");
         Ref<CharacterPreviewView>(lobby, "_characterPreview");
-        CheckArray(lobby, "_memberTexts", 4); CheckArray(lobby, "_memberColors", 4);
+        CheckArray(lobby, "_memberTexts", 4); CheckArray(lobby, "_memberColors", 4); CheckArray(lobby, "_memberRoleTexts", 4);
+        Ref<GameObject>(lobby, "_personalPanel"); Ref<GameObject>(lobby, "_registrationPanel");
+        var calibrationRoot = Ref<GameObject>(lobby, "_calibrationPanel");
+        Require(calibrationRoot.GetComponent<CanvasGroup>() != null && calibrationRoot.activeSelf,
+            "声量調整の初期化または表示切り替え設定が不足");
+        Ref<Button>(lobby, "_openPersonalButton"); Ref<Button>(lobby, "_closePersonalButton");
         Ref<Slider>(settings, "_thresholdSlider"); Ref<Slider>(settings, "_volumeSlider");
         Ref<RectTransform>(settings, "_micBarFill"); Ref<Button>(settings, "_backButton");
+        Ref<TMP_Text>(settings, "_thresholdValue"); Ref<TMP_Text>(settings, "_volumeValue"); Ref<TMP_Text>(settings, "_micValue");
         Ref<Slider>(calibration, "_minSlider"); Ref<Slider>(calibration, "_maxSlider"); Ref<RectTransform>(calibration, "_gaugeFill");
         Ref<TMP_Text>(result, "_styledResultText"); Ref<Button>(result, "_restartButton");
+        Ref<Image>(result, "_resultAccent"); Ref<Image>(result, "_resultIcon");
+        Ref<Sprite>(result, "_successSprite"); Ref<Sprite>(result, "_failureSprite");
         Ref<Button>(result, "_titleButton"); Ref<Button>(result, "_leaveButton");
         Ref<RectTransform>(progress, "_track"); Ref<RectTransform>(progress, "_teamMarker");
-        Ref<RectTransform>(progress, "_enemyMarker"); CheckArray(progress, "_segments", 24);
+        Ref<RectTransform>(progress, "_enemyMarker"); Ref<RectTransform>(progress, "_enemyIcon"); Ref<RectTransform>(progress, "_teamIcons"); CheckArray(progress, "_segments", 24);
         CheckArray(progress, "_teamMembers", 4);
         foreach (var status in microphones) { Ref<Sprite>(status, "_onSprite"); Ref<Sprite>(status, "_offSprite"); Ref<Image>(status, "_icon"); }
-        Ref<RectTransform>(mic, "_fill");
+        var passion = Ref<Image>(mic, "_passionFill");
+        Require(passion.type == Image.Type.Filled && passion.fillMethod == Image.FillMethod.Vertical &&
+            passion.fillOrigin == (int)Image.OriginVertical.Bottom, "パッションゲージが縦型ではありません");
         Ref<RectTransform>(gimmick, "_panel"); Ref<TMP_Text>(gimmick, "_conditionText");
+        Ref<TMP_Text>(gimmick, "_progressText"); Ref<RectTransform>(gimmick, "_checkSlot");
         Ref<Image>(gimmick, "_volumeFill"); Ref<RectTransform>(gimmick, "_threshold");
         CheckArray(gimmick, "_people", 4); CheckArray(gimmick, "_segments", 10);
         var previews = scene.GetRootGameObjects().SelectMany(x => x.GetComponentsInChildren<CharacterPreviewView>(true)).ToArray();
         Require(previews.Length == 2, "主人公プレビューが重複または不足");
+        var backdrops = scene.GetRootGameObjects().SelectMany(x => x.GetComponentsInChildren<MenuBackdropView>(true)).ToArray();
+        Require(backdrops.Length == 2, "メニュー専用背景が重複または不足");
+        foreach (var backdrop in backdrops) { Ref<GameObject>(backdrop, "_corridor"); Ref<RawImage>(backdrop, "_image"); }
         foreach (var preview in previews) { Ref<GameObject>(preview, "_model"); Ref<RuntimeAnimatorController>(preview, "_controller"); CheckArray(preview, "_slots", 4); }
+        foreach (var owner in new Component[] { title, lobby, settings, result })
+        {
+            var screenPanel = Ref<GameObject>(owner, "_panel");
+            var aspect = screenPanel.GetComponent<AspectRatioFitter>();
+            Require(aspect != null && aspect.enabled && Mathf.Abs(aspect.aspectRatio - 1920f / 1080f) < 0.001f,
+                owner.name + ": 16:9基準レイアウトが未設定");
+        }
         foreach (var owner in new Component[] { title, lobby, settings, result, progress })
         {
             foreach (var item in owner.GetComponentsInChildren<Transform>(true))
