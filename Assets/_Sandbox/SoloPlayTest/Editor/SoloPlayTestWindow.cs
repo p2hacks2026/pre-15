@@ -32,6 +32,9 @@ public sealed class SoloPlayTestWindow : EditorWindow
     private string _message = "";
     private bool _operationRunning;
     private Vector2 _scroll;
+    private RunnerNetworkSync.SoloPlacementMode _placementMode;
+    private HashSet<string> _placementKeys;
+    private string _placementMessage = "";
 
     [MenuItem("Tools/Solo Play Test/Debug Window")]
     public static void Open() => GetWindow<SoloPlayTestWindow>("Solo Play Test");
@@ -39,6 +42,7 @@ public sealed class SoloPlayTestWindow : EditorWindow
     private void OnEnable()
     {
         LoadPresets();
+        LoadPlacementSettings();
         _editingPresets = false;
         _pauseKeyHeld = false;
     }
@@ -60,6 +64,13 @@ public sealed class SoloPlayTestWindow : EditorWindow
         {
             EditorGUILayout.HelpBox("Create or Update Scene でシーンを生成し、Playしてから操作してください。発話の事前登録もできます。", MessageType.Info);
             _scroll = EditorGUILayout.BeginScrollView(_scroll);
+            Scene editScene = SceneManager.GetActiveScene();
+            RunnerNetworkSync editNetwork = editScene.IsValid()
+                ? editScene.GetRootGameObjects()
+                    .SelectMany(root => root.GetComponentsInChildren<RunnerNetworkSync>(true))
+                    .FirstOrDefault(item => item.IsSoloScene(editScene))
+                : null;
+            DrawPlacementSettings(editNetwork);
             DrawPresets(null, false);
             EditorGUILayout.EndScrollView();
             return;
@@ -80,6 +91,8 @@ public sealed class SoloPlayTestWindow : EditorWindow
         EditorGUILayout.LabelField("状態", network.StatusMessage);
         EditorGUILayout.LabelField("距離", $"{network.Distance:F1} m");
         bool busy = network.IsStarting || _operationRunning;
+        using (new EditorGUI.DisabledScope(busy))
+            DrawPlacementSettings(network);
         using (new EditorGUI.DisabledScope(busy || network.IsConnected))
             _playerCount = EditorGUILayout.IntSlider("プレイヤー人数", _playerCount, 2, 4);
         using (new EditorGUI.DisabledScope(busy))
@@ -250,6 +263,86 @@ public sealed class SoloPlayTestWindow : EditorWindow
     {
         state.background = texture;
         state.textColor = text;
+    }
+
+    private void LoadPlacementSettings()
+    {
+        _placementMode = RunnerNetworkSync.LoadSoloPlacementMode();
+        _placementKeys = new HashSet<string>(RunnerNetworkSync.LoadSoloPlacementKeys());
+        _placementMessage = "";
+    }
+
+    private void SavePlacementSettings(RunnerNetworkSync network)
+    {
+        var indices = new List<int>();
+        var entries = network.SoloPlacementEntries;
+        for (int i = 0; i < entries.Count; i++)
+            if (_placementKeys.Contains(RunnerNetworkSync.GetSoloPlacementKey(entries[i]))) indices.Add(i);
+        if (!network.TrySetSoloPlacement(_placementMode, indices))
+        {
+            _placementMessage = "保存できませんでした。候補を1種類以上選択し、設定を確認してください。";
+            return;
+        }
+        LoadPlacementSettings();
+        _placementMessage = "保存しました。次回の開始・リスタートで反映します。";
+    }
+
+    private void DrawPlacementSettings(RunnerNetworkSync network)
+    {
+        if (_placementKeys == null) LoadPlacementSettings();
+        EditorGUILayout.LabelField("ギミック配置", EditorStyles.boldLabel);
+        if (network == null)
+        {
+            EditorGUILayout.HelpBox("ソロ検証用シーンを開くと配置設定を変更できます。", MessageType.Info);
+            return;
+        }
+
+        var entries = network.SoloPlacementEntries;
+        if (entries.Count == 0)
+        {
+            EditorGUILayout.HelpBox("配置候補が登録されていません。", MessageType.Warning);
+            return;
+        }
+
+        int mode = EditorGUILayout.Popup("配置方式", (int)_placementMode,
+            new[] { "ランダム配置", "全種類配置", "指定配置" });
+        _placementMode = (RunnerNetworkSync.SoloPlacementMode)mode;
+        if (_placementMode == RunnerNetworkSync.SoloPlacementMode.Selected)
+        {
+            EditorGUILayout.BeginHorizontal();
+            if (DrawButton("全選択"))
+                _placementKeys = new HashSet<string>(entries.Select(RunnerNetworkSync.GetSoloPlacementKey)
+                    .Where(key => key.Length > 0));
+            if (DrawButton("全解除")) _placementKeys.Clear();
+            EditorGUILayout.EndHorizontal();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                GimmickSpawnEntry entry = entries[i];
+                string key = RunnerNetworkSync.GetSoloPlacementKey(entry);
+                using (new EditorGUI.DisabledScope(key.Length == 0))
+                {
+                    bool selected = EditorGUILayout.ToggleLeft(entry != null ? entry.Name : "未設定",
+                        _placementKeys.Contains(key));
+                    if (selected) _placementKeys.Add(key);
+                    else _placementKeys.Remove(key);
+                }
+            }
+            int count = entries.Count(entry => _placementKeys.Contains(RunnerNetworkSync.GetSoloPlacementKey(entry)));
+            EditorGUILayout.LabelField("選択数", count.ToString());
+            if (count != _placementKeys.Count)
+                EditorGUILayout.HelpBox("保存された候補に変更があります。選択を確認して保存し直してください。", MessageType.Warning);
+        }
+        else if (_placementMode == RunnerNetworkSync.SoloPlacementMode.All)
+            EditorGUILayout.LabelField("配置候補数", entries.Count.ToString());
+
+        using (new EditorGUI.DisabledScope(_placementMode == RunnerNetworkSync.SoloPlacementMode.Selected &&
+            !entries.Any(entry => _placementKeys.Contains(RunnerNetworkSync.GetSoloPlacementKey(entry)))))
+        {
+            if (DrawButton("配置設定を保存")) SavePlacementSettings(network);
+        }
+        if (!string.IsNullOrEmpty(_placementMessage)) EditorGUILayout.HelpBox(_placementMessage, MessageType.Info);
+        EditorGUILayout.LabelField("保存済みの設定は次回の開始・リスタートに反映されます。", EditorStyles.wordWrappedMiniLabel);
+        EditorGUILayout.Space();
     }
 
     private void LoadPresets()

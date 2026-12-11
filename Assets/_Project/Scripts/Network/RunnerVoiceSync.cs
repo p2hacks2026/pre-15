@@ -225,6 +225,20 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             _spawner.TryGeneratePlan(colorSlots, FixedPositions, roundId, out plan, out error);
     }
 
+#if UNITY_EDITOR
+    public IReadOnlyList<GimmickSpawnEntry> SoloPlacementEntries =>
+        _spawner != null ? _spawner.SoloPlacementEntries : Array.Empty<GimmickSpawnEntry>();
+
+    public bool TryGenerateSoloPlan(IReadOnlyList<int> colorSlots, IReadOnlyList<int> entryIndices,
+        ulong roundId, out GimmickPlacementPlan plan, out string error)
+    {
+        plan = null;
+        error = "ランダム配置が設定されていません";
+        return _isConfigured && _spawner != null &&
+            _spawner.TryGenerateSoloPlan(colorSlots, FixedPositions, entryIndices, roundId, out plan, out error);
+    }
+#endif
+
     /// <summary>受け取った計画が使えるか確認する。</summary>
     public bool ValidatePlan(GimmickPlacementPlan plan, out string error)
     {
