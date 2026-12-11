@@ -41,7 +41,9 @@ public class GimmickSpeechCondition : GimmickConditionNode
     public static bool SameColor(Color a, Color b) =>
         Mathf.Abs(a.r - b.r) < 0.01f && Mathf.Abs(a.g - b.g) < 0.01f && Mathf.Abs(a.b - b.b) < 0.01f;
 
-    public override bool Matches(in GimmickContext context, GimmickEvaluationContext shared, out string reason)
+    internal const string VolumeMismatchReason = "声量が条件を満たしません";
+
+    internal bool MatchesSpeakerAndWord(in GimmickContext context, GimmickEvaluationContext shared, out string reason)
     {
         reason = null;
         if (context.Speaker == null) { reason = "話者が不明です"; return false; }
@@ -69,10 +71,16 @@ public class GimmickSpeechCondition : GimmickConditionNode
             (_position == PositionMode.Leader ? leader != context.Speaker : leader == context.Speaker)))
         { reason = "列の位置が違います"; return false; }
 
+        return true;
+    }
+
+    public override bool Matches(in GimmickContext context, GimmickEvaluationContext shared, out string reason)
+    {
+        if (!MatchesSpeakerAndWord(context, shared, out reason)) return false;
         float percent = context.Passion * 100f;
         bool isLoud = percent >= context.LoudThresholdPercent;
         if ((_volume == VolumeRequirement.Loud && !isLoud) || (_volume == VolumeRequirement.Normal && isLoud))
-        { reason = "声量が条件を満たしません"; return false; }
+        { reason = VolumeMismatchReason; return false; }
         return true;
     }
 
