@@ -400,6 +400,13 @@ public class VoskKeywordRecognizer
     }
 
     /// <summary>限定する言葉から Vosk の文法（JSON）を作る。モデルの語彙にない言い方は警告して外す。</summary>
+    /// <summary>認識時と同じ単語分割で、指定の語彙を使えるか検証する。</summary>
+    public static bool CanRecognizePhrase(IntPtr model, string word)
+    {
+        string normalized = RemoveIgnoredCharacters(word);
+        return model != IntPtr.Zero && normalized.Length != 0 && TokenizePhrase(model, normalized) != null;
+    }
+
     private string BuildGrammar(IntPtr model)
     {
         if (VoskNative.vosk_model_find_word(model, UnknownWord) <= 0)

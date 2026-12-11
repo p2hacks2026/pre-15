@@ -87,6 +87,38 @@ public class VoiceAbilityInput : MonoBehaviour
         }
     }
 
+    /// <summary>認識器を開始する前に、確定した語彙へ差し替える。</summary>
+    public bool SetRecognitionWords(IReadOnlyList<string> words)
+    {
+        if (_recognizer != null || words == null) return false;
+        _extraWords.Clear();
+        AddExtraWords(words);
+        return true;
+    }
+
+    /// <summary>マイクを起動せず、認識と同じモデルで名前を検証する。</summary>
+    public System.Threading.Tasks.Task<bool> CanRegisterWordAsync(string word)
+    {
+        if (_settings == null) return System.Threading.Tasks.Task.FromResult(false);
+        string modelPath = Path.Combine(Application.streamingAssetsPath, _settings.ModelFolderName);
+        return System.Threading.Tasks.Task.Run(() =>
+        {
+            IntPtr model = IntPtr.Zero;
+            try
+            {
+                if (!File.Exists(Path.Combine(modelPath, "graph", "HCLr.fst")) ||
+                    !File.Exists(Path.Combine(modelPath, "graph", "Gr.fst")) ||
+                    File.Exists(Path.Combine(modelPath, "graph", "HCLG.fst"))) return false;
+                model = VoskNative.vosk_model_new(modelPath);
+                return VoskKeywordRecognizer.CanRecognizePhrase(model, word);
+            }
+            finally
+            {
+                if (model != IntPtr.Zero) VoskNative.vosk_model_free(model);
+            }
+        });
+    }
+
     private void Start()
     {
         if (_microphone == null) _microphone = GetComponent<MicrophoneSource>();
