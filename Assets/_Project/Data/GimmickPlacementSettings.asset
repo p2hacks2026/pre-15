@@ -23,7 +23,7 @@ MonoBehaviour:
     _colorNodeId: -1
   - _name: Door_Shout
     _prefab: {fileID: 443364633076294167, guid: cd8d1449b8d6eba458515b25aa9a99bc, type: 3}
-    _weight: 1
+    _weight: 100
     _maxCount: 0
     _words: []
     _usePlayerColor: 0

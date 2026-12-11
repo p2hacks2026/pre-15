@@ -134,7 +134,7 @@ MonoBehaviour:
   _gimmickId: 0
   _trackPosition: 0
   _conditionRoot:
-    rid: 1478469554348752967
+    rid: 6466434842773684295
   _train: {fileID: 0}
   _leaderSwitch: {fileID: 0}
   _voiceInput: {fileID: 0}
@@ -142,7 +142,7 @@ MonoBehaviour:
   references:
     version: 2
     RefIds:
-    - rid: 1478469554348752967
+    - rid: 6466434842773684295
       type: {class: GimmickSpeechCondition, ns: , asm: Assembly-CSharp}
       data:
         _requiredCount: 1
