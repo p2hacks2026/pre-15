@@ -17,7 +17,6 @@ public sealed class RunnerAnimationSetup : EditorWindow
     private const string TestPrefabPath = TestFolder + "/Runner_Mvp.prefab";
     private const string TestControllerPath = TestFolder + "/RunnerAnimator.controller";
     private const string TestScenePath = TestFolder + "/PlayerAnimationTest.unity";
-    private const string ColorMaterialPath = "Assets/_Project/Art/Materials/M_Mvp_Member1.mat";
     private const string VisualName = "Player_01";
     private const string MarkerName = "ColorMarker";
     private const string ParameterName = "IsRunning";
@@ -27,7 +26,8 @@ public sealed class RunnerAnimationSetup : EditorWindow
     [SerializeField] private float _height = 2f;
     [SerializeField] private float _rotationY = 90f;
     [SerializeField] private float _transition = 0.15f;
-    [SerializeField] private int _colorRendererIndex = -1;
+    [SerializeField] private Material[] _colorMaterials = Array.Empty<Material>();
+    private Vector2 _scroll;
 
     [MenuItem("Tools/Player Animation Setup")]
     public static void Open() => GetWindow<RunnerAnimationSetup>("Player Animation Setup");
@@ -61,7 +61,73 @@ public sealed class RunnerAnimationSetup : EditorWindow
         model.GetComponentsInChildren<Renderer>(true)
             .Where(renderer => renderer is MeshRenderer || renderer is SkinnedMeshRenderer).ToArray();
 
+    private static Material[] GetModelMaterials(GameObject model) =>
+        GetModelRenderers(model).SelectMany(renderer => renderer.sharedMaterials)
+            .Where(material => material != null).Distinct()
+            .OrderBy(material => material.name, StringComparer.Ordinal).ToArray();
+
+    private static bool TryGetMaterialColor(Material material, out Color color)
+    {
+        color = Color.white;
+        if (material == null) return false;
+        if (material.HasProperty("_BaseColor")) color = material.GetColor("_BaseColor");
+        else if (material.HasProperty("_Color")) color = material.GetColor("_Color");
+        else return false;
+        return true;
+    }
+
+    private static bool IsRedMaterial(Material material)
+    {
+        if (!TryGetMaterialColor(material, out Color color)) return false;
+        return color.r > 0.15f && color.r > color.g * 1.4f && color.r > color.b * 1.4f;
+    }
+
+    private void DrawColorMaterials(GameObject model)
+    {
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("担当色に変更するマテリアル", EditorStyles.boldLabel);
+        if (model == null) return;
+        Material[] materials = GetModelMaterials(model);
+        _colorMaterials = (_colorMaterials ?? Array.Empty<Material>())
+            .Where(material => materials.Contains(material) && TryGetMaterialColor(material, out _)).Distinct().ToArray();
+
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            if (GUILayout.Button("赤系を選択")) _colorMaterials = materials.Where(IsRedMaterial).ToArray();
+            if (GUILayout.Button("選択解除")) _colorMaterials = Array.Empty<Material>();
+        }
+
+        foreach (Material material in materials)
+        {
+            bool supported = TryGetMaterialColor(material, out Color color);
+            bool selected = _colorMaterials.Contains(material);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                Rect swatch = GUILayoutUtility.GetRect(18f, 18f, GUILayout.Width(18f));
+                EditorGUI.DrawRect(swatch, color);
+                using (new EditorGUI.DisabledScope(!supported))
+                {
+                    bool next = EditorGUILayout.ToggleLeft(material.name, selected, GUILayout.MinWidth(100f));
+                    if (next != selected)
+                        _colorMaterials = next ? _colorMaterials.Append(material).ToArray() :
+                            _colorMaterials.Where(item => item != material).ToArray();
+                }
+                using (new EditorGUI.DisabledScope(true))
+                    EditorGUILayout.ObjectField(material, typeof(Material), false, GUILayout.Width(90f));
+            }
+        }
+        EditorGUILayout.LabelField("選択数: " + _colorMaterials.Length);
+        EditorGUILayout.HelpBox("赤い部分に使われているマテリアルだけを選んでください。色見本はマテリアルのベース色です。テクスチャによる赤色は自動判定できません。", MessageType.Info);
+    }
+
     private void OnGUI()
+    {
+        _scroll = EditorGUILayout.BeginScrollView(_scroll);
+        try { DrawSetupGUI(); }
+        finally { EditorGUILayout.EndScrollView(); }
+    }
+
+    private void DrawSetupGUI()
     {
         GameObject model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
         AnimationClip[] clips = GetClips();
@@ -76,14 +142,10 @@ public sealed class RunnerAnimationSetup : EditorWindow
         _rotationY = EditorGUILayout.FloatField("Rotation Y", _rotationY);
         _transition = Mathf.Clamp(EditorGUILayout.FloatField("Transition (s)", _transition), 0f, 1f);
 
-        Renderer[] renderers = model != null ? GetModelRenderers(model) : Array.Empty<Renderer>();
-        string[] colorOptions = new[] { "足元の色マーカー（モデルの色を維持）" }.Concat(
-            renderers.Select((renderer, index) => (index + 1) + ": " +
-                AnimationUtility.CalculateTransformPath(renderer.transform, model.transform))).ToArray();
-        _colorRendererIndex = EditorGUILayout.Popup("担当色の表示先",
-            Mathf.Clamp(_colorRendererIndex + 1, 0, colorOptions.Length - 1), colorOptions) - 1;
+        DrawColorMaterials(model);
 
-        bool valid = model != null && _idle != null && _run != null && _idle != _run;
+        bool valid = model != null && _idle != null && _run != null && _idle != _run &&
+            _colorMaterials != null && _colorMaterials.Length > 0;
         using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode || !valid))
         {
             if (GUILayout.Button("検証環境を生成 / 更新")) RunSafely(CreateTestEnvironment);
@@ -122,7 +184,7 @@ public sealed class RunnerAnimationSetup : EditorWindow
             throw new InvalidOperationException("検証用Prefabを複製できません。");
 
         AnimatorController controller = SetupAnimatorController(TestControllerPath, _idle, _run, _transition);
-        SetupPlayerPrefab(TestPrefabPath, controller, _colorRendererIndex, null, null);
+        SetupPlayerPrefab(TestPrefabPath, controller, _colorMaterials, null);
 
         Scene source = EditorSceneManager.OpenScene(ProductionScenePath, OpenSceneMode.Single);
         if (!EditorSceneManager.SaveScene(source, TestScenePath, true))
@@ -212,11 +274,16 @@ public sealed class RunnerAnimationSetup : EditorWindow
         EditorUtility.SetDirty(state);
     }
 
-    private void SetupPlayerPrefab(string prefabPath, AnimatorController controller, int colorRendererIndex,
-        Transform savedPose, Transform savedMarker)
+    private void SetupPlayerPrefab(string prefabPath, AnimatorController controller, Material[] colorMaterials,
+        Transform savedPose)
     {
         GameObject sourceModel = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
         if (sourceModel == null) throw new InvalidOperationException("主人公FBXが見つかりません。");
+        Material[] availableMaterials = GetModelMaterials(sourceModel);
+        if (colorMaterials == null || colorMaterials.Length == 0 ||
+            colorMaterials.Any(material => material == null || !availableMaterials.Contains(material) ||
+                !TryGetMaterialColor(material, out _)))
+            throw new InvalidOperationException("有効な担当色マテリアルを選択してください。");
         GameObject root = PrefabUtility.LoadPrefabContents(prefabPath);
         try
         {
@@ -231,10 +298,6 @@ public sealed class RunnerAnimationSetup : EditorWindow
             }
             // 既存ルートとModelのTransformは残し、仮表示だけを取り除く。
             MeshRenderer oldRenderer = wrapper.GetComponent<MeshRenderer>();
-            Material colorMaterial = oldRenderer != null ? oldRenderer.sharedMaterial : null;
-            if (colorMaterial == null) colorMaterial = AssetDatabase.LoadAssetAtPath<Material>(ColorMaterialPath);
-            if (colorRendererIndex < 0 && colorMaterial == null)
-                throw new InvalidOperationException("担当色用の既存マテリアルがありません。");
             if (oldRenderer != null) DestroyImmediate(oldRenderer);
             MeshFilter oldFilter = wrapper.GetComponent<MeshFilter>();
             if (oldFilter != null) DestroyImmediate(oldFilter);
@@ -255,8 +318,8 @@ public sealed class RunnerAnimationSetup : EditorWindow
             pose.localScale = Vector3.one;
 
             Renderer[] renderers = GetModelRenderers(visual);
-            if (renderers.Length == 0 || colorRendererIndex >= renderers.Length)
-                throw new InvalidOperationException("モデルのRendererまたは担当色の表示先を確認してください。");
+            if (renderers.Length == 0)
+                throw new InvalidOperationException("モデルのRendererを確認してください。");
             if (savedPose != null) CopyLocalPose(savedPose, pose);
             else
             {
@@ -278,27 +341,24 @@ public sealed class RunnerAnimationSetup : EditorWindow
             PrefabUtility.RecordPrefabInstancePropertyModifications(animator);
             PrefabUtility.RecordPrefabInstancePropertyModifications(pose);
 
-            Renderer colorTarget;
-            if (colorRendererIndex >= 0) colorTarget = renderers[colorRendererIndex];
-            else
-            {
-                // 全身の着色で元のデザインを壊さないため、足元に独立した色表示を用意する。
-                GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                marker.name = MarkerName;
-                marker.transform.SetParent(wrapper, false);
-                marker.transform.localPosition = new Vector3(0f, 0.025f, 0f);
-                marker.transform.localScale = new Vector3(0.65f, 0.025f, 0.65f);
-                if (savedMarker != null) CopyLocalPose(savedMarker, marker.transform);
-                Collider collider = marker.GetComponent<Collider>();
-                if (collider != null) DestroyImmediate(collider);
-                colorTarget = marker.GetComponent<Renderer>();
-                colorTarget.sharedMaterial = colorMaterial;
-            }
+            // 選択したマテリアルを使う全Rendererを対象にする。着色は実行時にスロット単位で行う。
+            Renderer[] colorTargets = renderers.Where(renderer =>
+                renderer.sharedMaterials.Any(material => material != null && colorMaterials.Contains(material))).ToArray();
+            if (colorTargets.Length == 0 || colorMaterials.Any(material =>
+                !colorTargets.Any(renderer => renderer.sharedMaterials.Contains(material))))
+                throw new InvalidOperationException("モデルに選択した担当色マテリアルが見つかりません。");
+
             var identityData = new SerializedObject(identity);
             SerializedProperty targets = identityData.FindProperty("_renderers");
-            if (targets == null) throw new InvalidOperationException("担当色の設定が見つかりません。");
-            targets.arraySize = 1;
-            targets.GetArrayElementAtIndex(0).objectReferenceValue = colorTarget;
+            SerializedProperty materialsProperty = identityData.FindProperty("_colorMaterials");
+            if (targets == null || materialsProperty == null)
+                throw new InvalidOperationException("担当色の設定が見つかりません。");
+            targets.arraySize = colorTargets.Length;
+            for (int i = 0; i < colorTargets.Length; i++)
+                targets.GetArrayElementAtIndex(i).objectReferenceValue = colorTargets[i];
+            materialsProperty.arraySize = colorMaterials.Length;
+            for (int i = 0; i < colorMaterials.Length; i++)
+                materialsProperty.GetArrayElementAtIndex(i).objectReferenceValue = colorMaterials[i];
             identityData.ApplyModifiedPropertiesWithoutUndo();
 
             RunnerAnimation animation = root.GetComponent<RunnerAnimation>();
@@ -333,24 +393,28 @@ public sealed class RunnerAnimationSetup : EditorWindow
         AnimatorController testController = AssetDatabase.LoadAssetAtPath<AnimatorController>(TestControllerPath);
         if (test == null || testController == null) throw new InvalidOperationException("先に検証環境を生成してください。");
         Transform pose = test.transform.Find("Model/" + VisualName);
-        Transform marker = test.transform.Find("Model/" + MarkerName);
         if (pose == null) throw new InvalidOperationException("検証用モデルがありません。");
         AnimatorState[] states = testController.layers[0].stateMachine.states.Select(item => item.state).ToArray();
         AnimatorState idle = states.Single(state => state.name == "Idle");
         AnimatorState run = states.Single(state => state.name == "Run");
-        var identityData = new SerializedObject(test.GetComponent<RunnerIdentity>());
-        SerializedProperty targets = identityData.FindProperty("_renderers");
-        if (targets == null || targets.arraySize != 1)
-            throw new InvalidOperationException("検証用担当色の設定を確認してください。");
-        Renderer target = targets.GetArrayElementAtIndex(0).objectReferenceValue as Renderer;
-        int index = Array.IndexOf(GetModelRenderers(pose.gameObject), target);
-        if (target == null || (index < 0 && (marker == null || target.transform != marker)))
-            throw new InvalidOperationException("検証用担当色の表示先を特定できません。");
+        RunnerIdentity identity = test.GetComponent<RunnerIdentity>();
+        if (identity == null) throw new InvalidOperationException("検証用RunnerIdentityがありません。");
+        var identityData = new SerializedObject(identity);
+        SerializedProperty materialsProperty = identityData.FindProperty("_colorMaterials");
+        if (materialsProperty == null || materialsProperty.arraySize == 0)
+            throw new InvalidOperationException("先に担当色マテリアルを選択して検証環境を再生成してください。");
+        var materials = new Material[materialsProperty.arraySize];
+        for (int i = 0; i < materials.Length; i++)
+            materials[i] = materialsProperty.GetArrayElementAtIndex(i).objectReferenceValue as Material;
+        Material[] availableMaterials = GetModelMaterials(pose.gameObject);
+        if (materials.Any(material => material == null || !availableMaterials.Contains(material) ||
+            !TryGetMaterialColor(material, out _)))
+            throw new InvalidOperationException("検証用担当色マテリアルを確認してください。");
         if (!EditorUtility.DisplayDialog("本番に適用", "保存された検証用のモデル位置・担当色・アニメーションを本番Prefabへ反映します。本番シーンは変更しません。", "適用", "キャンセル")) return;
 
         AnimatorController controller = SetupAnimatorController(ProductionControllerPath,
             idle.motion as AnimationClip, run.motion as AnimationClip, idle.transitions[0].duration);
-        SetupPlayerPrefab(ProductionPrefabPath, controller, index, pose, marker);
+        SetupPlayerPrefab(ProductionPrefabPath, controller, materials, pose);
         AssetDatabase.SaveAssets();
         Debug.Log("[主人公] 本番に適用しました: " + ProductionPrefabPath);
     }
