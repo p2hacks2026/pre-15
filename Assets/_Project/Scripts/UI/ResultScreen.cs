@@ -7,6 +7,7 @@ public class ResultScreen : MonoBehaviour
 {
     [SerializeField] private GameObject _panel;
     [SerializeField] private Text _resultText;
+    [SerializeField] private TMP_Text _styledResultText;
     [SerializeField] private Button _restartButton;
     [SerializeField] private Button _titleButton;
 
@@ -78,7 +79,13 @@ public class ResultScreen : MonoBehaviour
 
     private void SetResult(GameState state)
     {
-        if (_resultText != null) _resultText.text = state == GameState.Cleared ? "成功" : "失敗";
+        bool cleared = state == GameState.Cleared;
+        if (_resultText != null) _resultText.text = cleared ? "成功" : "失敗";
+        if (_styledResultText != null)
+        {
+            _styledResultText.text = cleared ? "脱出成功" : "脱出失敗";
+            _styledResultText.color = cleared ? new Color(0.45f, 0.95f, 0.92f) : new Color(1f, 0.37f, 0.43f);
+        }
     }
 
     private void SetPanelActive(bool isActive)

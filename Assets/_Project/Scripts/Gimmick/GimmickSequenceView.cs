@@ -24,6 +24,7 @@ public sealed class GimmickSequenceView : MonoBehaviour
     private RunnerNetworkSync _screenNetwork;
     private GameObject _screenRoot;
     private TextMeshProUGUI _screenText;
+    private GimmickPanelView _panelView;
 
     internal bool ConfigureScreenLabel(TMP_Text source, StageGenerator stage, RunnerNetworkSync network)
     {
@@ -60,7 +61,21 @@ public sealed class GimmickSequenceView : MonoBehaviour
         if (_screenNetwork == null) _screenNetwork = FindAnyObjectByType<RunnerNetworkSync>();
         if (_screenNetwork == null) return;
         ActivateScreenLabel();
+        if (_panelView == null) _panelView = FindAnyObjectByType<GimmickPanelView>();
         bool show = _screenNetwork.IsPlaying && IsNearestVisibleDoor();
+        if (_panelView != null && _panelView.gameObject.scene == gameObject.scene)
+        {
+            if (_screenRoot != null) _screenRoot.SetActive(false);
+            if (!show) { _panelView.Hide(_gimmick); return; }
+            // ゲストでは停止状態と道上の位置から表示段階だけを判断する。
+            bool waiting = _gimmick.IsWaiting || (_screenNetwork.IsStopped &&
+                _gimmick.TrackPosition - _screenStage.LeaderTrackPosition <= _gimmick.StopDistance + 0.1f);
+            string conditionText = _screenSource.text;
+            if (_screenSource.color != Color.white)
+                conditionText = "<color=#" + ColorUtility.ToHtmlStringRGBA(_screenSource.color) + ">" + conditionText + "</color>";
+            _panelView.Show(_gimmick, conditionText, waiting);
+            return;
+        }
         if (!show)
         {
             if (_screenRoot != null) _screenRoot.SetActive(false);
@@ -147,6 +162,7 @@ public sealed class GimmickSequenceView : MonoBehaviour
     private void OnDisable()
     {
         ScreenViews.Remove(this);
+        if (_panelView != null) _panelView.Hide(_gimmick);
         if (_screenLabelActive && _screenSource != null)
         {
             if (_sourceRenderer != null) _sourceRenderer.forceRenderingOff = _sourceWasForceRenderingOff;
@@ -167,7 +183,11 @@ public sealed class GimmickSequenceView : MonoBehaviour
         _gimmick.Resolved -= OnResolved;
     }
 
-    private void OnResolved(Gimmick gimmick) => Refresh();
+    private void OnResolved(Gimmick gimmick)
+    {
+        Refresh();
+        if (_panelView != null) _panelView.ShowCompleted(gimmick);
+    }
 
     public void Refresh()
     {

@@ -29,6 +29,7 @@ public sealed class RoomWaitingScreen : MonoBehaviour
     [SerializeField] private Slider _sectionSlider;
     [SerializeField] private TMP_Text _sectionText;
     [SerializeField] private TMP_Text _ruleStatus;
+    [SerializeField] private CharacterPreviewView _characterPreview;
     private GameRuleSettings _shownRules = GameRuleSettings.CreateDefault();
     private ulong? _displayedClientId;
     private string _displayedName;
@@ -96,6 +97,8 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         for (int i = 0; _memberTexts != null && i < _memberTexts.Length; i++)
         {
             bool occupied = i < members.Count;
+            if (_characterPreview != null)
+                _characterPreview.SetMember(i, occupied ? members[i].Color : Color.white, occupied);
             if (_memberTexts[i] != null)
             {
                 _memberTexts[i].gameObject.SetActive(i < maxPlayers);
