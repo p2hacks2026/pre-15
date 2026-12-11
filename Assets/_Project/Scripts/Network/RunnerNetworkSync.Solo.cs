@@ -32,6 +32,91 @@ public sealed partial class RunnerNetworkSync
         IsSoloMode && _voiceSync != null ? _voiceSync.GetDebugGimmicks() :
         Array.Empty<(int, float, bool)>();
 
+    public enum SoloPlacementMode { Random, All, Selected }
+    private const string PlacementModeKey = "p2hacks2026.pre-15.SoloPlayTest.PlacementMode";
+    private const string PlacementKeysKey = "p2hacks2026.pre-15.SoloPlayTest.PlacementKeys";
+
+    public IReadOnlyList<GimmickSpawnEntry> SoloPlacementEntries
+    {
+        get
+        {
+            RunnerVoiceSync voice = _voiceSync != null ? _voiceSync : GetComponent<RunnerVoiceSync>();
+            return IsSoloMode && voice != null ? voice.SoloPlacementEntries : Array.Empty<GimmickSpawnEntry>();
+        }
+    }
+
+    public static SoloPlacementMode LoadSoloPlacementMode()
+    {
+        int value = UnityEditor.EditorPrefs.GetInt(PlacementModeKey, 0);
+        return Enum.IsDefined(typeof(SoloPlacementMode), value) ? (SoloPlacementMode)value : SoloPlacementMode.Random;
+    }
+
+    public static string[] LoadSoloPlacementKeys() =>
+        UnityEditor.EditorPrefs.GetString(PlacementKeysKey, "").Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+
+    // 候補の並び替えで別のギミックを選ばないよう、PrefabのGUID・ローカルID・候補名で保存する。
+    public static string GetSoloPlacementKey(GimmickSpawnEntry entry)
+    {
+        if (entry == null || entry.Prefab == null ||
+            !UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(entry.Prefab, out string guid, out long localId))
+            return "";
+        return guid + ":" + localId + ":" + Uri.EscapeDataString(entry.Name ?? "");
+    }
+
+    public bool TrySetSoloPlacement(SoloPlacementMode mode, IReadOnlyList<int> entryIndices)
+    {
+        if (!IsSoloMode || _isStarting || !Enum.IsDefined(typeof(SoloPlacementMode), mode) || entryIndices == null)
+            return false;
+        var entries = SoloPlacementEntries;
+        var keys = new HashSet<string>();
+        foreach (int index in entryIndices)
+        {
+            if (index < 0 || index >= entries.Count) return false;
+            string key = GetSoloPlacementKey(entries[index]);
+            if (key.Length == 0 || !keys.Add(key)) return false;
+        }
+        if (mode == SoloPlacementMode.Selected && keys.Count == 0) return false;
+        UnityEditor.EditorPrefs.SetString(PlacementKeysKey, string.Join("\n", keys));
+        UnityEditor.EditorPrefs.SetInt(PlacementModeKey, (int)mode);
+        return true;
+    }
+
+    private bool TryGenerateSoloPlan(IReadOnlyList<int> colorSlots, ulong roundId,
+        out GimmickPlacementPlan plan, out string error)
+    {
+        var mode = LoadSoloPlacementMode();
+        if (mode == SoloPlacementMode.Random)
+            return _voiceSync.TryGeneratePlan(colorSlots, roundId, out plan, out error);
+
+        plan = null;
+        var entries = SoloPlacementEntries;
+        var indices = new List<int>();
+        if (mode == SoloPlacementMode.All)
+        {
+            for (int i = 0; i < entries.Count; i++) indices.Add(i);
+        }
+        else
+        {
+            var keys = new HashSet<string>(LoadSoloPlacementKeys());
+            foreach (string key in keys)
+            {
+                int found = -1;
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (GetSoloPlacementKey(entries[i]) != key) continue;
+                    if (found >= 0)
+                    { error = "候補の識別情報が重複しています。配置設定を確認してください"; return false; }
+                    found = i;
+                }
+                if (found < 0)
+                { error = "保存した候補が見つかりません。配置設定を保存し直してください"; return false; }
+                indices.Add(found);
+            }
+        }
+        indices.Sort();
+        return _voiceSync.TryGenerateSoloPlan(colorSlots, indices, roundId, out plan, out error);
+    }
+
     /// <summary>疑似参加者を生成し、本番と同じ色・名前・列の設定を使う。</summary>
     public bool TryCreateSoloRoom(int playerCount)
     {
