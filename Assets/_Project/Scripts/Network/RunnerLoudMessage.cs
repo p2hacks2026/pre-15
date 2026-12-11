@@ -1,20 +1,29 @@
 using Unity.Netcode;
 
 /// <summary>
-/// 大声の強さの通知。音声は含めず、強さを1バイトに丸めて送る。
-/// 0は大声ではない状態、1〜255は強さ(境目=1、声量100%=255)。
+/// 発声演出の通知。音声は含めず、種類と強さを1バイトに丸めて送る。
+/// 0は演出なし、1〜127は通常発声(白い波紋)、128〜255は大声(共鳴対象)。
 /// </summary>
 public static class RunnerLoudMessage
 {
-    private const byte FormatVersion = 1;
+    private const byte FormatVersion = 2;
+    private const byte LoudLevelMin = 128;
     public const int BufferSize = 32;
 
-    /// <summary>強さ(0〜1)を1〜255に丸める。大声でないなら0。</summary>
+    /// <summary>大声の強さ(0〜1)を128〜255に丸める。大声でないなら0。</summary>
     public static byte Encode(bool isLoud, float intensity) =>
-        isLoud ? (byte)(1 + UnityEngine.Mathf.RoundToInt(UnityEngine.Mathf.Clamp01(intensity) * 254f)) : (byte)0;
+        isLoud ? (byte)(LoudLevelMin + UnityEngine.Mathf.RoundToInt(UnityEngine.Mathf.Clamp01(intensity) * 127f)) : (byte)0;
 
-    /// <summary>丸めた値を強さ(0〜1)へ戻す。0は大声ではない。</summary>
-    public static float Decode(byte level) => level == 0 ? 0f : (level - 1) / 254f;
+    /// <summary>通常発声の強さ(0〜1)を1〜127に丸める。</summary>
+    public static byte EncodeNormal(float intensity) =>
+        (byte)(1 + UnityEngine.Mathf.RoundToInt(UnityEngine.Mathf.Clamp01(intensity) * 126f));
+
+    public static bool IsLoud(byte level) => level >= LoudLevelMin;
+    public static bool IsNormal(byte level) => level != 0 && !IsLoud(level);
+
+    /// <summary>種類ごとの強さ(0〜1)に戻す。</summary>
+    public static float Decode(byte level) =>
+        level == 0 ? 0f : IsLoud(level) ? (level - LoudLevelMin) / 127f : (level - 1) / 126f;
 
     /// <summary>ゲスト→ホスト。話者はNGOの送信元から特定する。</summary>
     public static void WriteRequest(ref FastBufferWriter writer, ulong roundId, ulong sequence, byte level)
