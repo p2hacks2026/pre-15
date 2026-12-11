@@ -50,11 +50,13 @@ public class DoorGimmickEffect : GimmickEffect
         _initialColliderStates = new bool[_colliders.Length];
         for (int i = 0; i < _colliders.Length; i++) _initialColliderStates[i] = _colliders[i].enabled;
         _gimmick = GetComponent<Gimmick>();
-        var stage = FindAnyObjectByType<StageGenerator>();
+        // 生成先のステージを優先し、別の検証シーンの設定に依存しない。
+        var stage = GetComponentInParent<StageGenerator>();
+        if (stage == null) stage = FindAnyObjectByType<StageGenerator>();
         var network = FindAnyObjectByType<RunnerNetworkSync>();
         var sequence = GetComponent<GimmickSequenceView>();
-        if (stage != null && stage.UsesSectionLayout && network != null &&
-            stage.gameObject.scene == gameObject.scene && network.gameObject.scene == gameObject.scene &&
+        if (stage != null && stage.UsesSectionLayout &&
+            stage.gameObject.scene == gameObject.scene &&
             (_label != null || sequence != null))
         {
             if (sequence == null) sequence = gameObject.AddComponent<GimmickSequenceView>();
