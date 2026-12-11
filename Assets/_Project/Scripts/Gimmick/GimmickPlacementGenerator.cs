@@ -67,6 +67,58 @@ public static class GimmickPlacementGenerator
         return true;
     }
 
+    /// <summary>区間の中央に1個ずつ置き、種類・言葉・色は既存の重み付き抽選で決める。</summary>
+    public static bool TryGenerateAtPositions(GimmickPlacementRules rules, IReadOnlyList<int> colorSlots,
+        StageLayout layout, int seed, ulong roundId, int signature,
+        out GimmickPlacementPlan plan, out string error)
+    {
+        plan = null;
+        error = "区間配置の設定が不正です";
+        if (layout == null || rules == null || rules.Entries == null ||
+            colorSlots == null || colorSlots.Count < 2 || colorSlots.Count > 4 ||
+            layout.SectionCount > MaxGimmicks || rules.Entries.Count == 0 || rules.Entries.Count > 256 ||
+            !(rules.MinSpacing > 0f) || float.IsInfinity(rules.MinSpacing)) return false;
+        if (layout.SectionLength < rules.MinSpacing ||
+            layout.Positions[0] < rules.SectionStart || layout.Positions[layout.SectionCount - 1] > rules.SectionEnd)
+        {
+            error = "区間長・開始位置・終了位置が必要な配置間隔を満たしません";
+            return false;
+        }
+        foreach (GimmickEntryRule entry in rules.Entries)
+        {
+            if (float.IsNaN(entry.Weight) || float.IsInfinity(entry.Weight) || entry.Weight < 0f ||
+                entry.MaxCount < 0 || entry.WordCount < 0 || entry.WordCount > 128 ||
+                float.IsNaN(entry.StopDistance) || float.IsInfinity(entry.StopDistance) || entry.StopDistance < 0f)
+                return false;
+            if (entry.Weight <= 0f) continue;
+            if (entry.StopDistance >= layout.SectionLength || entry.StopDistance >= layout.Positions[0])
+            {
+                error = "停止距離に対してギミックの配置間隔が不足しています";
+                return false;
+            }
+        }
+        var random = new GimmickRandom(seed);
+        var entryCounts = new int[rules.Entries.Count];
+        var items = new GimmickPlacement[layout.SectionCount];
+        for (int i = 0; i < items.Length; i++)
+        {
+            int entryIndex = ChooseEntry(rules, entryCounts, random);
+            if (entryIndex < 0)
+            {
+                error = "出現可能なギミックの最大数が不足しています";
+                return false;
+            }
+            entryCounts[entryIndex]++;
+            GimmickEntryRule entry = rules.Entries[entryIndex];
+            int wordIndex = entry.WordCount > 0 ? random.Range(0, entry.WordCount) : -1;
+            int colorSlot = entry.UsePlayerColor ? colorSlots[random.Range(0, colorSlots.Count)] : -1;
+            items[i] = new GimmickPlacement(i, entryIndex, wordIndex, colorSlot, layout.Positions[i]);
+        }
+        plan = new GimmickPlacementPlan(roundId, seed, signature, items, layout);
+        error = null;
+        return true;
+    }
+
     private static bool TryValidate(GimmickPlacementRules rules, IReadOnlyList<int> colorSlots,
         IReadOnlyList<(int id, float position)> fixedGimmicks, out float start, out int capacity,
         out int maxByEntries, out List<float> grid, out string error)

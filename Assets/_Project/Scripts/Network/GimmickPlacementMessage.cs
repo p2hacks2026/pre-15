@@ -5,10 +5,10 @@ using Unity.Netcode;
 /// <summary>ギミックの配置計画とその受信確認(Ack)の読み書き。不正な値は読み取りに失敗させる。</summary>
 public static class GimmickPlacementMessage
 {
-    private const byte FormatVersion = 1;
+    private const byte FormatVersion = 2;
     private const int MaxItems = 64;
     private const int ItemSize = 8;
-    private const int HeaderSize = 1 + sizeof(ulong) + sizeof(int) * 2 + 1;
+    private const int HeaderSize = 1 + sizeof(ulong) + sizeof(int) * 2 + 2 + sizeof(float) * 4;
     public const int PlanBufferSize = HeaderSize + MaxItems * ItemSize;
     private const int MaxReasonBytes = 120;
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
@@ -22,6 +22,12 @@ public static class GimmickPlacementMessage
         writer.WriteValueSafe(plan.Seed);
         writer.WriteValueSafe(plan.Signature);
         writer.WriteValueSafe((byte)plan.Items.Count);
+        StageLayout layout = plan.Layout;
+        writer.WriteValueSafe((byte)(layout != null ? layout.SectionCount : 0));
+        writer.WriteValueSafe(layout != null ? layout.SectionLength : 0f);
+        writer.WriteValueSafe(layout != null ? layout.StartMargin : 0f);
+        writer.WriteValueSafe(layout != null ? layout.EndMargin : 0f);
+        writer.WriteValueSafe(layout != null ? layout.PanelLength : 0f);
         foreach (GimmickPlacement item in plan.Items)
         {
             if (item.Id < 0 || item.Id > 63 || item.EntryIndex < 0 || item.EntryIndex > 255 ||
@@ -47,6 +53,16 @@ public static class GimmickPlacementMessage
             reader.ReadValueSafe(out int seed);
             reader.ReadValueSafe(out int signature);
             reader.ReadValueSafe(out byte count);
+            reader.ReadValueSafe(out byte sections);
+            reader.ReadValueSafe(out float sectionLength);
+            reader.ReadValueSafe(out float startMargin);
+            reader.ReadValueSafe(out float endMargin);
+            reader.ReadValueSafe(out float panelLength);
+            StageLayout layout = null;
+            if (sections != 0 && (sections != count ||
+                !StageLayoutGenerator.TryGenerate(sections, sectionLength, startMargin, endMargin, panelLength,
+                    out layout, out _))) return false;
+            if (sections == 0 && (sectionLength != 0f || startMargin != 0f || endMargin != 0f || panelLength != 0f)) return false;
             if (version != FormatVersion || roundId == 0 || count > MaxItems ||
                 reader.Length - reader.Position != count * ItemSize || !reader.TryBeginRead(count * ItemSize)) return false;
             var items = new GimmickPlacement[count];
@@ -61,7 +77,7 @@ public static class GimmickPlacementMessage
                 items[i] = new GimmickPlacement(id, entry, word, color, position);
             }
 
-            plan = new GimmickPlacementPlan(roundId, seed, signature, items);
+            plan = new GimmickPlacementPlan(roundId, seed, signature, items, layout);
             return true;
         }
         catch (OverflowException)
@@ -74,9 +90,13 @@ public static class GimmickPlacementMessage
     public static bool TryWriteAck(ref FastBufferWriter writer, ulong roundId, bool ok, string reason)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(ok || string.IsNullOrEmpty(reason) ? "" : reason);
-        if (bytes.Length > MaxReasonBytes) Array.Resize(ref bytes, MaxReasonBytes);
-        // 途中で切れた文字は読み取り側で弾かれるため、切り詰めは文字境界に合わせる。
-        while (bytes.Length > 0 && (bytes[bytes.Length - 1] & 0xC0) == 0x80) Array.Resize(ref bytes, bytes.Length - 1);
+        // 上限で切れる場合だけ、除外する最初の文字の先頭まで戻す。
+        if (bytes.Length > MaxReasonBytes)
+        {
+            int length = MaxReasonBytes;
+            while (length > 0 && (bytes[length] & 0xC0) == 0x80) length--;
+            Array.Resize(ref bytes, length);
+        }
         if (roundId == 0 || !writer.TryBeginWrite(1 + sizeof(ulong) + 1 + sizeof(ushort) + bytes.Length)) return false;
         writer.WriteValueSafe(FormatVersion);
         writer.WriteValueSafe(roundId);

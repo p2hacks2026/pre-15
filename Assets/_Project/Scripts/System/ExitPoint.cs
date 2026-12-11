@@ -14,7 +14,23 @@ public class ExitPoint : MonoBehaviour
     [Tooltip("届いたかを見る列（空ならシーンから探す）")]
     [SerializeField] private RunnerTrain _train;
 
+    private float? _originalDistance;
     private GameFlow _gameFlow;
+
+    public void SetDistance(float distance)
+    {
+        if (!_originalDistance.HasValue) _originalDistance = _distance;
+        _distance = distance;
+        HasReached = false;
+    }
+
+    public void ResetDistance()
+    {
+        if (!_originalDistance.HasValue) return;
+        _distance = _originalDistance.Value;
+        _originalDistance = null;
+        HasReached = false;
+    }
     private bool _isNetworkControlled;
     private bool _hasHostSimulation;
 

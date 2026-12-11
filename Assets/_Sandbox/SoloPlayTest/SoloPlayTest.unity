@@ -1342,9 +1342,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::RunnerVoiceSync
   _voiceInput: {fileID: 1289123249}
   _stage: {fileID: 1076626551}
-  _gimmicks:
-  - {fileID: 855595958}
-  - {fileID: 971712039}
+  _gimmicks: []
   _spawner: {fileID: 54906661}
 --- !u!114 &554302642
 MonoBehaviour:
@@ -2040,6 +2038,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: WordObstacle_01
       objectReference: {fileID: 0}
+    - target: {fileID: 8245976519619498811, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -2053,17 +2055,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5116891612759610282, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
   m_PrefabInstance: {fileID: 855595956}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &855595958 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 8167179850315956297, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
-  m_PrefabInstance: {fileID: 855595956}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4a1e2a4c53a6481458cb6703dd3285bc, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Gimmick
 --- !u!1 &913130574
 GameObject:
   m_ObjectHideFlags: 0
@@ -2356,6 +2347,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: WordObstacle_02
       objectReference: {fileID: 0}
+    - target: {fileID: 8245976519619498811, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -2369,17 +2364,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5116891612759610282, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
   m_PrefabInstance: {fileID: 971712037}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &971712039 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 8167179850315956297, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
-  m_PrefabInstance: {fileID: 971712037}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4a1e2a4c53a6481458cb6703dd3285bc, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Gimmick
 --- !u!1001 &1011422433
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -2876,6 +2860,8 @@ MonoBehaviour:
   _spawnAhead: 40
   _keepBehind: 20
   _rearVisualPanelCount: 2
+  _useSectionLayout: 1
+  _exitPoint: {fileID: 809962049}
 --- !u!4 &1076626552
 Transform:
   m_ObjectHideFlags: 0

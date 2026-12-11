@@ -14,9 +14,14 @@ public sealed class GimmickPlacementPlan
     public int Signature { get; }
 
     public IReadOnlyList<GimmickPlacement> Items { get; }
+    public StageLayout Layout { get; }
 
     public GimmickPlacementPlan(ulong roundId, int seed, int signature, GimmickPlacement[] items)
+        : this(roundId, seed, signature, items, null) { }
+
+    public GimmickPlacementPlan(ulong roundId, int seed, int signature, GimmickPlacement[] items, StageLayout layout)
     {
+        Layout = layout;
         RoundId = roundId;
         Seed = seed;
         Signature = signature;
@@ -28,6 +33,6 @@ public sealed class GimmickPlacementPlan
     {
         var copy = new GimmickPlacement[Items.Count];
         for (int i = 0; i < copy.Length; i++) copy[i] = Items[i];
-        return new GimmickPlacementPlan(roundId, Seed, Signature, copy);
+        return new GimmickPlacementPlan(roundId, Seed, Signature, copy, Layout);
     }
 }

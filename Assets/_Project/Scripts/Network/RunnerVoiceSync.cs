@@ -217,12 +217,16 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         slots.OrderBy(slot => slot.StopPosition).ThenBy(slot => slot.Id).ToList();
 
     /// <summary>ホストが配置計画を抽選する。colorSlots は参加者がいる色の番号。</summary>
-    public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, ulong roundId, out GimmickPlacementPlan plan, out string error)
+    public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, ulong roundId, out GimmickPlacementPlan plan, out string error) =>
+        TryGeneratePlan(colorSlots, GameRuleSettings.DefaultSectionCount, roundId, out plan, out error);
+
+    public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, int sectionCount, ulong roundId,
+        out GimmickPlacementPlan plan, out string error)
     {
         plan = null;
         error = "ランダム配置が設定されていません";
         return _isConfigured && _spawner != null &&
-            _spawner.TryGeneratePlan(colorSlots, FixedPositions, roundId, out plan, out error);
+            _spawner.TryGeneratePlan(colorSlots, FixedPositions, sectionCount, roundId, out plan, out error);
     }
 
 #if UNITY_EDITOR
