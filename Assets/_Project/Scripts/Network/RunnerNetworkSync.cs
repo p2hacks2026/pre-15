@@ -558,9 +558,9 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 #if UNITY_EDITOR
         bool generated = IsSoloMode
             ? TryGenerateSoloPlan(colorSlots, roundId, out plan, out error)
-            : _voiceSync.TryGeneratePlan(colorSlots, RuleSettings.SectionCount, roundId, out plan, out error);
+            : _voiceSync.TryGeneratePlan(colorSlots, RuleSettings.SectionCount, RuleSettings.Difficulty, roundId, out plan, out error);
 #else
-        bool generated = _voiceSync.TryGeneratePlan(colorSlots, RuleSettings.SectionCount, roundId, out plan, out error);
+        bool generated = _voiceSync.TryGeneratePlan(colorSlots, RuleSettings.SectionCount, RuleSettings.Difficulty, roundId, out plan, out error);
 #endif
         if (!generated) return (false, "配置を決められません: " + error);
 

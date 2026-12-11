@@ -86,7 +86,7 @@ public sealed partial class RunnerNetworkSync
     {
         var mode = LoadSoloPlacementMode();
         if (mode == SoloPlacementMode.Random)
-            return _voiceSync.TryGeneratePlan(colorSlots, RuleSettings.SectionCount, roundId, out plan, out error);
+            return _voiceSync.TryGeneratePlan(colorSlots, RuleSettings.SectionCount, RuleSettings.Difficulty, roundId, out plan, out error);
 
         plan = null;
         var entries = SoloPlacementEntries;

@@ -3,6 +3,7 @@ public readonly struct GimmickEntryRule
 {
     /// <summary>出現の重み（0なら出ない）。</summary>
     public float Weight { get; }
+    public int Difficulty { get; }
 
     /// <summary>1回のプレイでの最大数。0は無制限。</summary>
     public int MaxCount { get; }
@@ -17,8 +18,12 @@ public readonly struct GimmickEntryRule
     public float StopDistance { get; }
 
     public GimmickEntryRule(float weight, int maxCount, int wordCount, bool usePlayerColor, float stopDistance)
+        : this(weight, maxCount, wordCount, usePlayerColor, stopDistance, 1) { }
+
+    public GimmickEntryRule(float weight, int maxCount, int wordCount, bool usePlayerColor, float stopDistance, int difficulty)
     {
         Weight = weight;
+        Difficulty = difficulty;
         MaxCount = maxCount;
         WordCount = wordCount;
         UsePlayerColor = usePlayerColor;

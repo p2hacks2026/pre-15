@@ -33,6 +33,22 @@ public class GimmickPlacementSettings : ScriptableObject
     public float EndMargin => _endMargin;
     public float SectionMinSpacing => Mathf.Max(_minSpacing, _gimmickClearance);
 
+    [Header("難易度（区間ランダム配置）")]
+    [SerializeField] private GimmickDifficultyProfile _easy = new GimmickDifficultyProfile(1f, 4f, 4f);
+    [SerializeField] private GimmickDifficultyProfile _normal = new GimmickDifficultyProfile(2f, 6f, 7f);
+    [SerializeField] private GimmickDifficultyProfile _hard = new GimmickDifficultyProfile(4f, 8f, 10f);
+
+    public GimmickDifficultyProfile GetDifficultyProfile(GameDifficulty difficulty)
+    {
+        switch (difficulty)
+        {
+            case GameDifficulty.Easy: return _easy;
+            case GameDifficulty.Normal: return _normal;
+            case GameDifficulty.Hard: return _hard;
+            default: return null;
+        }
+    }
+
     [Header("生成と片付け")]
     [Tooltip("先頭の何m先まで生成するか（停止距離より十分大きく）")]
     [SerializeField, Min(5f)] private float _spawnAhead = 40f;
@@ -60,7 +76,7 @@ public class GimmickPlacementSettings : ScriptableObject
             int wordCount = entry.Words.Count;
             float stop = entry.Prefab != null ? entry.Prefab.StopDistance : 0f;
             float weight = canAppear == null || canAppear(entry) ? entry.Weight : 0f;
-            entries.Add(new GimmickEntryRule(weight, entry.MaxCount, wordCount, entry.UsePlayerColor, stop));
+            entries.Add(new GimmickEntryRule(weight, entry.MaxCount, wordCount, entry.UsePlayerColor, stop, entry.Difficulty));
         }
 
         float end = _sectionEnd > 0f ? Mathf.Min(_sectionEnd, stageLength) : stageLength;
@@ -70,6 +86,12 @@ public class GimmickPlacementSettings : ScriptableObject
     /// <summary>設定が使えるか確認する。</summary>
     public bool Validate(out string error)
     {
+        foreach (GameDifficulty difficulty in Enum.GetValues(typeof(GameDifficulty)))
+        {
+            var profile = GetDifficultyProfile(difficulty);
+            if (profile == null) { error = "難易度設定がありません: " + difficulty; return false; }
+            if (!profile.Validate(out error)) { error = difficulty + ": " + error; return false; }
+        }
         if (_entries == null || _entries.Count == 0)
         {
             error = "出現候補が登録されていません";
@@ -111,9 +133,20 @@ public class GimmickPlacementSettings : ScriptableObject
         unchecked
         {
             int hash = 17;
+            foreach (GameDifficulty difficulty in Enum.GetValues(typeof(GameDifficulty)))
+            {
+                var profile = GetDifficultyProfile(difficulty);
+                if (profile == null) { hash = hash * 31; continue; }
+                hash = hash * 31 + HashFloat(profile.Initial);
+                hash = hash * 31 + HashFloat(profile.Rise);
+                hash = hash * 31 + HashFloat(profile.Limit);
+            }
             hash = hash * 31 + _entries.Count;
             foreach (GimmickSpawnEntry entry in _entries)
             {
+                hash = hash * 31 + entry.Difficulty;
+                hash = hash * 31 + HashFloat(entry.Weight);
+                hash = hash * 31 + entry.MaxCount;
                 hash = hash * 31 + entry.Words.Count;
                 hash = hash * 31 + (entry.UsePlayerColor ? 1 : 0);
                 foreach (string word in entry.Words) hash = hash * 31 + StableHash(GimmickText.Normalize(word));

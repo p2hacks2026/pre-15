@@ -16,8 +16,16 @@ public sealed class GimmickPlacementRules
     /// <summary>ギミック同士の最低間隔（m）。</summary>
     public float MinSpacing { get; }
 
+    // nullなら従来の抽選を維持する（指定配置・旧検証環境）。
+    public GimmickDifficultyProfile DifficultyProfile { get; }
+    public float ProgressStart { get; }
+
     public GimmickPlacementRules(IReadOnlyList<GimmickEntryRule> entries, int minCount, int maxCount,
         float sectionStart, float sectionEnd, float minSpacing)
+        : this(entries, minCount, maxCount, sectionStart, sectionEnd, minSpacing, null, 0f) { }
+
+    public GimmickPlacementRules(IReadOnlyList<GimmickEntryRule> entries, int minCount, int maxCount,
+        float sectionStart, float sectionEnd, float minSpacing, GimmickDifficultyProfile difficultyProfile, float progressStart)
     {
         Entries = entries;
         MinCount = minCount;
@@ -25,5 +33,7 @@ public sealed class GimmickPlacementRules
         SectionStart = sectionStart;
         SectionEnd = sectionEnd;
         MinSpacing = minSpacing;
+        DifficultyProfile = difficultyProfile;
+        ProgressStart = progressStart;
     }
 }
