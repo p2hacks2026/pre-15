@@ -83,6 +83,7 @@ MonoBehaviour:
   _speed: {x: 0.8, y: 1.7}
   _life: {x: 0.9, y: 1.4}
   _lineWidth: {x: 0.06, y: 0.14}
+  _useIdentityColor: 1
   _colorByIntensity:
     serializedVersion: 2
     key0: {r: 0.8392157, g: 0.8509804, b: 0.8862745, a: 1}

@@ -94,10 +94,69 @@ MonoBehaviour:
   _track: {fileID: 2981233027603460691}
   _monsterIcon: {fileID: 1293449633644330307}
   _barImage: {fileID: 7996546372446053096}
-  _farDistance: 20
-  _nearDistance: 10
+  _nearArrivalTime: 10
   _normalColor: {r: 0.35, g: 0.8, b: 0.85, a: 1}
   _nearColor: {r: 1, g: 0.55, b: 0.1, a: 1}
+--- !u!1 &2513888892616029159
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8013738651992004750}
+  - component: {fileID: 5841401090758598681}
+  m_Layer: 0
+  m_Name: ChaserCrisis
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!224 &8013738651992004750
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2513888892616029159}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1156543800205223831}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 1, y: 1}
+  m_AnchoredPosition: {x: 0, y: 0}
+  m_SizeDelta: {x: 0, y: 0}
+  m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &5841401090758598681
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2513888892616029159}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: da834b7c4fa11124cbc2ac34854862c2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ChaserCrisisView
+  _monster: {fileID: 0}
+  _gameFlow: {fileID: 0}
+  _noticeTime: 18
+  _alertTime: 10
+  _dangerTime: 5
+  _edgeStrength: 0.7
+  _pulseRate: 1.2
+  _fadeSpeed: 3
+  _edgeColor: {r: 0.75, g: 0.12, b: 0.12, a: 1}
+  _approachClip: {fileID: 0}
+  _heartbeatClip: {fileID: 0}
+  _volume: 0.6
 --- !u!1 &4574679810690827721
 GameObject:
   m_ObjectHideFlags: 0
@@ -203,6 +262,7 @@ RectTransform:
   m_LocalScale: {x: 0, y: 0, z: 0}
   m_ConstrainProportionsScale: 0
   m_Children:
+  - {fileID: 8013738651992004750}
   - {fileID: 4227945795985711368}
   - {fileID: 2981233027603460691}
   m_Father: {fileID: 0}
