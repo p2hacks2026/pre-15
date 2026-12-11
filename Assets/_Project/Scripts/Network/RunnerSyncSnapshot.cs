@@ -8,7 +8,7 @@ using UnityEngine;
 /// <summary>列の全状態。配列の順序が先頭からの並び順を表す。</summary>
 public sealed class RunnerSyncSnapshot
 {
-    private const byte FormatVersion = 8;
+    private const byte FormatVersion = 9;
     // 最大32条件に残り時間が付く場合も、4人分の名前と合わせて収まる。
     public const int BufferSize = 1200;
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
@@ -22,6 +22,7 @@ public sealed class RunnerSyncSnapshot
         public FixedString64Bytes CallWord;
     }
 
+    public GameRuleSettings RuleSettings { get; }
     public ulong Revision { get; }
     public float Distance { get; }
     public bool IsStopped { get; }
@@ -42,8 +43,10 @@ public sealed class RunnerSyncSnapshot
     public RunnerSyncSnapshot(ulong revision, float distance, bool stopped, bool started, Member[] members, ulong openedObstacleMask = 0,
         ulong roundId = 0, RunnerGameSync.Phase gamePhase = RunnerGameSync.Phase.Waiting,
         float monsterGap = 0f, float monsterElapsed = 0f, float monsterSpeed = 0f, bool hasCaught = false,
-        IReadOnlyList<(int id, GimmickNodeProgress progress)> gimmickProgress = null, float monsterArrivalTime = 0f)
+        IReadOnlyList<(int id, GimmickNodeProgress progress)> gimmickProgress = null, float monsterArrivalTime = 0f,
+        GameRuleSettings? ruleSettings = null)
     {
+        RuleSettings = ruleSettings ?? GameRuleSettings.CreateDefault();
         GimmickProgress = gimmickProgress ?? Array.Empty<(int, GimmickNodeProgress)>();
         Revision = revision;
         Distance = distance;
@@ -63,6 +66,10 @@ public sealed class RunnerSyncSnapshot
     public void Write(ref FastBufferWriter writer)
     {
         writer.WriteValueSafe(FormatVersion);
+        writer.WriteValueSafe((byte)RuleSettings.Mode);
+        writer.WriteValueSafe((byte)RuleSettings.SectionCount);
+        writer.WriteValueSafe((byte)RuleSettings.Difficulty);
+        writer.WriteValueSafe((byte)RuleSettings.CallMode);
         writer.WriteValueSafe(Revision);
         writer.WriteValueSafe(Distance);
         writer.WriteValueSafe((byte)(IsStopped ? 1 : 0));
@@ -110,6 +117,12 @@ public sealed class RunnerSyncSnapshot
         {
             reader.ReadValueSafe(out byte version);
             if (version != FormatVersion) return false;
+            reader.ReadValueSafe(out byte mode);
+            reader.ReadValueSafe(out byte sections);
+            reader.ReadValueSafe(out byte difficulty);
+            reader.ReadValueSafe(out byte callMode);
+            var settings = new GameRuleSettings((GameMode)mode, sections, (GameDifficulty)difficulty, (LeaderCallMode)callMode);
+            if (!settings.IsValid()) return false;
             reader.ReadValueSafe(out ulong revision);
             reader.ReadValueSafe(out float distance);
             reader.ReadValueSafe(out byte stoppedValue);
@@ -117,6 +130,7 @@ public sealed class RunnerSyncSnapshot
             if (stoppedValue > 1 || startedValue > 1) return false;
             bool stopped = stoppedValue == 1;
             bool started = startedValue == 1;
+            if (started && settings.Mode != GameMode.Random) return false;
             reader.ReadValueSafe(out ulong openedObstacleMask);
             if (!started && openedObstacleMask != 0) return false;
             reader.ReadValueSafe(out byte progressCount);
@@ -208,7 +222,7 @@ public sealed class RunnerSyncSnapshot
             }
             if (!ids.Contains(NetworkManager.ServerClientId) || reader.Position != reader.Length) return false;
             snapshot = new RunnerSyncSnapshot(revision, distance, stopped, started, members, openedObstacleMask,
-                roundId, phase, monsterGap, monsterElapsed, monsterSpeed, caughtValue == 1, progress, monsterArrivalTime);
+                roundId, phase, monsterGap, monsterElapsed, monsterSpeed, caughtValue == 1, progress, monsterArrivalTime, settings);
             return true;
         }
         catch (OverflowException)
