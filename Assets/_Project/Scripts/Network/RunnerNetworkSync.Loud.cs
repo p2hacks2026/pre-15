@@ -12,14 +12,35 @@ public sealed partial class RunnerNetworkSync
     private const float LoudMinInterval = 0.1f;
     private const float LoudHeartbeat = 0.25f;
     private const int LoudMinDelta = 6;
+    private const float LoudStaleSeconds = 0.8f;
 
     private bool _isLoudRequestRegistered;
     private bool _isLoudStateRegistered;
     private readonly Dictionary<ulong, ulong> _lastLoudSequenceByClient = new();
+    private readonly Dictionary<ulong, float> _lastLoudTimeByClient = new();
     private ulong _loudSequence;
     private byte _lastSentLoud;
     private float _lastLoudSendTime;
     private bool _hasLoudState;
+
+    /// <summary>現在のラウンドで同時に大声を出している参加者数。通信が途絶えた参加者は数えない。</summary>
+    public int LoudPlayerCount
+    {
+        get
+        {
+            if (!isActiveAndEnabled || !IsConnected || !IsPlaying) return 0;
+            float now = Time.unscaledTime;
+            int count = 0;
+            foreach (var pair in _lastLoudTimeByClient)
+            {
+                if (now - pair.Value <= LoudStaleSeconds &&
+                    _localMembers.TryGetValue(pair.Key, out RunnerMember member) && member != null &&
+                    member.gameObject.activeInHierarchy)
+                    count++;
+            }
+            return count;
+        }
+    }
 
     private void RegisterLoudHandlers(CustomMessagingManager manager)
     {
@@ -134,8 +155,12 @@ public sealed partial class RunnerNetworkSync
 
     private void ApplyLoud(ulong clientId, byte level)
     {
-        if (_localMembers.TryGetValue(clientId, out RunnerMember member) && member != null &&
-            member.TryGetComponent(out RippleEffect ripple))
+        if (!_localMembers.TryGetValue(clientId, out RunnerMember member) || member == null) return;
+        // レベル1も大声判定。波紋の強度や表示コンポーネントの有無に依存させない。
+        if (level != 0) _lastLoudTimeByClient[clientId] = Time.unscaledTime;
+        else _lastLoudTimeByClient.Remove(clientId);
+
+        if (member.TryGetComponent(out RippleEffect ripple))
             ripple.SetIntensity(RunnerLoudMessage.Decode(level), level != 0);
     }
 
@@ -145,6 +170,7 @@ public sealed partial class RunnerNetworkSync
         foreach (RunnerMember member in _localMembers.Values)
             if (member != null && member.TryGetComponent(out RippleEffect ripple)) ripple.SetIntensity(0f, false);
         _lastLoudSequenceByClient.Clear();
+        _lastLoudTimeByClient.Clear();
         _lastSentLoud = 0;
         _lastLoudSendTime = 0f;
         _hasLoudState = false;
