@@ -26,7 +26,7 @@ public static class GameStartUISetup
             return;
         }
 
-        var existing = scene.GetRootGameObjects().FirstOrDefault(root => root.name == RootName);
+        var existing = scene.GetRootGameObjects().FirstOrDefault(item => item.name == RootName);
         if (existing != null)
         {
             Selection.activeGameObject = existing;
@@ -35,7 +35,7 @@ public static class GameStartUISetup
         }
 
         var network = scene.GetRootGameObjects()
-            .SelectMany(root => root.GetComponentsInChildren<RunnerNetworkSync>(true)).FirstOrDefault();
+            .SelectMany(item => item.GetComponentsInChildren<RunnerNetworkSync>(true)).FirstOrDefault();
         var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(AssetDatabase.GUIDToAssetPath(FontGuid));
         if (network == null || font == null)
         {
