@@ -93,23 +93,6 @@ public class ChaserMonster : MonoBehaviour
     private Vector3 BackDirection => _backDirection.sqrMagnitude > 0.0001f
         ? _backDirection.normalized : Vector3.left;
 
-#if UNITY_EDITOR
-    private bool IsIntegrationTest => _train != null &&
-        _train.gameObject.scene.path == "Assets/_Sandbox/IntegrationPlayTest/IntegrationPlayTest.unity";
-    public bool IsDebugChasePaused { get; private set; } = true;
-
-    public void SetDebugChasePaused(bool paused)
-    {
-        if (!IsIntegrationTest || !_hasHostSimulation) return;
-        IsDebugChasePaused = paused;
-        if (paused)
-        {
-            _hasPendingChaseStep = false;
-            CurrentSpeed = 0f;
-        }
-    }
-#endif
-
     private void OnValidate()
     {
         _maxArrivalTime = Mathf.Max(0.01f, _maxArrivalTime);
@@ -150,9 +133,6 @@ public class ChaserMonster : MonoBehaviour
 
     private void Update()
     {
-#if UNITY_EDITOR
-        if (IsIntegrationTest && IsDebugChasePaused) return;
-#endif
         if (HasCaught || _stopped || (_isNetworkControlled && !_hasHostSimulation))
         {
             return;
@@ -398,9 +378,6 @@ public class ChaserMonster : MonoBehaviour
 
     private void ResetChaseState()
     {
-#if UNITY_EDITOR
-        if (IsIntegrationTest) IsDebugChasePaused = true;
-#endif
         RemainingArrivalTime = Mathf.Clamp(_initialArrivalTime, 0.01f, ScreenArrivalTime);
         Gap = 0f;
         CurrentSpeed = 0f;
