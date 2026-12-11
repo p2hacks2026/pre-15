@@ -17,6 +17,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     [SerializeField] private Gimmick[] _gimmicks = Array.Empty<Gimmick>();
     [Tooltip("ランダム配置を使う場合に設定する。空なら固定配置だけ")]
     [SerializeField] private GimmickSpawner _spawner;
+    [Tooltip("大声の判定。空なら声の入力と同じオブジェクトから探し、なければ追加する")]
+    [SerializeField] private LoudVoiceDetector _loudDetector;
     private readonly SpeechVocabularyRegistry _vocabulary = new();
 
     // 道上のギミック1個ぶんの記録。生成・片付けでGimmickの実体が変わっても、番号と位置は残る。
@@ -67,6 +69,10 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             _voiceInput.SetNetworkListening(enabled);
     }
 #endif
+
+    /// <summary>自分の大声の強さを1バイトで返す(0は大声ではない)。プレイ中の聞き取り中だけ値が出る。</summary>
+    public byte LocalLoudLevel => _loudDetector != null
+        ? RunnerLoudMessage.Encode(_loudDetector.IsLoud, _loudDetector.Intensity) : (byte)0;
 
     public ulong OpenedObstacleMask => _resolvedGimmickMask;
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
@@ -126,6 +132,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         SeedFromInspector();
         if (_voiceInput == null || _stage == null || capacity < 2 || capacity > 4 ||
             (_registeredGimmicks.Count == 0 && _spawner == null) || _registeredGimmicks.Count > 64) return false;
+        EnsureLoudDetector();
 
         var calls = new HashSet<string>();
         var words = new List<string>();
@@ -211,6 +218,13 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _isConfigured = true;
         foreach (Slot slot in _fixedSlots) SubscribePresentation(slot.Gimmick);
         return true;
+    }
+
+    private void EnsureLoudDetector()
+    {
+        if (_loudDetector == null) _loudDetector = _voiceInput.GetComponent<LoudVoiceDetector>();
+        if (_loudDetector == null) _loudDetector = _voiceInput.gameObject.AddComponent<LoudVoiceDetector>();
+        _loudDetector.Bind(_voiceInput);
     }
 
     private static List<Slot> SortSlots(IEnumerable<Slot> slots) =>
@@ -405,6 +419,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     {
         if (!_isConfigured || _isListening == listening) return;
         _isListening = listening;
+        if (_loudDetector != null) _loudDetector.SetActive(listening);
         if (listening)
         {
             if (!_isWarmedUp) _voiceInput.SetRecognitionWords(_vocabulary.GetRecognitionWords());

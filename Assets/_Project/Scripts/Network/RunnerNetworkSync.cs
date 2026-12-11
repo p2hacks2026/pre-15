@@ -271,6 +271,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             }
         }
         if (_voiceSync != null) _voiceSync.UpdateListening(IsPlaying);
+        TickLoud();
     }
 
     private void OnDestroy()
@@ -447,6 +448,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
                 _registeredPlacementMessage = PlacementMessage;
             }
         }
+        RegisterLoudHandlers(manager);
     }
 
     private void UnregisterMessageHandlers()
@@ -459,6 +461,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         _isVoiceHandlerRegistered = false;
         if (_isPresentationHandlerRegistered) _messageManager.UnregisterNamedMessageHandler(PresentationMessage);
         _isPresentationHandlerRegistered = false;
+        UnregisterLoudHandlers();
         if (_registeredPlacementMessage != null) _messageManager.UnregisterNamedMessageHandler(_registeredPlacementMessage);
         _registeredPlacementMessage = null;
         _messageManager = null;
@@ -964,6 +967,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         _voiceSync?.Vocabulary.RemovePlayerName(clientId);
         _colorSlots.Remove(clientId);
         _readyClients.Remove(clientId);
+        _lastLoudSequenceByClient.Remove(clientId);
         if (_localMembers.TryGetValue(clientId, out RunnerMember member))
         {
             _localMembers.Remove(clientId);
