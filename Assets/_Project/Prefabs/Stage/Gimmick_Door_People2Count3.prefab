@@ -150,7 +150,7 @@ MonoBehaviour:
         _timeLimitSeconds: 10
         _peopleMode: 0
         _requiredPeople: 2
-        _word: "\u3072\u3089\u3051"
+        _word: "\u304A\u305B"
         _speakerMode: 0
         _requiredColor: {r: 1, g: 1, b: 1, a: 1}
         _speakerKey: 
