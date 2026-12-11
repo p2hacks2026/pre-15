@@ -279,7 +279,64 @@ public static class StageMapIntegrationMenu
         }
     }
 
-    [MenuItem(Menu + "Apply to Production", false, 104)]
+    [MenuItem(Menu + "Add Foreground Floor", false, 104)]
+    public static void AddForegroundFloor()
+    {
+        if (!Ready()) return;
+        GameObject preview = AssetDatabase.LoadAssetAtPath<GameObject>(PreviewPanel);
+        if (preview == null || preview.transform.Find(VisualName) == null)
+        {
+            Debug.LogError("[マップ統合] 先にCreate Previewで廊下を配置してください。");
+            return;
+        }
+        // 再実行時は調整済みの床を上書きしない。
+        const string floorName = "ForegroundFloor";
+        if (preview.transform.Find(floorName) != null)
+        {
+            AssetDatabase.OpenAsset(preview);
+            Debug.Log("[マップ統合] ForegroundFloorは配置済みです。Prefab Modeで調整してください。");
+            return;
+        }
+
+        // 既存の本番用マテリアルを再利用する。共有素材の設定は変更しない。
+        Material material = AssetDatabase.LoadAssetAtPath<Material>(
+            "Assets/_Project/Art/Materials/M_Mvp_Wall.mat");
+        if (material == null)
+        {
+            Debug.LogError("[マップ統合] 手前の床用マテリアルが見つかりません。");
+            return;
+        }
+
+        GameObject root = PrefabUtility.LoadPrefabContents(PreviewPanel);
+        try
+        {
+            GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = floorName;
+            floor.transform.SetParent(root.transform, false);
+            // カメラ側（-Z）にのみ追加する。通常の床や当たり判定は変更しない。
+            floor.transform.localPosition = new Vector3(PanelLength * 0.5f, -0.25f, -5.5f);
+            floor.transform.localRotation = Quaternion.identity;
+            floor.transform.localScale = new Vector3(PanelLength, 0.3f, 7f);
+            Object.DestroyImmediate(floor.GetComponent<BoxCollider>());
+            MeshRenderer renderer = floor.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            PrefabUtility.SaveAsPrefabAsset(root, PreviewPanel, out bool saved);
+            if (!saved) throw new InvalidOperationException("検証用Prefabの保存に失敗しました。");
+        }
+        catch (Exception exception)
+        {
+            Debug.LogError("[マップ統合] " + exception.Message);
+            return;
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+        Debug.Log("[マップ統合] 手前の床を追加しました。ソロモードで見た目を確認してください。");
+    }
+
+    [MenuItem(Menu + "Apply to Production", false, 105)]
     public static void ApplyToProduction()
     {
         if (!Ready()) return;
