@@ -150,10 +150,10 @@ MonoBehaviour:
   _noticeTime: 18
   _alertTime: 10
   _dangerTime: 5
-  _edgeStrength: 0.7
-  _pulseRate: 1.2
-  _fadeSpeed: 3
-  _edgeColor: {r: 0.75, g: 0.12, b: 0.12, a: 1}
+  _minColor: {r: 0.75, g: 0.12, b: 0.12, a: 0.27450982}
+  _maxColor: {r: 0.7490196, g: 0.121568635, b: 0.121568635, a: 0.8235294}
+  _pulseRate: 1.6
+  _fadeSpeed: 2
   _approachClip: {fileID: 0}
   _heartbeatClip: {fileID: 0}
   _volume: 0.6
