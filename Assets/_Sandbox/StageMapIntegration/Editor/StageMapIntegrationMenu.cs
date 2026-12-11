@@ -18,6 +18,8 @@ public static class StageMapIntegrationMenu
     private const string PreviewScene = Folder + "StageMapPreview.unity";
     private const string VisualName = "CorridorVisual";
     private const float PanelLength = 10f;
+    private const int RearPanelCount = 3;
+    private static readonly Color TemporaryBackground = new Color32(16, 20, 28, 255);
 
     [MenuItem(Menu + "Create Preview", false, 100)]
     public static void CreatePreview()
@@ -148,7 +150,104 @@ public static class StageMapIntegrationMenu
         SoloPlayTestWindow.Open();
     }
 
-    [MenuItem(Menu + "Fit Model", false, 101)]
+    [MenuItem(Menu + "Refresh Preview", false, 101)]
+    public static void RefreshPreview()
+    {
+        if (!Ready()) return;
+        GameObject panel = AssetDatabase.LoadAssetAtPath<GameObject>(PreviewPanel);
+        GameObject original = AssetDatabase.LoadAssetAtPath<GameObject>(ProductionPanel);
+        if (panel == null || original == null || AssetDatabase.LoadAssetAtPath<SceneAsset>(PreviewScene) == null)
+        {
+            Debug.LogError("[マップ統合] 先にCreate Previewを実行してください。");
+            return;
+        }
+
+        Scene old = EditorSceneManager.OpenScene(PreviewScene, OpenSceneMode.Single);
+        if (!CheckStage(old, panel, out SerializedObject oldStage, out _) ||
+            !TrySoloMode(old, out _, out SerializedProperty oldMode) || !oldMode.boolValue ||
+            !TryCaptureAppearance(old, oldStage, out Appearance appearance))
+        {
+            Debug.LogError("[マップ統合] 既存の検証シーンの設定を取得できません。上書きしません。");
+            return;
+        }
+        if (!EditorUtility.DisplayDialog("検証シーンの更新",
+            "調整済みPrefab、背景色、ライト、環境光、後方パネル数を保持します。その他のシーン編集は最新の本番シーンで置き換えます。",
+            "更新する", "キャンセル")) return;
+
+        Scene production = EditorSceneManager.OpenScene(ProductionScene, OpenSceneMode.Single);
+        if (!CheckStage(production, original, out SerializedObject stage, out SerializedProperty sequence) ||
+            !TrySoloMode(production, out SerializedObject network, out SerializedProperty mode) || mode.boolValue ||
+            !CanApplyAppearance(production, stage))
+        {
+            Debug.LogError("[マップ統合] 本番シーンの設定が想定と異なります。上書きしません。");
+            return;
+        }
+        // 元シーンには一切保存しない。コピー先を開いてから検証用参照を設定する。
+        if (!EditorSceneManager.SaveScene(production, PreviewScene, true))
+        {
+            Debug.LogError("[マップ統合] 検証シーンの更新に失敗しました。");
+            return;
+        }
+        Scene preview = EditorSceneManager.OpenScene(PreviewScene, OpenSceneMode.Single);
+        if (!CheckStage(preview, original, out stage, out sequence) ||
+            !TrySoloMode(preview, out network, out mode) || !CanApplyAppearance(preview, stage))
+        {
+            Debug.LogError("[マップ統合] 複製先の設定に失敗しました。Git差分を確認してください。");
+            return;
+        }
+        for (int i = 0; i < sequence.arraySize; i++)
+            sequence.GetArrayElementAtIndex(i).objectReferenceValue = panel;
+        stage.ApplyModifiedPropertiesWithoutUndo();
+        mode.boolValue = true;
+        network.ApplyModifiedPropertiesWithoutUndo();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(stage.targetObject);
+        PrefabUtility.RecordPrefabInstancePropertyModifications(network.targetObject);
+        ApplyAppearance(preview, stage, appearance);
+        EditorSceneManager.MarkSceneDirty(preview);
+        if (!EditorSceneManager.SaveScene(preview))
+        {
+            Debug.LogError("[マップ統合] 検証シーンの保存に失敗しました。");
+            return;
+        }
+        Debug.Log("[マップ統合] 調整内容を維持して検証シーンを更新しました。");
+        SoloPlayTestWindow.Open();
+    }
+
+    [MenuItem(Menu + "Apply Temporary Settings", false, 102)]
+    public static void ApplyTemporarySettings()
+    {
+        if (!Ready()) return;
+        GameObject panel = AssetDatabase.LoadAssetAtPath<GameObject>(PreviewPanel);
+        if (panel == null || AssetDatabase.LoadAssetAtPath<SceneAsset>(PreviewScene) == null)
+        {
+            Debug.LogError("[マップ統合] 先にCreate Previewを実行してください。");
+            return;
+        }
+        Scene preview = EditorSceneManager.OpenScene(PreviewScene, OpenSceneMode.Single);
+        if (!CheckStage(preview, panel, out SerializedObject stage, out _) ||
+            !TrySoloMode(preview, out _, out SerializedProperty mode) || !mode.boolValue ||
+            !TryCaptureAppearance(preview, stage, out Appearance appearance))
+        {
+            Debug.LogError("[マップ統合] 検証シーンの設定が想定と異なります。");
+            return;
+        }
+        appearance.RearCount = RearPanelCount;
+        appearance.CameraFlags = CameraClearFlags.SolidColor;
+        appearance.Background = TemporaryBackground;
+        appearance.LightIntensity = 0.8f;
+        appearance.ShadowStrength = 0.65f;
+        ApplyAppearance(preview, stage, appearance);
+        EditorSceneManager.MarkSceneDirty(preview);
+        if (!EditorSceneManager.SaveScene(preview))
+        {
+            Debug.LogError("[マップ統合] 検証シーンの保存に失敗しました。");
+            return;
+        }
+        Debug.Log("[マップ統合] 後方3枚・背景色・ライトの暫定設定を反映しました。Prefabは変更していません。");
+        SoloPlayTestWindow.Open();
+    }
+
+    [MenuItem(Menu + "Fit Model", false, 103)]
     public static void FitModel()
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
@@ -180,7 +279,7 @@ public static class StageMapIntegrationMenu
         }
     }
 
-    [MenuItem(Menu + "Apply to Production", false, 102)]
+    [MenuItem(Menu + "Apply to Production", false, 104)]
     public static void ApplyToProduction()
     {
         if (!Ready()) return;
@@ -201,38 +300,26 @@ public static class StageMapIntegrationMenu
             return;
         }
         Scene preview = EditorSceneManager.OpenScene(PreviewScene, OpenSceneMode.Single);
-        if (!CheckStage(preview, panel, out _, out _) ||
+        if (!CheckStage(preview, panel, out SerializedObject previewStage, out _) ||
             !TrySoloMode(preview, out SerializedObject _, out SerializedProperty mode) || !mode.boolValue)
         {
             Debug.LogError("[マップ統合] 検証シーンの参照・ソロ設定が不正です。");
             return;
         }
-        Light sourceLight = FindDirectional(preview);
-        if (sourceLight == null)
+        if (!TryCaptureAppearance(preview, previewStage, out Appearance appearance))
         {
-            Debug.LogError("[マップ統合] 検証用Directional Lightを一意に取得できません。");
+            Debug.LogError("[マップ統合] 検証用の外観設定を取得できません。");
             return;
         }
         if (!EditorUtility.DisplayDialog("本番マップへの反映",
             "ソロ検証が完了し、現在の本番Prefabを置き換えてよいことを確認してください。\n" +
-            "検証用Prefabの見た目とDirectional Light・環境光だけを本番へ反映します。",
+            "検証用Prefabの見た目、後方パネル数、カメラ背景、Directional Light・環境光を本番へ反映します。",
             "本番へ反映", "キャンセル")) return;
 
-        var lightColor = sourceLight.color;
-        var lightIntensity = sourceLight.intensity;
-        var lightRotation = sourceLight.transform.rotation;
-        var lightShadows = sourceLight.shadows;
-        var shadowStrength = sourceLight.shadowStrength;
-        var ambientMode = RenderSettings.ambientMode;
-        var ambientSky = RenderSettings.ambientSkyColor;
-        var ambientEquator = RenderSettings.ambientEquatorColor;
-        var ambientGround = RenderSettings.ambientGroundColor;
-        var ambientIntensity = RenderSettings.ambientIntensity;
-
         Scene production = EditorSceneManager.OpenScene(ProductionScene, OpenSceneMode.Single);
-        if (!CheckStage(production, original, out _, out _) ||
+        if (!CheckStage(production, original, out SerializedObject productionStage, out _) ||
             !TrySoloMode(production, out SerializedObject _, out SerializedProperty productionMode) ||
-            productionMode.boolValue || FindDirectional(production) == null)
+            productionMode.boolValue || !CanApplyAppearance(production, productionStage))
         {
             Debug.LogError("[マップ統合] 本番設定が想定と異なります。反映を中止します。");
             return;
@@ -266,17 +353,7 @@ public static class StageMapIntegrationMenu
             Debug.LogError("[マップ統合] 本番Prefabの参照が変化しました。シーンを保存せずGit差分を確認してください。");
             return;
         }
-        Light destination = FindDirectional(production);
-        destination.color = lightColor;
-        destination.intensity = lightIntensity;
-        destination.transform.rotation = lightRotation;
-        destination.shadows = lightShadows;
-        destination.shadowStrength = shadowStrength;
-        RenderSettings.ambientMode = ambientMode;
-        RenderSettings.ambientSkyColor = ambientSky;
-        RenderSettings.ambientEquatorColor = ambientEquator;
-        RenderSettings.ambientGroundColor = ambientGround;
-        RenderSettings.ambientIntensity = ambientIntensity;
+        ApplyAppearance(production, productionStage, appearance);
         EditorSceneManager.MarkSceneDirty(production);
         if (!EditorSceneManager.SaveScene(production))
         {
@@ -284,6 +361,88 @@ public static class StageMapIntegrationMenu
             return;
         }
         Debug.Log("[マップ統合] 本番反映完了。参照とGit差分を確認し、ソロモードで最終確認してください。");
+    }
+
+    // シーンをまたいで保持するのは外観に必要な値だけ。シーン上の参照は保持しない。
+    private struct Appearance
+    {
+        public int RearCount;
+        public CameraClearFlags CameraFlags;
+        public Color Background;
+        public Color LightColor;
+        public float LightIntensity;
+        public Quaternion LightRotation;
+        public LightShadows Shadows;
+        public float ShadowStrength;
+        public UnityEngine.Rendering.AmbientMode AmbientMode;
+        public Color AmbientSky;
+        public Color AmbientEquator;
+        public Color AmbientGround;
+        public float AmbientIntensity;
+    }
+
+    private static Camera FindMainCamera(Scene scene)
+    {
+        var cameras = scene.GetRootGameObjects()
+            .SelectMany(root => root.GetComponentsInChildren<Camera>(true))
+            .Where(camera => camera.CompareTag("MainCamera")).ToArray();
+        return cameras.Length == 1 ? cameras[0] : null;
+    }
+
+    private static bool CanApplyAppearance(Scene scene, SerializedObject stage)
+    {
+        return stage.FindProperty("_rearVisualPanelCount") != null &&
+            FindMainCamera(scene) != null && FindDirectional(scene) != null;
+    }
+
+    private static bool TryCaptureAppearance(Scene scene, SerializedObject stage, out Appearance appearance)
+    {
+        appearance = default;
+        if (!CanApplyAppearance(scene, stage)) return false;
+        Camera camera = FindMainCamera(scene);
+        Light light = FindDirectional(scene);
+        appearance = new Appearance
+        {
+            RearCount = stage.FindProperty("_rearVisualPanelCount").intValue,
+            CameraFlags = camera.clearFlags,
+            Background = camera.backgroundColor,
+            LightColor = light.color,
+            LightIntensity = light.intensity,
+            LightRotation = light.transform.rotation,
+            Shadows = light.shadows,
+            ShadowStrength = light.shadowStrength,
+            AmbientMode = RenderSettings.ambientMode,
+            AmbientSky = RenderSettings.ambientSkyColor,
+            AmbientEquator = RenderSettings.ambientEquatorColor,
+            AmbientGround = RenderSettings.ambientGroundColor,
+            AmbientIntensity = RenderSettings.ambientIntensity
+        };
+        return true;
+    }
+
+    private static void ApplyAppearance(Scene scene, SerializedObject stage, Appearance appearance)
+    {
+        stage.Update();
+        stage.FindProperty("_rearVisualPanelCount").intValue = Mathf.Max(0, appearance.RearCount);
+        stage.ApplyModifiedPropertiesWithoutUndo();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(stage.targetObject);
+        Camera camera = FindMainCamera(scene);
+        camera.clearFlags = appearance.CameraFlags;
+        camera.backgroundColor = appearance.Background;
+        PrefabUtility.RecordPrefabInstancePropertyModifications(camera);
+        Light light = FindDirectional(scene);
+        light.color = appearance.LightColor;
+        light.intensity = appearance.LightIntensity;
+        light.transform.rotation = appearance.LightRotation;
+        light.shadows = appearance.Shadows;
+        light.shadowStrength = appearance.ShadowStrength;
+        PrefabUtility.RecordPrefabInstancePropertyModifications(light);
+        PrefabUtility.RecordPrefabInstancePropertyModifications(light.transform);
+        RenderSettings.ambientMode = appearance.AmbientMode;
+        RenderSettings.ambientSkyColor = appearance.AmbientSky;
+        RenderSettings.ambientEquatorColor = appearance.AmbientEquator;
+        RenderSettings.ambientGroundColor = appearance.AmbientGround;
+        RenderSettings.ambientIntensity = appearance.AmbientIntensity;
     }
 
     private static bool Ready()
