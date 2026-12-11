@@ -28,6 +28,8 @@ public static class LoudRippleApplyTool
             if (ripple == null) ripple = root.AddComponent<RippleEffect>();
             var serialized = new SerializedObject(ripple);
             serialized.FindProperty("_material").objectReferenceValue = material;
+            // 頭の高さ(カプセルの上寄り)。すでに付いている場合も合わせる。
+            serialized.FindProperty("_centerOffset").vector3Value = new Vector3(0f, 1.8f, 0f);
             serialized.ApplyModifiedPropertiesWithoutUndo();
             PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         }

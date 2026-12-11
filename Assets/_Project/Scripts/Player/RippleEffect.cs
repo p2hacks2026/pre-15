@@ -9,8 +9,8 @@ using UnityEngine;
 public sealed class RippleEffect : MonoBehaviour
 {
     [Header("位置・表示")]
-    [Tooltip("波紋の中心。このオブジェクトからの相対位置(胸の高さ)")]
-    [SerializeField] private Vector3 _centerOffset = new Vector3(0f, 1f, 0f);
+    [Tooltip("波紋の中心。このオブジェクトからの相対位置(頭の高さ)")]
+    [SerializeField] private Vector3 _centerOffset = new Vector3(0f, 1.8f, 0f);
 
     [Tooltip("波紋に使うマテリアル(頂点カラーが効くもの)。空なら表示しない")]
     [SerializeField] private Material _material;
