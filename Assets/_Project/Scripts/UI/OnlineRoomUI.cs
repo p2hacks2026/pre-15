@@ -67,6 +67,15 @@ public sealed class OnlineRoomUI : MonoBehaviour
         return RunOperationAsync(_session.LeaveRoomAsync);
     }
 
+    public Task RegisterPlayerNameAsync(string name) =>
+        !_isConfigured || IsBusy || !HasLiveRoom ? Task.CompletedTask : _network.TryRegisterLocalNameAsync(name);
+
+    public void RefreshPlayerName()
+    {
+        _waiting.RefreshPlayerName(_network.LocalClientId, _network.JoinedMembers,
+            !IsBusy && _network.CanEditPlayerName, _network.PlayerNameError);
+    }
+
     public Task StartGameAsync()
     {
         if (!_isConfigured || IsBusy || !HasLiveRoom || !_network.CanStart)
@@ -167,6 +176,7 @@ public sealed class OnlineRoomUI : MonoBehaviour
             _waiting.Refresh(_session.RoomCode, _session.MaxPlayers, members,
                 _network.LocalClientId, hasLiveRoom && _network.IsHost,
                 !IsBusy && hasLiveRoom && _network.CanStart, CanLeave, status);
+            RefreshPlayerName();
         }
 
         _result.RefreshOnline(isFinished,
@@ -185,8 +195,11 @@ public sealed class OnlineRoomUI : MonoBehaviour
         _title.RefreshOnline(false, false, status);
         _waiting.SetVisible(isWaiting);
         if (isWaiting)
+        {
             _waiting.Refresh("SOLO", _network.PlayerCount, _network.JoinedMembers,
                 _network.LocalClientId, true, !IsBusy && _network.CanStart, CanLeave, status);
+            RefreshPlayerName();
+        }
         _result.RefreshOnline(isFinished,
             _game.State == RunnerGameSync.Phase.Cleared ? GameState.Cleared : GameState.Failed,
             true, !IsBusy && _network.CanRestart, CanLeave, status);

@@ -17,8 +17,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     [SerializeField] private Gimmick[] _gimmicks = Array.Empty<Gimmick>();
     [Tooltip("ランダム配置を使う場合に設定する。空なら固定配置だけ")]
     [SerializeField] private GimmickSpawner _spawner;
-    [Tooltip("担当色の順に割り当てる認識用の仮名")]
-    [SerializeField] private string[] _playerNames = { "リンゴ", "ハワイ", "バナナ", "レモン" };
+    private readonly SpeechVocabularyRegistry _vocabulary = new();
 
     // 道上のギミック1個ぶんの記録。生成・片付けでGimmickの実体が変わっても、番号と位置は残る。
     private sealed class Slot
@@ -126,7 +125,6 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _leaderSwitch = leaderSwitch;
         SeedFromInspector();
         if (_voiceInput == null || _stage == null || capacity < 2 || capacity > 4 ||
-            _playerNames == null || _playerNames.Length < capacity ||
             (_registeredGimmicks.Count == 0 && _spawner == null) || _registeredGimmicks.Count > 64) return false;
 
         var calls = new HashSet<string>();
@@ -135,7 +133,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         for (int i = 0; i < capacity; i++)
         {
             if (!leaderSwitch.TryGetColorEntry(i, out Color color, out string callWord) ||
-                !AddCallWord(callWord, calls, words) || !AddCallWord(_playerNames[i], calls, words)) return false;
+                !AddCallWord(callWord, calls, words)) return false;
             colors.Add(color);
         }
         ulong mask = 0;
@@ -207,7 +205,9 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         }
 
         _slots = SortSlots(_fixedSlots);
-        _voiceInput.AddExtraWords(words);
+        foreach (string word in words)
+            if (!_vocabulary.RegisterKeyword(word)) return false;
+        _voiceInput.SetRecognitionWords(_vocabulary.GetRecognitionWords());
         _isConfigured = true;
         foreach (Slot slot in _fixedSlots) SubscribePresentation(slot.Gimmick);
         return true;
@@ -349,7 +349,22 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         gimmick.ApplyRemotePresentation(item.Phase, item.NodeId);
     }
 
-    public string GetPlayerName(int colorSlot) => _playerNames[colorSlot];
+    public SpeechVocabularyRegistry Vocabulary => _vocabulary;
+
+    public System.Threading.Tasks.Task<bool> CanRegisterWordAsync(string word) =>
+        _voiceInput.CanRegisterWordAsync(word);
+
+    /// <summary>ホスト確定済みの名簿から動的語彙を再構成する。</summary>
+    public void SyncPlayerNames(IReadOnlyList<RunnerSyncSnapshot.Member> members)
+    {
+        _vocabulary.ClearPlayerNames();
+        foreach (var member in members)
+        {
+            string name = member.PlayerName.ToString();
+            if (SpeechVocabularyRegistry.IsPlayerName(name))
+                _vocabulary.TrySetPlayerName(member.ClientId, name, out _);
+        }
+    }
     public bool IsValidMask(ulong mask) => (mask & ~_validGimmickMask) == 0;
 
     private static bool AddCallWord(string word, HashSet<string> calls, List<string> words)
@@ -373,6 +388,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _isListening = listening;
         if (listening)
         {
+            if (!_isWarmedUp) _voiceInput.SetRecognitionWords(_vocabulary.GetRecognitionWords());
             _isWarmedUp = false;
             _voiceInput.Heard += HandleHeard;
 #if UNITY_EDITOR
@@ -393,6 +409,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public void WarmUpRecognizer()
     {
         if (!_isConfigured || _isListening || _isWarmedUp) return;
+        _voiceInput.SetRecognitionWords(_vocabulary.GetRecognitionWords());
         _isWarmedUp = true;
         _voiceInput.SetNetworkListening(true);
     }

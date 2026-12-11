@@ -30,6 +30,20 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     private const string PresentationMessage = "RunnerSync.GimmickPresentation.v1";
     private readonly List<RunnerGimmickPresentationEvent> _pendingPresentationEvents = new();
     private bool _isPresentationHandlerRegistered;
+    private const string PlayerNameRequestMessage = "RunnerSync.PlayerNameRequest.v1";
+    private const string PlayerNameResponseMessage = "RunnerSync.PlayerNameResponse.v1";
+    private readonly Dictionary<ulong, ulong> _pendingNameChecks = new();
+    private ulong _nameRequestSequence;
+    private ulong _nameCheckSequence;
+    private TaskCompletionSource<(bool ok, string error)> _nameReply;
+    private bool _nameRequestRunning;
+    public string PlayerNameError { get; private set; } = "";
+    public bool CanEditPlayerName => _voiceSync != null && _hasConnection && !_isStarted &&
+        !_isStarting && !_isEnding && !_nameRequestRunning && _members.ContainsKey(LocalClientId);
+    private bool AllPlayerNamesRegistered => _voiceSync == null ||
+        (_pendingNameChecks.Count == 0 && _members.Values.All(member =>
+            SpeechVocabularyRegistry.IsPlayerName(member.PlayerName.ToString())));
+
     private const string ReadyMessage = "RunnerSync.Ready.v3";
     private const string PlacementMessage = "RunnerSync.Placement.v1";
     private const string PlacementAckMessage = "RunnerSync.PlacementAck.v1";
@@ -389,6 +403,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         if (IsHost)
         {
             manager.RegisterNamedMessageHandler(ReadyMessage, HandleReady);
+            manager.RegisterNamedMessageHandler(PlayerNameRequestMessage, HandlePlayerNameRequest);
             _registeredMessage = ReadyMessage;
             if (_voiceSync != null)
             {
@@ -404,6 +419,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         else
         {
             manager.RegisterNamedMessageHandler(SnapshotMessage, ReceiveSnapshot);
+            manager.RegisterNamedMessageHandler(PlayerNameResponseMessage, HandlePlayerNameResponse);
             _registeredMessage = SnapshotMessage;
             if (_voiceSync != null)
             {
@@ -421,6 +437,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     private void UnregisterMessageHandlers()
     {
         if (_messageManager == null) return;
+        if (_registeredMessage == ReadyMessage) _messageManager.UnregisterNamedMessageHandler(PlayerNameRequestMessage);
+        else if (_registeredMessage == SnapshotMessage) _messageManager.UnregisterNamedMessageHandler(PlayerNameResponseMessage);
         if (_registeredMessage != null) _messageManager.UnregisterNamedMessageHandler(_registeredMessage);
         if (_isVoiceHandlerRegistered) _messageManager.UnregisterNamedMessageHandler(VoiceMessage);
         _isVoiceHandlerRegistered = false;
@@ -524,6 +542,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 #endif
         if (!generated) return (false, "配置を決められません: " + error);
 
+        // 配置通知より前に、確定した参加者名を全端末へ送る。
+        SendSnapshot();
         _pendingPlan = plan;
         _awaitingPlacementRound = roundId;
         _placementAcks.Clear();
@@ -701,6 +721,141 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         return !_networkManager.ShutdownInProgress && _networkManager.ConnectedClientsIds.Contains(clientId);
     }
 
+    /// <summary>ロビーから自身の名前を登録する。ホストもゲストもホストの検証を経由する。</summary>
+    public async Task<bool> TryRegisterLocalNameAsync(string name)
+    {
+        if (!CanEditPlayerName) return false;
+        PlayerNameError = "";
+        if (!SpeechVocabularyRegistry.IsPlayerName(name))
+        {
+            PlayerNameError = "名前はひらがな1～4文字で入力してください。";
+            return false;
+        }
+
+        int generation = _roomGeneration;
+        ulong clientId = LocalClientId;
+        _nameRequestRunning = true;
+        try
+        {
+            (bool ok, string error) result;
+            if (IsHost) result = await ValidateAndSetNameAsync(clientId, name);
+            else
+            {
+                if (_messageManager == null) return false;
+                ulong requestId = ++_nameRequestSequence;
+                var reply = new TaskCompletionSource<(bool ok, string error)>();
+                _nameReply = reply;
+                SendNameMessage(PlayerNameRequestMessage, NetworkManager.ServerClientId, requestId, false, name);
+                Task completed = await Task.WhenAny(reply.Task, Task.Delay(30000));
+                result = completed == reply.Task ? await reply.Task : (false, "登録の応答がありません。再度お試しください。");
+            }
+            if (this == null || generation != _roomGeneration) return false;
+            PlayerNameError = result.error;
+            return result.ok;
+        }
+        catch (Exception exception)
+        {
+            if (this != null && generation == _roomGeneration)
+            {
+                PlayerNameError = "名前を登録できませんでした。";
+                Debug.LogWarning("[名前登録] " + exception.Message, this);
+            }
+            return false;
+        }
+        finally
+        {
+            if (this != null && generation == _roomGeneration)
+            {
+                _nameRequestRunning = false;
+                _nameReply = null;
+            }
+        }
+    }
+
+    private async Task<(bool ok, string error)> ValidateAndSetNameAsync(ulong clientId, string name)
+    {
+        if (!IsHost || _voiceSync == null || _isStarted || _isStarting || _isEnding ||
+            !_members.ContainsKey(clientId) || _pendingNameChecks.ContainsKey(clientId))
+            return (false, "現在は名前を登録できません。");
+        if (!_voiceSync.Vocabulary.CanSetPlayerName(clientId, name, out string error)) return (false, error);
+        int generation = _roomGeneration;
+        ulong checkId = ++_nameCheckSequence;
+        _pendingNameChecks.Add(clientId, checkId);
+        try
+        {
+            bool valid;
+            try { valid = await _voiceSync.CanRegisterWordAsync(name); }
+            catch (Exception exception)
+            {
+                if (this != null && generation == _roomGeneration)
+                    Debug.LogWarning("[名前登録] Vosk語彙検証: " + exception.Message, this);
+                return (false, "音声認識モデルを確認できませんでした。");
+            }
+            if (this == null || generation != _roomGeneration || !IsHost ||
+                _isStarted || _isStarting || _isEnding || !_members.TryGetValue(clientId, out var data) ||
+                !_pendingNameChecks.TryGetValue(clientId, out ulong current) || current != checkId)
+                return (false, "登録を中断しました。");
+            if (!valid) return (false, "音声認識に登録できない名前です。");
+            // 非同期検証中の他の登録も含めて、確定時に再検証する。
+            if (!_voiceSync.Vocabulary.TrySetPlayerName(clientId, name, out error)) return (false, error);
+            data.PlayerName = new FixedString64Bytes(name);
+            _members[clientId] = data;
+            var identity = _localMembers[clientId].GetComponent<RunnerIdentity>();
+            identity.SetPlayerName(name);
+            identity.gameObject.name = name;
+            _leaderSwitch.RefreshNetworkIdentities(_members.Values.OrderBy(member => member.JoinNumber)
+                .Select(member => _localMembers[member.ClientId]).ToArray());
+            _hasPendingSnapshot = true;
+            SendSnapshot();
+            return (true, "");
+        }
+        finally
+        {
+            if (this != null && generation == _roomGeneration &&
+                _pendingNameChecks.TryGetValue(clientId, out ulong current) && current == checkId)
+                _pendingNameChecks.Remove(clientId);
+        }
+    }
+
+    private void SendNameMessage(string message, ulong recipient, ulong requestId, bool success, string text)
+    {
+        if (_messageManager == null) return;
+        var writer = new FastBufferWriter(RunnerPlayerNameMessage.BufferSize, Allocator.Temp);
+        try
+        {
+            RunnerPlayerNameMessage.Write(ref writer, requestId, success, text);
+            _messageManager.SendNamedMessage(message, recipient, writer, NetworkDelivery.ReliableSequenced);
+        }
+        finally { writer.Dispose(); }
+    }
+
+    private async void HandlePlayerNameRequest(ulong senderId, FastBufferReader reader)
+    {
+        if (!IsHost || senderId == NetworkManager.ServerClientId ||
+            !_members.ContainsKey(senderId) || !_readyClients.Contains(senderId) ||
+            !RunnerPlayerNameMessage.TryRead(ref reader, out ulong requestId, out bool _, out string name)) return;
+        int generation = _roomGeneration;
+        try
+        {
+            var result = await ValidateAndSetNameAsync(senderId, name);
+            if (this != null && generation == _roomGeneration && IsHost && _members.ContainsKey(senderId))
+                SendNameMessage(PlayerNameResponseMessage, senderId, requestId, result.ok, result.error);
+        }
+        catch (Exception exception)
+        {
+            if (this != null && generation == _roomGeneration)
+                Debug.LogWarning("[名前登録] " + exception.Message, this);
+        }
+    }
+
+    private void HandlePlayerNameResponse(ulong senderId, FastBufferReader reader)
+    {
+        if (IsHost || senderId != NetworkManager.ServerClientId ||
+            !RunnerPlayerNameMessage.TryRead(ref reader, out ulong requestId, out bool success, out string error) ||
+            requestId != _nameRequestSequence) return;
+        _nameReply?.TrySetResult((success, error));
+    }
+
     private void CreateMember(ulong clientId)
     {
         if (_members.ContainsKey(clientId)) return;
@@ -716,7 +871,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         var data = new RunnerSyncSnapshot.Member
         {
             ClientId = clientId, JoinNumber = joinNumber, Color = color,
-            PlayerName = new FixedString64Bytes(_voiceSync != null ? _voiceSync.GetPlayerName(colorSlot) : $"プレイヤー{joinNumber}"), CallWord = new FixedString64Bytes(callWord)
+            PlayerName = new FixedString64Bytes(_voiceSync != null ? $"未登録{joinNumber}" : $"プレイヤー{joinNumber}"), CallWord = new FixedString64Bytes(callWord)
         };
         _members.Add(clientId, data);
         _colorSlots.Add(clientId, colorSlot);
@@ -739,6 +894,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     private void RemoveMember(ulong clientId)
     {
         _members.Remove(clientId);
+        _pendingNameChecks.Remove(clientId);
+        _voiceSync?.Vocabulary.RemovePlayerName(clientId);
         _colorSlots.Remove(clientId);
         _readyClients.Remove(clientId);
         if (_localMembers.TryGetValue(clientId, out RunnerMember member))
@@ -961,7 +1118,11 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         }
         var joined = snapshot.Members.OrderBy(member => member.JoinNumber).Select(member => _localMembers[member.ClientId]).ToList();
         var order = snapshot.Members.Select(member => _localMembers[member.ClientId]).ToList();
-        if (changed) _leaderSwitch.RefreshNetworkIdentities(joined);
+        if (changed)
+        {
+            _leaderSwitch.RefreshNetworkIdentities(joined);
+            _voiceSync?.SyncPlayerNames(snapshot.Members);
+        }
         _isStarted = snapshot.IsStarted;
         _lastSnapshot = snapshot;
         _train.ApplyNetworkRoster(joined, order, isFirst || isNewRound);
@@ -988,6 +1149,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private bool CanStartCore()
     {
+        if (!AllPlayerNamesRegistered) return false;
 #if UNITY_EDITOR
         if (IsSoloMode)
             return IsHost && _members.Count >= MinPlayers && _members.Count <= _session.MaxPlayers &&
@@ -1246,6 +1408,12 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         ClearSoloState();
 #endif
         ++_roomGeneration;
+        _nameReply?.TrySetResult((false, "ルームから退出しました。"));
+        _nameReply = null;
+        _nameRequestRunning = false;
+        PlayerNameError = "";
+        _pendingNameChecks.Clear();
+        _voiceSync?.Vocabulary.ClearPlayerNames();
         UnregisterMessageHandlers();
         if (_voiceSync != null) _voiceSync.ResetSession();
         if (_voiceSync != null) _voiceSync.CancelWarmUp();
