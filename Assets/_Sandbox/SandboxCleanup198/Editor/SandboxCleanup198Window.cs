@@ -12,6 +12,19 @@ public sealed class SandboxCleanup198Window : EditorWindow
 {
     private const string Root = "Assets/_Sandbox";
     private const string ToolFolder = Root + "/SandboxCleanup198";
+    private const string IntegrationFolder = Root + "/IntegrationPlayTest";
+    private const string IntegrationScene = IntegrationFolder + "/IntegrationPlayTest.unity";
+    // 今回確認済みの候補だけを対象とする。新規フォルダは自動で保護する。
+    private static readonly HashSet<string> CandidateNames = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "ChaserAnimationTest", "ChaserModelTest", "CountConditionTest", "DynamicRoleTest",
+        "GameRuleSettingsTest", "GimmickConditionStructureTest", "GimmickDifficultyTest",
+        "GimmickEffectsTest", "GimmickOrConditionTest", "GimmickParallelTest",
+        "GimmickSimultaneousTest", "GimmickTest", "GimmickTimingTest", "IntegrationPlayTest",
+        "MultiWordObstacleTest", "PeopleConditionTest", "ProgressDecayTest", "RandomPlacementTest",
+        "SectionStageTest", "VolumeConditionTest"
+    };
+    private string[] _protected = Array.Empty<string>();
     private readonly HashSet<string> _selected = new HashSet<string>(StringComparer.Ordinal);
     private readonly List<string> _messages = new List<string>();
     private string[] _folders = Array.Empty<string>();
@@ -32,18 +45,27 @@ public sealed class SandboxCleanup198Window : EditorWindow
 
     private void ReloadFolders()
     {
-        _folders = AssetDatabase.IsValidFolder(Root)
-            ? AssetDatabase.GetSubFolders(Root)
-                .Where(p => p != ToolFolder)
-                .OrderBy(p => p, StringComparer.Ordinal).ToArray()
+        string[] children = AssetDatabase.IsValidFolder(Root)
+            ? AssetDatabase.GetSubFolders(Root).OrderBy(p => p, StringComparer.Ordinal).ToArray()
             : Array.Empty<string>();
+        _folders = children.Where(IsCandidate).ToArray();
+        _protected = children.Where(p => !IsCandidate(p)).ToArray();
         _selected.IntersectWith(_folders);
+    }
+
+    private static bool IsCandidate(string path)
+    {
+        return !string.IsNullOrEmpty(path) && path.StartsWith(Root + "/", StringComparison.Ordinal)
+            && CandidateNames.Contains(path.Substring(Root.Length + 1));
     }
 
     private void OnGUI()
     {
         EditorGUILayout.LabelField("#198 検証環境の整理", EditorStyles.boldLabel);
-        EditorGUILayout.HelpBox("残すフォルダは選択しないでください。AssetsPreview、SoloPlayTest など、他の作業で利用する環境も確認してください。ルート、.gitkeep、このツールは削除しません。", MessageType.Info);
+        EditorGUILayout.HelpBox("SoloPlayTest、AssetsPreview、このツール、および新規フォルダは削除対象外です。ルートと .gitkeep も残します。", MessageType.Info);
+        EditorGUILayout.LabelField("保護フォルダ", EditorStyles.boldLabel);
+        foreach (string folder in _protected)
+            EditorGUILayout.LabelField(Path.GetFileName(folder) + "（保護）");
         using (new EditorGUILayout.HorizontalScope())
         {
             if (GUILayout.Button("すべて選択"))
@@ -111,7 +133,7 @@ public sealed class SandboxCleanup198Window : EditorWindow
     {
         _messages.Clear();
         if (folders.Length == 0 || folders.Any(p => !p.StartsWith(Root + "/", StringComparison.Ordinal)
-            || p == ToolFolder || !AssetDatabase.IsValidFolder(p) || !_folders.Contains(p)))
+            || !IsCandidate(p) || !AssetDatabase.IsValidFolder(p) || !_folders.Contains(p)))
         {
             _messages.Add("中止: 削除対象が無効です。再読込してください。");
             return false;
@@ -122,6 +144,7 @@ public sealed class SandboxCleanup198Window : EditorWindow
             return false;
         }
         var blockers = new HashSet<string>(StringComparer.Ordinal);
+        var notices = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < SceneManager.sceneCount; i++)
         {
             Scene scene = SceneManager.GetSceneAt(i);
@@ -160,9 +183,17 @@ public sealed class SandboxCleanup198Window : EditorWindow
                 {
                     string source = File.ReadAllText(path);
                     foreach (string folder in folders)
-                        if (source.IndexOf(folder + "/", StringComparison.Ordinal) >= 0 ||
-                            source.IndexOf(folder + "\"", StringComparison.Ordinal) >= 0)
+                    {
+                        string scannedSource = source;
+                        if (folder == IntegrationFolder && TryIgnoreKnownSceneGuard(path, source, out string withoutGuard))
+                        {
+                            scannedSource = withoutGuard;
+                            notices.Add("削除を妨げないシーン判定: " + path + "（削除後にデバッグ処理を整理）");
+                        }
+                        if (scannedSource.IndexOf(folder + "/", StringComparison.Ordinal) >= 0 ||
+                            scannedSource.IndexOf(folder + "\"", StringComparison.Ordinal) >= 0)
                             blockers.Add("スクリプト内のパス指定: " + path + " → " + folder);
+                    }
                 }
             }
         }
@@ -182,7 +213,35 @@ public sealed class SandboxCleanup198Window : EditorWindow
             return false;
         }
         _messages.Add($"参照チェック OK: {folders.Length} フォルダ / {paths.Length} アセットを検査。");
+        _messages.AddRange(notices.OrderBy(p => p, StringComparer.Ordinal));
         _messages.Add("実行時に組み立てるパスやコードの型依存などは完全には検出できません。削除後のコンパイル・本番動作確認が必要です。");
+        return true;
+    }
+
+    // 確認済みの2ファイルの完全一致するプロパティ宣言だけを除外する。
+    // それ以外の文字列参照や AssetDatabase の依存関係は引き続き検査する。
+    private static bool TryIgnoreKnownSceneGuard(string path, string source, out string withoutGuard)
+    {
+        withoutGuard = source;
+        string owner;
+        switch (path)
+        {
+            case "Assets/_Project/Scripts/Enemy/ChaserMonster.cs":
+                owner = "_train";
+                break;
+            case "Assets/_Project/Scripts/Network/RunnerVoiceSync.cs":
+                owner = "_stage";
+                break;
+            default:
+                return false;
+        }
+        string expected = "    private bool IsIntegrationTest => " + owner + " != null &&\n" +
+            "        " + owner + ".gameObject.scene.path == \"" + IntegrationScene + "\";";
+        string normalized = source.Replace("\r\n", "\n");
+        int index = normalized.IndexOf(expected, StringComparison.Ordinal);
+        if (index < 0 || normalized.IndexOf(expected, index + expected.Length, StringComparison.Ordinal) >= 0)
+            return false;
+        withoutGuard = normalized.Remove(index, expected.Length);
         return true;
     }
 
