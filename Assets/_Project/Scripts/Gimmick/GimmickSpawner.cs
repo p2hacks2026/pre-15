@@ -68,7 +68,11 @@ public class GimmickSpawner : MonoBehaviour
 
     /// <summary>ホストが計画を抽選する。colorSlots は参加者がいる色の番号。</summary>
     public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, IReadOnlyList<(int id, float position)> fixedGimmicks,
-        ulong roundId, out GimmickPlacementPlan plan, out string error)
+        ulong roundId, out GimmickPlacementPlan plan, out string error) =>
+        TryGeneratePlan(colorSlots, fixedGimmicks, GameRuleSettings.DefaultSectionCount, roundId, out plan, out error);
+
+    public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, IReadOnlyList<(int id, float position)> fixedGimmicks,
+        int sectionCount, ulong roundId, out GimmickPlacementPlan plan, out string error)
     {
         plan = null;
         if (_settings == null || _stage == null)
@@ -106,14 +110,48 @@ public class GimmickSpawner : MonoBehaviour
                 Debug.LogWarning("[ランダム配置] 現在の参加者では成立できない候補を除外: " + entry.Name, this);
             return canAppear;
         });
-        bool isGenerated = GimmickPlacementGenerator.TryGenerate(rules, colorSlots, fixedGimmicks, seed, roundId,
-            _settings.Signature(), out plan, out error);
+        bool isGenerated;
+        if (_stage.UsesSectionLayout)
+        {
+            if (sectionCount < GameRuleSettings.MinSectionCount || sectionCount > GameRuleSettings.MaxSectionCount)
+            { error = "区間数が範囲外です"; return false; }
+            isGenerated = TryGenerateSectionPlan(rules, colorSlots, fixedGimmicks, sectionCount, seed, roundId, out plan, out error);
+        }
+        else
+            isGenerated = GimmickPlacementGenerator.TryGenerate(rules, colorSlots, fixedGimmicks, seed, roundId,
+                _settings.Signature(), out plan, out error);
         if (isGenerated)
         {
             Debug.Log("[ランダム配置] 抽選しました: シード " + seed + " / " + plan.Items.Count + " 個", this);
         }
 
         return isGenerated;
+    }
+
+    private bool TryGenerateSectionPlan(GimmickPlacementRules original, IReadOnlyList<int> colorSlots,
+        IReadOnlyList<(int id, float position)> fixedGimmicks, int sectionCount, int seed, ulong roundId,
+        out GimmickPlacementPlan plan, out string error)
+    {
+        plan = null;
+        if (fixedGimmicks.Count != 0)
+        { error = "区間生成では固定ギミックを登録しないでください"; return false; }
+        if (!StageLayoutGenerator.TryGenerate(sectionCount, _settings.SectionLength, _settings.StartMargin,
+                _settings.EndMargin, _stage.PanelLength, out StageLayout layout, out error) ||
+            !_stage.ValidateLayout(layout, out error)) return false;
+
+        var rules = new GimmickPlacementRules(original.Entries, sectionCount, sectionCount,
+            _stage.LeaderStart + _settings.SectionMinSpacing * 0.5f, layout.ExitTrackPosition, _settings.SectionMinSpacing);
+        foreach (GimmickEntryRule entry in rules.Entries)
+        {
+            if (entry.Weight <= 0f) continue;
+            if (layout.Positions[0] - entry.StopDistance <= _stage.LeaderStart ||
+                entry.StopDistance + _settings.SectionMinSpacing * 0.5f >= layout.SectionLength)
+            { error = "ギミックの停止位置に対して余白・区間長が不足しています"; return false; }
+        }
+        if (layout.ExitTrackPosition - layout.Positions[layout.SectionCount - 1] < _settings.SectionMinSpacing * 0.5f)
+        { error = "最後のギミックと出口が近すぎます"; return false; }
+        return GimmickPlacementGenerator.TryGenerateAtPositions(rules, colorSlots, layout, seed, roundId,
+            _settings.Signature(), out plan, out error);
     }
 
 #if UNITY_EDITOR
@@ -170,6 +208,14 @@ public class GimmickSpawner : MonoBehaviour
             if (seed == 0) seed = 1;
         }
 
+        if (_stage.UsesSectionLayout)
+        {
+            var sectionRules = new GimmickPlacementRules(entries, selected.Count, selected.Count,
+                0f, 0f, _settings.SectionMinSpacing);
+            return TryGenerateSectionPlan(sectionRules, colorSlots, fixedGimmicks, selected.Count, seed, roundId,
+                out plan, out error);
+        }
+
         // まず本番と同じ間隔で試し、全種類などで収まらない場合だけソロ用の間隔に詰める。
         var rules = new GimmickPlacementRules(entries, selected.Count, selected.Count,
             original.SectionStart, original.SectionEnd, original.MinSpacing);
@@ -211,9 +257,23 @@ public class GimmickSpawner : MonoBehaviour
             return false;
         }
 
+        StageLayout layout = plan.Layout;
+        if (_stage.UsesSectionLayout != (layout != null))
+        { error = "ホストとステージ生成方式が異なります"; return false; }
+        if (layout != null)
+        {
+            if (fixedGimmicks.Count != 0 || layout.SectionCount != plan.Items.Count ||
+                layout.SectionLength != _settings.SectionLength || layout.StartMargin != _settings.StartMargin ||
+                layout.EndMargin != _settings.EndMargin || layout.SectionLength < _settings.SectionMinSpacing ||
+                layout.Positions[0] < _stage.LeaderStart + _settings.SectionMinSpacing * 0.5f ||
+                layout.ExitTrackPosition - layout.Positions[layout.SectionCount - 1] < _settings.SectionMinSpacing * 0.5f)
+            { error = "区間構成が設定と一致しません"; return false; }
+            if (!_stage.ValidateLayout(layout, out error)) return false;
+        }
         var ids = new HashSet<int>();
         foreach (var fixedGimmick in fixedGimmicks) ids.Add(fixedGimmick.id);
         float previous = 0f;
+        int sectionIndex = 0;
         foreach (GimmickPlacement item in plan.Items)
         {
             if (item.EntryIndex < 0 || item.EntryIndex >= _settings.Entries.Count)
@@ -236,7 +296,7 @@ public class GimmickSpawner : MonoBehaviour
             }
 
             bool isPositionValid = !float.IsNaN(item.TrackPosition) && !float.IsInfinity(item.TrackPosition) &&
-                item.TrackPosition >= entry.Prefab.StopDistance && item.TrackPosition <= _stage.TotalLength &&
+                item.TrackPosition >= entry.Prefab.StopDistance && item.TrackPosition <= (layout != null ? layout.TotalLength : _stage.TotalLength) &&
                 item.TrackPosition >= previous;
             if (item.Id < 0 || item.Id >= MaxGimmicks || !ids.Add(item.Id) || !isPositionValid)
             {
@@ -244,6 +304,10 @@ public class GimmickSpawner : MonoBehaviour
                 return false;
             }
 
+            if (layout != null && (item.TrackPosition != layout.Positions[sectionIndex++] ||
+                item.TrackPosition - entry.Prefab.StopDistance <= _stage.LeaderStart ||
+                entry.Prefab.StopDistance + _settings.SectionMinSpacing * 0.5f >= layout.SectionLength))
+            { error = "区間内の配置位置または停止距離が不正です"; return false; }
             previous = item.TrackPosition;
         }
 
@@ -259,6 +323,7 @@ public class GimmickSpawner : MonoBehaviour
     {
         Clear();
         _plan = plan;
+        if (plan.Layout != null) _stage.ApplyLayout(plan.Layout);
         Refresh();
     }
 
@@ -273,6 +338,7 @@ public class GimmickSpawner : MonoBehaviour
 
         _spawned.Clear();
         _plan = null;
+        if (_stage != null) _stage.ResetLayout();
     }
 
     private void Awake()

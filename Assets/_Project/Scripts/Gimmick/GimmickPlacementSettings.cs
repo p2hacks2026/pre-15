@@ -22,6 +22,17 @@ public class GimmickPlacementSettings : ScriptableObject
     [Tooltip("ギミック同士の最低間隔（m）。停止距離より大きくする")]
     [SerializeField, Min(0.1f)] private float _minSpacing = 8f;
 
+    [Header("区間生成（有効なシーンのみ）")]
+    [SerializeField, Min(1f)] private float _sectionLength = 20f;
+    [SerializeField, Min(1f)] private float _startMargin = 20f;
+    [SerializeField, Min(1f)] private float _endMargin = 20f;
+    [Tooltip("ギミックの見た目・当たり判定を含めた必要な間隔（m）")]
+    [SerializeField, Min(0.1f)] private float _gimmickClearance = 8f;
+    public float SectionLength => _sectionLength;
+    public float StartMargin => _startMargin;
+    public float EndMargin => _endMargin;
+    public float SectionMinSpacing => Mathf.Max(_minSpacing, _gimmickClearance);
+
     [Header("生成と片付け")]
     [Tooltip("先頭の何m先まで生成するか（停止距離より十分大きく）")]
     [SerializeField, Min(5f)] private float _spawnAhead = 40f;

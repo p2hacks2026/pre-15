@@ -24,6 +24,16 @@ public class StageGenerator : MonoBehaviour
     [Tooltip("開始地点より後ろに追加する見た目専用のパネル数（ゲーム距離には含まない）")]
     [SerializeField, Min(0)] private int _rearVisualPanelCount;
 
+    [Header("区間生成")]
+    [SerializeField] private bool _useSectionLayout;
+    [SerializeField] private ExitPoint _exitPoint;
+    private StageLayout _layout;
+    private bool _isInitialized;
+    public bool UsesSectionLayout => _useSectionLayout;
+    public float PanelLength => _panelLength;
+    public float LeaderStart => _leaderStart;
+    private int PanelCount => _layout != null ? _layout.PanelCount : _sequence.Count;
+
     private readonly Dictionary<int, GameObject> _panels = new Dictionary<int, GameObject>();
     private float _originX;
     // 列の先頭が、ステージの親の原点から見て何m先に立っているか（開始時のX差）
@@ -33,7 +43,7 @@ public class StageGenerator : MonoBehaviour
     public Transform StageRoot => _stageRoot != null ? _stageRoot : transform;
 
     /// <summary>道の全長（m）。</summary>
-    public float TotalLength => _sequence.Count * _panelLength;
+    public float TotalLength => PanelCount * _panelLength;
 
     /// <summary>ステージ原点から測った先頭の道上の位置（m）。</summary>
     public float LeaderTrackPosition => _train.DistanceTravelled + _leaderStart;
@@ -52,10 +62,59 @@ public class StageGenerator : MonoBehaviour
             _stageRoot = transform;
         }
 
+        if (_exitPoint == null) _exitPoint = FindAnyObjectByType<ExitPoint>();
         _originX = _stageRoot.position.x;
         _leaderStart = _train.transform.position.x - _originX;
+        _isInitialized = true;
         _train.SetMaxDistance(Mathf.Max(0f, TotalLength - _leaderStart));
         Refresh();
+    }
+
+    /// <summary>計画を現在のシーンで安全に使えるか確認する。</summary>
+    public bool ValidateLayout(StageLayout layout, out string error)
+    {
+        error = "区間生成に必要な通路・出口・列の設定が不足しています";
+        if (!_useSectionLayout || !_isInitialized || layout == null || _exitPoint == null ||
+            _train == null || _sequence.Count == 0 || layout.PanelLength != _panelLength) return false;
+        foreach (GameObject panel in _sequence) if (panel == null) return false;
+        if (layout.ExitTrackPosition <= _leaderStart ||
+            layout.ExitTrackPosition + _train.Length > layout.TotalLength)
+        {
+            error = "最後尾まで出口に到達できません。終了余白を増やしてください";
+            return false;
+        }
+        error = null;
+        return true;
+    }
+
+    public void ApplyLayout(StageLayout layout)
+    {
+        ClearPanels();
+        _layout = layout;
+        _exitPoint.SetDistance(layout.ExitTrackPosition - _leaderStart);
+        _train.SetMaxDistance(Mathf.Max(0f, TotalLength - _leaderStart));
+        Refresh();
+        Debug.Log($"[区間生成] {layout.SectionCount}区間 / パネル{layout.PanelCount}枚 / 全長{TotalLength:F1}m / 出口{_exitPoint.Distance:F1}m", this);
+    }
+
+    public void ResetLayout()
+    {
+        if (_layout == null) return;
+        ClearPanels();
+        _layout = null;
+        if (_exitPoint != null) _exitPoint.ResetDistance();
+        if (_train != null) _train.SetMaxDistance(Mathf.Max(0f, TotalLength - _leaderStart));
+    }
+
+    private void ClearPanels()
+    {
+        foreach (GameObject panel in _panels.Values)
+        {
+            if (panel == null) continue;
+            panel.SetActive(false);
+            Destroy(panel);
+        }
+        _panels.Clear();
     }
 
     private void LateUpdate()
@@ -83,7 +142,7 @@ public class StageGenerator : MonoBehaviour
 
         // 負の番号は開始地点より後方の背景専用。通常パネルの番号・全長は変えない。
         int rearCount = _sequence.Count > 0 ? Mathf.Max(0, _rearVisualPanelCount) : 0;
-        for (int i = -rearCount; i < _sequence.Count; i++)
+        for (int i = -rearCount; i < PanelCount; i++)
         {
             float start = i * _panelLength;
             float end = start + _panelLength;
@@ -105,7 +164,7 @@ public class StageGenerator : MonoBehaviour
 
     private void Spawn(int index, float start)
     {
-        GameObject prefab = _sequence[Mathf.Max(0, index)];
+        GameObject prefab = _sequence[Mathf.Max(0, index) % _sequence.Count];
         if (prefab == null)
         {
             Debug.LogWarning("[ステージ] パネルのプレハブが空です: " + index + "番目", this);

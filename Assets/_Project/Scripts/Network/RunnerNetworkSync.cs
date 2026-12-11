@@ -50,8 +50,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             SpeechVocabularyRegistry.IsPlayerName(member.PlayerName.ToString())));
 
     private const string ReadyMessage = "RunnerSync.Ready.v3";
-    private const string PlacementMessage = "RunnerSync.Placement.v1";
-    private const string PlacementAckMessage = "RunnerSync.PlacementAck.v1";
+    private const string PlacementMessage = "RunnerSync.Placement.v2";
+    private const string PlacementAckMessage = "RunnerSync.PlacementAck.v2";
     private const float PlacementTimeout = 30f;
     private const int MinPlayers = 2;
     private const float SendInterval = 0.05f;
@@ -476,7 +476,14 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             !GimmickPlacementMessage.TryReadPlan(ref reader, out GimmickPlacementPlan plan)) return;
         if (plan.RoundId < RoundId) return;
         Debug.Log("[ランダム配置] 配置を受信しました: round " + plan.RoundId + " / " + plan.Items.Count + " 個", this);
-        if (!_voiceSync.ValidatePlan(plan, out string error))
+        string error;
+        bool isValid = _voiceSync.ValidatePlan(plan, out error);
+        if (isValid && plan.Layout != null && plan.Layout.SectionCount != RuleSettings.SectionCount)
+        {
+            isValid = false;
+            error = "ルール設定と区間数が一致しません";
+        }
+        if (!isValid)
         {
             Debug.LogWarning("[ランダム配置] 受信した配置を使えません: " + error, this);
             StatusMessage = "配置を受け取れませんでした: " + error;
@@ -551,9 +558,9 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 #if UNITY_EDITOR
         bool generated = IsSoloMode
             ? TryGenerateSoloPlan(colorSlots, roundId, out plan, out error)
-            : _voiceSync.TryGeneratePlan(colorSlots, roundId, out plan, out error);
+            : _voiceSync.TryGeneratePlan(colorSlots, RuleSettings.SectionCount, roundId, out plan, out error);
 #else
-        bool generated = _voiceSync.TryGeneratePlan(colorSlots, roundId, out plan, out error);
+        bool generated = _voiceSync.TryGeneratePlan(colorSlots, RuleSettings.SectionCount, roundId, out plan, out error);
 #endif
         if (!generated) return (false, "配置を決められません: " + error);
 
