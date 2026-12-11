@@ -85,6 +85,16 @@ public class LeaderSwitch : MonoBehaviour
     /// <summary>既存の呼び方・名前の表に含まれるか。</summary>
     public bool IsCallWord(string word) => _membersByWord.ContainsKey(Normalize(word));
 
+    /// <summary>登録済みのプレイヤー名による呼びかけか。</summary>
+    public bool IsNameCallWord(string word)
+    {
+        string key = Normalize(word);
+        return key.Length > 0 &&
+            _membersByWord.TryGetValue(key, out RunnerMember member) &&
+            _identities.TryGetValue(member, out RunnerIdentity identity) &&
+            key == Normalize(identity.PlayerName);
+    }
+
     /// <summary>発話による交代は現在の先頭だけが指示できる。</summary>
     public bool TrySwitchTo(string word, RunnerMember speaker)
     {
