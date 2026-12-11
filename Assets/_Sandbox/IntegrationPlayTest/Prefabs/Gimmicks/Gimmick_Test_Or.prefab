@@ -134,7 +134,7 @@ MonoBehaviour:
   _gimmickId: 0
   _trackPosition: 0
   _conditionRoot:
-    rid: 6466434842773684296
+    rid: 1478469554348752968
   _train: {fileID: 0}
   _leaderSwitch: {fileID: 0}
   _voiceInput: {fileID: 0}
@@ -142,7 +142,7 @@ MonoBehaviour:
   references:
     version: 2
     RefIds:
-    - rid: 6466434842773684296
+    - rid: 1478469554348752968
       type: {class: GimmickOrCondition, ns: , asm: Assembly-CSharp}
       data:
         _requiredCount: 1
@@ -151,9 +151,9 @@ MonoBehaviour:
         _peopleMode: 0
         _requiredPeople: 1
         _children:
-        - rid: 6466434842773684297
-        - rid: 6466434842773684298
-    - rid: 6466434842773684297
+        - rid: 1478469554348752969
+        - rid: 1478469554348752970
+    - rid: 1478469554348752969
       type: {class: GimmickSpeechCondition, ns: , asm: Assembly-CSharp}
       data:
         _requiredCount: 1
@@ -167,7 +167,7 @@ MonoBehaviour:
         _speakerKey: 
         _volume: 0
         _position: 0
-    - rid: 6466434842773684298
+    - rid: 1478469554348752970
       type: {class: GimmickSpeechCondition, ns: , asm: Assembly-CSharp}
       data:
         _requiredCount: 1
