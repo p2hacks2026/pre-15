@@ -185,11 +185,14 @@ public sealed class JapaneseFontSetup : EditorWindow
         }
 
         if (!EditorUtility.DisplayDialog("動的データのクリア",
-                "既存の文字・グリフ・アトラスをクリアしてSDFを保存します。表示中の文字が再生成される場合があります。必要な変更を退避し、フォントを表示しないシーンを開いてから実行してください。", "クリア", "キャンセル"))
+                "既存の文字・グリフ・アトラスのみクリアし、字形情報を保持してSDFを保存します。表示中の文字が再生成される場合があります。必要な変更を退避し、フォントを表示しないシーンを開いてから実行してください。", "クリア", "キャンセル"))
             return;
 
-        font.ClearFontAssetData(true);
-        EditorUtility.SetDirty(font);
+        if (!DynamicFontAssetAutoClear.TryClearDynamicData(font))
+        {
+            Debug.LogWarning("[日本語フォント] 安全にクリアできないため、保存を中止しました。", font);
+            return;
+        }
         AssetDatabase.SaveAssetIfDirty(font);
         Debug.Log("[日本語フォント] 動的データをクリアしました。再表示で生成される差分はGitで確認してください。", font);
     }
