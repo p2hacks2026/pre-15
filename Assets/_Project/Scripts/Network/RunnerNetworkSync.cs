@@ -25,7 +25,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     private int _latencySendSession;
     private int _latencyJudgeSession;
 
-    private const string SnapshotMessage = "RunnerSync.Snapshot.v3";
+    private const string SnapshotMessage = "RunnerSync.Snapshot.v4";
+    private readonly GameRuleSettingsStore _ruleSettings = new GameRuleSettingsStore();
     private const string VoiceMessage = "RunnerSync.Voice.v2";
     private const string PresentationMessage = "RunnerSync.GimmickPresentation.v1";
     private readonly List<RunnerGimmickPresentationEvent> _pendingPresentationEvents = new();
@@ -103,6 +104,16 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         IsSoloMode ? _hasConnection :
 #endif
         _hasConnection && _networkManager != null && _networkManager.IsHost && _networkManager.IsConnectedClient;
+    public GameRuleSettings RuleSettings => _ruleSettings.Settings;
+    public bool CanEditRuleSettings => IsHost && !_isStarted && !_isStarting && !_isEnding && !_ruleSettings.IsLocked;
+
+    public bool TryUpdateRuleSettings(GameRuleSettings settings)
+    {
+        if (!CanEditRuleSettings || !_ruleSettings.TryUpdate(settings)) return false;
+        _hasPendingSnapshot = true;
+        return true;
+    }
+
     public bool IsConnected => _hasConnection;
     public bool IsStarted => _isStarted;
     public bool IsPlaying => _isStarted && !_isEnding &&
@@ -988,7 +999,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             _gameSync != null ? _gameSync.MonsterSpeed : 0f,
             _gameSync != null && _gameSync.HasCaught,
             _voiceSync != null ? _voiceSync.GetProgress() : null,
-            _gameSync != null ? _gameSync.MonsterArrivalTime : 0f);
+            _gameSync != null ? _gameSync.MonsterArrivalTime : 0f, RuleSettings);
     }
 
     // 同じラウンド内の先頭交代・突破だけをログ対象とする。
@@ -1098,6 +1109,10 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         if (_lastSnapshot != null)
         {
             if (snapshot.Revision <= _lastSnapshot.Revision || snapshot.RoundId < _lastSnapshot.RoundId) return;
+            // 同じラウンドのプレイ中は確定済みの設定を変えない。
+            // ロビーへの復帰を挟んだ新ラウンドは新しい設定を受理する。
+            if (snapshot.RoundId == _lastSnapshot.RoundId && _lastSnapshot.IsStarted && snapshot.IsStarted &&
+                !_lastSnapshot.RuleSettings.Equals(snapshot.RuleSettings)) return;
             // 同じプレイの巻き戻りと、確定済みの結果の変更を禁止する。
             if (snapshot.RoundId == _lastSnapshot.RoundId &&
                 ((_lastSnapshot.OpenedObstacleMask & ~snapshot.OpenedObstacleMask) != 0 ||
@@ -1171,6 +1186,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             _leaderSwitch.RefreshNetworkIdentities(joined);
             _voiceSync?.SyncPlayerNames(snapshot.Members);
         }
+        _ruleSettings.ApplyHostSettings(snapshot.RuleSettings, snapshot.IsStarted);
         _isStarted = snapshot.IsStarted;
         _lastSnapshot = snapshot;
         _train.ApplyNetworkRoster(joined, order, isFirst || isNewRound);
@@ -1197,7 +1213,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private bool CanStartCore()
     {
-        if (!AllPlayerNamesRegistered) return false;
+        if (RuleSettings.Mode != GameMode.Random || !RuleSettings.IsValid() || !AllPlayerNamesRegistered) return false;
 #if UNITY_EDITOR
         if (IsSoloMode)
             return IsHost && _members.Count >= MinPlayers && _members.Count <= _session.MaxPlayers &&
@@ -1258,6 +1274,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private void BeginHostRound()
     {
+        _ruleSettings.TryLock();
         _isStarted = true;
         if (_gameSync != null) _gameSync.BeginHostRound();
         _train.Resume(this);
@@ -1390,6 +1407,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             .Select(data => _localMembers[data.ClientId]).ToList();
         _train.ApplyNetworkRoster(joined, joined, true);
         _isStarted = false;
+        _ruleSettings.Unlock();
         if (_gameSync != null) _gameSync.ResetHostToWaiting();
         _hasPendingSnapshot = true;
         StatusMessage = "ロビーへ戻りました。参加者を待っています。";
@@ -1405,6 +1423,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             .Select(data => _localMembers[data.ClientId]).ToList();
         _train.ApplyNetworkRoster(joined, joined, true);
         _isStarted = playing;
+        if (playing) _ruleSettings.TryLock();
+        else _ruleSettings.Unlock();
         if (playing && _pendingPlan != null) _voiceSync.ApplyPlan(_pendingPlan);
         _pendingPlan = null;
 #if UNITY_EDITOR
@@ -1452,6 +1472,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private void ResetState()
     {
+        _ruleSettings.Reset();
 #if UNITY_EDITOR
         ClearSoloState();
 #endif

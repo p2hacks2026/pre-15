@@ -20,6 +20,16 @@ public sealed class RoomWaitingScreen : MonoBehaviour
     [SerializeField] private TMP_InputField _playerNameInput;
     [SerializeField] private Button _registerNameButton;
     [SerializeField] private TMP_Text _playerNameStatus;
+    [SerializeField] private GameObject _rulePanel;
+    [SerializeField] private Button _openRulesButton;
+    [SerializeField] private Button _closeRulesButton;
+    [SerializeField] private Button _modeButton;
+    [SerializeField] private Button _difficultyButton;
+    [SerializeField] private Button _callModeButton;
+    [SerializeField] private Slider _sectionSlider;
+    [SerializeField] private TMP_Text _sectionText;
+    [SerializeField] private TMP_Text _ruleStatus;
+    private GameRuleSettings _shownRules = GameRuleSettings.CreateDefault();
     private ulong? _displayedClientId;
     private string _displayedName;
 
@@ -35,6 +45,13 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_leaveButton != null) _leaveButton.onClick.AddListener(HandleLeave);
         if (_registerNameButton != null) _registerNameButton.onClick.AddListener(HandleRegisterName);
         if (_playerNameInput != null) _playerNameInput.characterLimit = SpeechVocabularyRegistry.MaxPlayerNameLength;
+        if (_openRulesButton != null) _openRulesButton.onClick.AddListener(OpenRules);
+        if (_closeRulesButton != null) _closeRulesButton.onClick.AddListener(CloseRules);
+        if (_modeButton != null) _modeButton.onClick.AddListener(ChangeMode);
+        if (_difficultyButton != null) _difficultyButton.onClick.AddListener(ChangeDifficulty);
+        if (_callModeButton != null) _callModeButton.onClick.AddListener(ChangeCallMode);
+        if (_sectionSlider != null) _sectionSlider.onValueChanged.AddListener(ChangeSectionCount);
+        CloseRules();
     }
 
     private void OnDestroy()
@@ -43,12 +60,18 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_startButton != null) _startButton.onClick.RemoveListener(HandleStart);
         if (_leaveButton != null) _leaveButton.onClick.RemoveListener(HandleLeave);
         if (_registerNameButton != null) _registerNameButton.onClick.RemoveListener(HandleRegisterName);
+        if (_openRulesButton != null) _openRulesButton.onClick.RemoveListener(OpenRules);
+        if (_closeRulesButton != null) _closeRulesButton.onClick.RemoveListener(CloseRules);
+        if (_modeButton != null) _modeButton.onClick.RemoveListener(ChangeMode);
+        if (_difficultyButton != null) _difficultyButton.onClick.RemoveListener(ChangeDifficulty);
+        if (_callModeButton != null) _callModeButton.onClick.RemoveListener(ChangeCallMode);
+        if (_sectionSlider != null) _sectionSlider.onValueChanged.RemoveListener(ChangeSectionCount);
     }
 
     public void SetVisible(bool isVisible)
     {
         if (_panel != null && _panel.activeSelf != isVisible) _panel.SetActive(isVisible);
-        if (!isVisible) { _displayedClientId = null; _displayedName = null; }
+        if (!isVisible) { _displayedClientId = null; _displayedName = null; CloseRules(); }
     }
 
     public void Refresh(string roomCode, int maxPlayers,
@@ -112,6 +135,49 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_playerNameStatus != null)
             _playerNameStatus.text = !string.IsNullOrEmpty(error) ? error :
                 registered.Length == 0 ? "ひらがな1～4文字で名前を登録してください。" : "登録済み: " + registered;
+    }
+
+    public void RefreshRuleSettings(GameRuleSettings settings, bool canEdit)
+    {
+        _shownRules = settings;
+        bool isRandom = settings.Mode == GameMode.Random;
+        SetRuleButton(_modeButton, isRandom ? "モード：ランダム" : "モード：エンドレス", canEdit);
+        SetRuleButton(_difficultyButton, "難易度：" + (settings.Difficulty == GameDifficulty.Easy ? "簡単" : settings.Difficulty == GameDifficulty.Normal ? "普通" : "難しい"), canEdit && isRandom);
+        SetRuleButton(_callModeButton, "呼びかけ：" + (settings.CallMode == LeaderCallMode.ColorAndName ? "色・名前の両方" : "名前のみ"), canEdit);
+        if (_sectionText != null) _sectionText.text = $"区間数：{settings.SectionCount}";
+        if (_sectionSlider != null)
+        {
+            _sectionSlider.SetValueWithoutNotify(settings.SectionCount);
+            _sectionSlider.interactable = canEdit && isRandom;
+        }
+        if (_ruleStatus != null) _ruleStatus.text = !isRandom ? "エンドレスは未実装のため開始できません。" :
+            canEdit ? "ホストが設定を変更できます。" : "設定は読み取り専用です。";
+    }
+
+    private static void SetRuleButton(Button button, string text, bool interactable)
+    {
+        if (button == null) return;
+        button.interactable = interactable;
+        TMP_Text label = button.GetComponentInChildren<TMP_Text>(true);
+        if (label != null) label.text = text;
+    }
+
+    private void OpenRules() { if (_rulePanel != null) _rulePanel.SetActive(true); }
+    private void CloseRules() { if (_rulePanel != null) _rulePanel.SetActive(false); }
+    private void ChangeMode() => SubmitRules(new GameRuleSettings(
+        _shownRules.Mode == GameMode.Random ? GameMode.Endless : GameMode.Random,
+        _shownRules.SectionCount, _shownRules.Difficulty, _shownRules.CallMode));
+    private void ChangeDifficulty() => SubmitRules(new GameRuleSettings(_shownRules.Mode, _shownRules.SectionCount,
+        (GameDifficulty)(((int)_shownRules.Difficulty + 1) % 3), _shownRules.CallMode));
+    private void ChangeCallMode() => SubmitRules(new GameRuleSettings(_shownRules.Mode, _shownRules.SectionCount,
+        _shownRules.Difficulty, _shownRules.CallMode == LeaderCallMode.ColorAndName ? LeaderCallMode.NameOnly : LeaderCallMode.ColorAndName));
+    private void ChangeSectionCount(float value) => SubmitRules(new GameRuleSettings(_shownRules.Mode,
+        Mathf.RoundToInt(value), _shownRules.Difficulty, _shownRules.CallMode));
+    private void SubmitRules(GameRuleSettings settings)
+    {
+        if (_online == null) return;
+        _online.TryUpdateRuleSettings(settings);
+        _online.RefreshRuleSettings();
     }
 
     private void HandleRegisterName()

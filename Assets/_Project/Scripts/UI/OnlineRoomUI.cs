@@ -76,6 +76,15 @@ public sealed class OnlineRoomUI : MonoBehaviour
             !IsBusy && _network.CanEditPlayerName, _network.PlayerNameError);
     }
 
+    public bool TryUpdateRuleSettings(GameRuleSettings settings) =>
+        _isConfigured && !IsBusy && HasLiveRoom && _network.TryUpdateRuleSettings(settings);
+
+    public void RefreshRuleSettings()
+    {
+        _waiting.RefreshRuleSettings(_network.RuleSettings,
+            HasLiveRoom && !IsBusy && _network.CanEditRuleSettings);
+    }
+
     public Task StartGameAsync()
     {
         if (!_isConfigured || IsBusy || !HasLiveRoom || !_network.CanStart)
@@ -177,6 +186,7 @@ public sealed class OnlineRoomUI : MonoBehaviour
                 _network.LocalClientId, hasLiveRoom && _network.IsHost,
                 !IsBusy && hasLiveRoom && _network.CanStart, CanLeave, status);
             RefreshPlayerName();
+            RefreshRuleSettings();
         }
 
         _result.RefreshOnline(isFinished,
@@ -199,6 +209,7 @@ public sealed class OnlineRoomUI : MonoBehaviour
             _waiting.Refresh("SOLO", _network.PlayerCount, _network.JoinedMembers,
                 _network.LocalClientId, true, !IsBusy && _network.CanStart, CanLeave, status);
             RefreshPlayerName();
+            RefreshRuleSettings();
         }
         _result.RefreshOnline(isFinished,
             _game.State == RunnerGameSync.Phase.Cleared ? GameState.Cleared : GameState.Failed,
