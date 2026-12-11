@@ -16,6 +16,7 @@ MonoBehaviour:
   - _name: Door_Color
     _prefab: {fileID: 8167179850315956297, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
     _weight: 3
+    _difficulty: 2
     _maxCount: 0
     _words: []
     _usePlayerColor: 1
@@ -24,6 +25,7 @@ MonoBehaviour:
   - _name: Door_Shout
     _prefab: {fileID: 443364633076294167, guid: cd8d1449b8d6eba458515b25aa9a99bc, type: 3}
     _weight: 1
+    _difficulty: 1
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
@@ -32,6 +34,7 @@ MonoBehaviour:
   - _name: Door_WordLoud
     _prefab: {fileID: 4266385356542572092, guid: e8227933c80f22942adc83f329080205, type: 3}
     _weight: 1
+    _difficulty: 2
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
@@ -40,6 +43,7 @@ MonoBehaviour:
   - _name: Door_Repeat
     _prefab: {fileID: 7109684903828578688, guid: 497d495bc6c349d409463813756ba963, type: 3}
     _weight: 1
+    _difficulty: 3
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
@@ -48,6 +52,7 @@ MonoBehaviour:
   - _name: Door_RepeatLoud
     _prefab: {fileID: 4489704069669243751, guid: f6fe0478756003d4dab03a263653e528, type: 3}
     _weight: 1
+    _difficulty: 4
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
@@ -56,6 +61,7 @@ MonoBehaviour:
   - _name: Door_PeopleAll
     _prefab: {fileID: 8177946740571265300, guid: 37c18b373ee10f948892946955bea9e8, type: 3}
     _weight: 1
+    _difficulty: 5
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
@@ -64,6 +70,7 @@ MonoBehaviour:
   - _name: Door_People2
     _prefab: {fileID: 8762517118805725749, guid: 87dc6be763d540140b2d59ec89b7440c, type: 3}
     _weight: 1
+    _difficulty: 4
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
@@ -72,6 +79,7 @@ MonoBehaviour:
   - _name: Door_People2Count3
     _prefab: {fileID: 4626599186203116655, guid: 4b231e0df3270584ebb7b75dcea0e08d, type: 3}
     _weight: 1
+    _difficulty: 5
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
@@ -80,6 +88,7 @@ MonoBehaviour:
   - _name: Door_PeopleGroup
     _prefab: {fileID: 4352341426486136264, guid: a0ab29e0830b7ff41a237b2003873656, type: 3}
     _weight: 1
+    _difficulty: 5
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
@@ -88,6 +97,7 @@ MonoBehaviour:
   - _name: Door_MultiWord
     _prefab: {fileID: 4023725637706999194, guid: 59e063394c9361e40a8152e71bf16044, type: 3}
     _weight: 1
+    _difficulty: 5
     _maxCount: 1
     _words: []
     _usePlayerColor: 0
@@ -96,6 +106,7 @@ MonoBehaviour:
   - _name: Door_MultiWord3
     _prefab: {fileID: 4023725637706999194, guid: d488b514ed4cb784980c9951491a0195, type: 3}
     _weight: 1
+    _difficulty: 6
     _maxCount: 1
     _words: []
     _usePlayerColor: 0
@@ -104,6 +115,7 @@ MonoBehaviour:
   - _name: Door_DynamicRole
     _prefab: {fileID: 8167179850315956297, guid: fc27a599b3d6f124bbb834f4f0d1b147, type: 3}
     _weight: 1
+    _difficulty: 7
     _maxCount: 1
     _words: []
     _usePlayerColor: 0
@@ -112,6 +124,7 @@ MonoBehaviour:
   - _name: Door_ProgressDecay
     _prefab: {fileID: 8167179850315956297, guid: e454985f5badb0942956d54ce13740fa, type: 3}
     _weight: 1
+    _difficulty: 7
     _maxCount: 1
     _words: []
     _usePlayerColor: 0
@@ -120,6 +133,7 @@ MonoBehaviour:
   - _name: Door_Timing
     _prefab: {fileID: 7109684903828578688, guid: 8960dba23853cd74fb76013b81e151b3, type: 3}
     _weight: 1
+    _difficulty: 8
     _maxCount: 1
     _words: []
     _usePlayerColor: 0
@@ -128,6 +142,7 @@ MonoBehaviour:
   - _name: Door_Parallel
     _prefab: {fileID: 7109684903828578688, guid: bf675a60145cff241b7d065e76ed55ea, type: 3}
     _weight: 1
+    _difficulty: 10
     _maxCount: 1
     _words: []
     _usePlayerColor: 0
@@ -136,6 +151,7 @@ MonoBehaviour:
   - _name: Door_Simultaneous
     _prefab: {fileID: 7109684903828578688, guid: 45d2d32f13beb0d4490d0f46eb3dd8f4, type: 3}
     _weight: 1
+    _difficulty: 9
     _maxCount: 1
     _words: []
     _usePlayerColor: 0
@@ -146,6 +162,22 @@ MonoBehaviour:
   _sectionStart: 35
   _sectionEnd: 95
   _minSpacing: 8
+  _sectionLength: 20
+  _startMargin: 20
+  _endMargin: 20
+  _gimmickClearance: 8
+  _easy:
+    _initial: 1
+    _rise: 4
+    _limit: 4
+  _normal:
+    _initial: 2
+    _rise: 6
+    _limit: 7
+  _hard:
+    _initial: 4
+    _rise: 8
+    _limit: 10
   _spawnAhead: 40
   _keepBehind: 20
   _waitForRecognizer: 1
