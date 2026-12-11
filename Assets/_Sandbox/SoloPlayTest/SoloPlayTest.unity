@@ -374,6 +374,14 @@ MonoBehaviour:
   _offset: {x: 0, y: 3.5, z: -12}
   _lookHeightOffset: 2
   _horizontalPosition: 0.6
+  _network: {fileID: 0}
+  _smallShakeAmplitude: 0.04
+  _mediumShakeAmplitude: 0.08
+  _shakeFrequency: 12
+  _shakeTransitionSeconds: 0.2
+  _ghostOpacity: 0.45
+  _ghostOffsetPixels: 5
+  _ghostBlurPixels: 2
 --- !u!81 &114702848
 AudioListener:
   m_ObjectHideFlags: 0
@@ -2454,6 +2462,26 @@ PrefabInstance:
     - target: {fileID: 5439261444527652447, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
       propertyPath: m_Name
       value: HUD
+      objectReference: {fileID: 0}
+    - target: {fileID: 5841401090758598681, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
+      propertyPath: _pulseRate
+      value: 1.6
+      objectReference: {fileID: 0}
+    - target: {fileID: 5841401090758598681, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
+      propertyPath: _maxColor.a
+      value: 0.8235294
+      objectReference: {fileID: 0}
+    - target: {fileID: 5841401090758598681, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
+      propertyPath: _minColor.a
+      value: 0.27450982
+      objectReference: {fileID: 0}
+    - target: {fileID: 5841401090758598681, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
+      propertyPath: _noticeTime
+      value: 15
+      objectReference: {fileID: 0}
+    - target: {fileID: 5841401090758598681, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
+      propertyPath: _edgeStrength
+      value: 0.5
       objectReference: {fileID: 0}
     - target: {fileID: 6211740982259625393, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
       propertyPath: m_IsActive

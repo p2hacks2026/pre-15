@@ -59,6 +59,18 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public byte LocalLoudLevel => _loudDetector != null
         ? RunnerLoudMessage.Encode(_loudDetector.IsLoud, _loudDetector.Intensity) : (byte)0;
 
+    /// <summary>白い波紋と大声を区別した演出専用の声量。発話判定には使わない。</summary>
+    public byte LocalVoiceLevel
+    {
+        get
+        {
+            byte loud = LocalLoudLevel;
+            if (loud != 0) return loud;
+            return _loudDetector != null && _loudDetector.IsNormalVoice
+                ? RunnerLoudMessage.EncodeNormal(_loudDetector.NormalIntensity) : (byte)0;
+        }
+    }
+
     public ulong OpenedObstacleMask => _resolvedGimmickMask;
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
     public bool IsRecognizerReady => _voiceInput != null && _voiceInput.IsRecognizerReady;
@@ -480,7 +492,14 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         Debug.Log("[発話同期] 話者: " + speaker.name + " / #" + sequence + " / " + word + " (" + (passion * 100f).ToString("F0") + "%)", this);
 
         // 一つの発話を二つの操作に使わない。呼びかけを優先し、残りは停止中の障害物へ渡す。
-        if (_leaderSwitch.IsCallWord(word)) return _leaderSwitch.TrySwitchTo(word, speaker);
+        if (_leaderSwitch.IsCallWord(word))
+        {
+            if (_network.RuleSettings.CallMode == LeaderCallMode.NameOnly &&
+                !_leaderSwitch.IsNameCallWord(word))
+                return false;
+
+            return _leaderSwitch.TrySwitchTo(word, speaker);
+        }
         Gimmick gimmick = _slots.Select(slot => slot.Gimmick)
             .FirstOrDefault(item => item != null && item.IsWaiting && !item.IsResolved);
         if (gimmick == null)

@@ -7,19 +7,40 @@ using UnityEngine;
 /// <summary>大声の強さの共有。ゲスト→ホスト→他のゲストの順に、変化と定期通知だけを送る。</summary>
 public sealed partial class RunnerNetworkSync
 {
-    private const string LoudRequestMessage = "RunnerSync.LoudRequest.v1";
-    private const string LoudStateMessage = "RunnerSync.LoudState.v1";
+    private const string LoudRequestMessage = "RunnerSync.LoudRequest.v2";
+    private const string LoudStateMessage = "RunnerSync.LoudState.v2";
     private const float LoudMinInterval = 0.1f;
     private const float LoudHeartbeat = 0.25f;
-    private const int LoudMinDelta = 6;
+    private const int LoudMinDelta = 3;
+    private const float LoudStaleSeconds = 0.8f;
 
     private bool _isLoudRequestRegistered;
     private bool _isLoudStateRegistered;
     private readonly Dictionary<ulong, ulong> _lastLoudSequenceByClient = new();
+    private readonly Dictionary<ulong, float> _lastLoudTimeByClient = new();
     private ulong _loudSequence;
     private byte _lastSentLoud;
     private float _lastLoudSendTime;
     private bool _hasLoudState;
+
+    /// <summary>現在のラウンドで同時に大声を出している参加者数。通信が途絶えた参加者は数えない。</summary>
+    public int LoudPlayerCount
+    {
+        get
+        {
+            if (!isActiveAndEnabled || !IsConnected || !IsPlaying) return 0;
+            float now = Time.unscaledTime;
+            int count = 0;
+            foreach (var pair in _lastLoudTimeByClient)
+            {
+                if (now - pair.Value <= LoudStaleSeconds &&
+                    _localMembers.TryGetValue(pair.Key, out RunnerMember member) && member != null &&
+                    member.gameObject.activeInHierarchy)
+                    count++;
+            }
+            return count;
+        }
+    }
 
     private void RegisterLoudHandlers(CustomMessagingManager manager)
     {
@@ -54,11 +75,13 @@ public sealed partial class RunnerNetworkSync
             return;
         }
 
-        byte level = _voiceSync.LocalLoudLevel;
+        byte level = _voiceSync.LocalVoiceLevel;
         float now = Time.unscaledTime;
         float elapsed = now - _lastLoudSendTime;
-        bool zeroChanged = (level == 0) != (_lastSentLoud == 0);
-        bool changed = zeroChanged || System.Math.Abs(level - _lastSentLoud) >= LoudMinDelta;
+        // 強さの差が小さくても、無発声・通常発声・大声の切り替えは共有する。
+        bool stateChanged = (level == 0) != (_lastSentLoud == 0) ||
+            RunnerLoudMessage.IsLoud(level) != RunnerLoudMessage.IsLoud(_lastSentLoud);
+        bool changed = stateChanged || System.Math.Abs(level - _lastSentLoud) >= LoudMinDelta;
         bool send = (changed && elapsed >= LoudMinInterval) || (level != 0 && elapsed >= LoudHeartbeat);
         if (!send) return;
         if (level == 0 && _lastSentLoud == 0) return;
@@ -134,9 +157,13 @@ public sealed partial class RunnerNetworkSync
 
     private void ApplyLoud(ulong clientId, byte level)
     {
-        if (_localMembers.TryGetValue(clientId, out RunnerMember member) && member != null &&
-            member.TryGetComponent(out RippleEffect ripple))
-            ripple.SetIntensity(RunnerLoudMessage.Decode(level), level != 0);
+        if (!_localMembers.TryGetValue(clientId, out RunnerMember member) || member == null) return;
+        // 白い波紋は共鳴に含めない。境目の大声（強さ0）も数える。
+        if (RunnerLoudMessage.IsLoud(level)) _lastLoudTimeByClient[clientId] = Time.unscaledTime;
+        else _lastLoudTimeByClient.Remove(clientId);
+
+        if (member.TryGetComponent(out RippleEffect ripple))
+            ripple.SetIntensity(RunnerLoudMessage.Decode(level), level != 0, RunnerLoudMessage.IsNormal(level));
     }
 
     /// <summary>全員の大声表示と、送信の記録を消す。</summary>
@@ -145,6 +172,7 @@ public sealed partial class RunnerNetworkSync
         foreach (RunnerMember member in _localMembers.Values)
             if (member != null && member.TryGetComponent(out RippleEffect ripple)) ripple.SetIntensity(0f, false);
         _lastLoudSequenceByClient.Clear();
+        _lastLoudTimeByClient.Clear();
         _lastSentLoud = 0;
         _lastLoudSendTime = 0f;
         _hasLoudState = false;

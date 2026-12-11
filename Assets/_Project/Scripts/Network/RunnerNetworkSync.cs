@@ -293,6 +293,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     /// <summary>破棄時はゲーム状態を初期化せず、通信と所有物だけを片付ける。</summary>
     private void DisposeSession()
     {
+        ClearAllLoud();
 #if UNITY_EDITOR
         ClearSoloState();
 #endif
@@ -968,6 +969,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         _colorSlots.Remove(clientId);
         _readyClients.Remove(clientId);
         _lastLoudSequenceByClient.Remove(clientId);
+        _lastLoudTimeByClient.Remove(clientId);
         if (_localMembers.TryGetValue(clientId, out RunnerMember member))
         {
             _localMembers.Remove(clientId);
@@ -1158,6 +1160,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         bool wasStopped = _lastSnapshot == null || _lastSnapshot.IsStopped;
         if (isNewRound)
         {
+            ClearAllLoud();
             _isInterpolating = false;
             _voiceSync.ResetRound();
             _train.ResetRound();
@@ -1285,6 +1288,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private void BeginHostRound()
     {
+        ClearAllLoud();
         _ruleSettings.TryLock();
         _isStarted = true;
         if (_gameSync != null) _gameSync.BeginHostRound();
@@ -1411,6 +1415,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private void ResetHostLobby()
     {
+        ClearAllLoud();
         if (_voiceSync != null) _voiceSync.ResetRound();
         _train.ResetRound();
         _train.Stop(this);
@@ -1426,6 +1431,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private void ResetHostRound(bool playing)
     {
+        ClearAllLoud();
         _train.Stop(this);
         _voiceSync.ResetRound();
         _train.ResetRound();
@@ -1483,6 +1489,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private void ResetState()
     {
+        ClearAllLoud();
         _ruleSettings.Reset();
 #if UNITY_EDITOR
         ClearSoloState();

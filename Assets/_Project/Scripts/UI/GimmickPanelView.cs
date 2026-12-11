@@ -1,0 +1,258 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+/// <summary>既存のギミック条件と同期済み進捗を読み、発話・担当・達成数を分けて表示する。</summary>
+public sealed class GimmickPanelView : MonoBehaviour
+{
+    [SerializeField] private RectTransform _panel;
+    [SerializeField] private TMP_Text _conditionText;
+    [SerializeField] private TMP_Text _stateText;
+    [SerializeField] private TMP_Text _progressText;
+    [SerializeField] private GameObject _volumeRoot;
+    [SerializeField] private Image _volumeFill;
+    [SerializeField] private RectTransform _volumeTrack;
+    [SerializeField] private RectTransform _threshold;
+    [SerializeField] private TMP_Text _volumeText;
+    [SerializeField] private Image[] _people;
+    [SerializeField] private Image[] _segments;
+    [SerializeField] private Image _exclamation;
+    [SerializeField] private Image _check;
+    [SerializeField] private RectTransform _checkSlot;
+    [SerializeField] private Vector2 _approachMin = new Vector2(0.57f, 0.59f);
+    [SerializeField] private Vector2 _approachMax = new Vector2(0.87f, 0.80f);
+    [SerializeField] private Vector2 _waitingMin = new Vector2(0.32f, 0.58f);
+    [SerializeField] private Vector2 _waitingMax = new Vector2(0.68f, 0.84f);
+    [SerializeField, Min(0f)] private float _completedSeconds = 0.85f;
+    private Gimmick _current;
+    private float _completeUntil;
+    private bool _isComplete;
+    private bool _hasVolume;
+    private RunnerNetworkSync _network;
+    private VoiceAbilityInput _voice;
+    private LeaderSwitch _leader;
+    private ulong _round;
+    private static readonly Color Complete = new Color(0.40f, 1f, 0.73f);
+    private static readonly Color Pending = new Color(0.54f, 0.59f, 0.65f);
+
+    private void Awake()
+    {
+        if (_panel != null) _panel.gameObject.SetActive(false);
+    }
+
+    private void Update()
+    {
+        if (_network == null) _network = FindAnyObjectByType<RunnerNetworkSync>();
+        if (_network == null || !_network.IsPlaying || _round != _network.RoundId)
+        {
+            if (_network != null) _round = _network.RoundId;
+            Clear();
+            return;
+        }
+        if (_isComplete && Time.unscaledTime >= _completeUntil) Clear();
+        if (!_isComplete && _current == null) Clear();
+        if (_hasVolume && !_isComplete) RefreshVolume();
+    }
+
+    public void Show(Gimmick gimmick, string conditionText, bool isWaiting)
+    {
+        if (gimmick == null || _panel == null || gimmick.IsResolved) return;
+        if (_network == null) _network = FindAnyObjectByType<RunnerNetworkSync>();
+        if (_network == null || !_network.IsPlaying) return;
+        if (_round != _network.RoundId) { Clear(); _round = _network.RoundId; }
+        if (_isComplete && Time.unscaledTime < _completeUntil) return;
+        _isComplete = false;
+        _current = gimmick;
+        Place(isWaiting);
+        _panel.gameObject.SetActive(true);
+        if (_check != null) _check.gameObject.SetActive(false);
+        RefreshCondition(gimmick, conditionText, false);
+    }
+
+    public void ShowCompleted(Gimmick gimmick)
+    {
+        if (_current != gimmick || gimmick == null || _panel == null || _isComplete) return;
+        if (_network == null || !_network.IsPlaying) return;
+        _isComplete = true;
+        _completeUntil = Time.unscaledTime + _completedSeconds;
+        Place(true);
+        // 最後に計測した声量を残す。成功を理由に声量を100%へ書き換えない。
+        RefreshCondition(gimmick, "", true);
+        if (_conditionText != null) _conditionText.gameObject.SetActive(false);
+        if (_stateText != null) _stateText.gameObject.SetActive(false);
+        if (_check != null) _check.gameObject.SetActive(true);
+        if (_progressText != null && string.IsNullOrEmpty(_progressText.text))
+        {
+            _progressText.text = "突破成功";
+            _progressText.gameObject.SetActive(true);
+        }
+    }
+
+    public void Hide(Gimmick gimmick)
+    {
+        if (_current == gimmick && !_isComplete) Clear();
+    }
+
+    private void Clear()
+    {
+        _current = null;
+        _isComplete = false;
+        _hasVolume = false;
+        if (_panel != null && _panel.gameObject.activeSelf) _panel.gameObject.SetActive(false);
+    }
+
+    private void Place(bool waiting)
+    {
+        _panel.anchorMin = waiting ? _waitingMin : _approachMin;
+        _panel.anchorMax = waiting ? _waitingMax : _approachMax;
+        _panel.offsetMin = _panel.offsetMax = Vector2.zero;
+    }
+
+    private void RefreshCondition(Gimmick gimmick, string fallback, bool completed)
+    {
+        int required = 0, current = 0, people = 0, spoken = 0;
+        VolumeRequirement volume = VolumeRequirement.Any;
+        var detail = new List<string>();
+        string word = fallback ?? "";
+        Color? speakerColor = null;
+        bool simple = false;
+        if (gimmick.ConditionRoot is GimmickSpeechCondition speech && gimmick.GetConditionNodes().Count == 1)
+        {
+            simple = true;
+            var progress = gimmick.GetNodeProgress();
+            var state = progress.Count > 0 ? progress[0] : default;
+            required = speech.RequiredCount;
+            current = state.Current;
+            people = speech.HasPeopleCondition ? speech.RequiredPeople(gimmick.ParticipantCount) : 0;
+            spoken = state.SpeakerCount;
+            volume = speech.Volume;
+            word = speech.Word.Length > 0 ? speech.Word : "発話";
+            if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color)
+            {
+                speakerColor = speech.RequiredColor;
+                detail.Add(DescribeColor(speech.RequiredColor));
+            }
+            else if (speech.Speaker != GimmickSpeechCondition.SpeakerMode.Any)
+                detail.Add(speech.SpeakerKey + (speech.Speaker == GimmickSpeechCondition.SpeakerMode.ExceptRole ? "以外" : ""));
+            if (speech.Position == GimmickSpeechCondition.PositionMode.Leader) detail.Add("先頭");
+            if (speech.Position == GimmickSpeechCondition.PositionMode.NonLeader) detail.Add("先頭以外");
+            if (speech.PeopleMode == PeopleRequirement.All) detail.Add("全員");
+            if (speech.RequiresContinuousInput) detail.Add("連続発話");
+            if (speech.TimeLimitSeconds > 0f) detail.Add(speech.TimeLimitSeconds.ToString("0.##") + "秒以内");
+        }
+        else if (!gimmick.HasConditionTree)
+        {
+            var legacyWord = gimmick.GetComponent<WordCondition>();
+            var color = gimmick.GetComponent<ColorCondition>();
+            var condition = gimmick.GetComponent<VolumeCondition>();
+            var leader = gimmick.GetComponent<LeaderCondition>();
+            if (legacyWord != null || color != null || condition != null || leader != null)
+            {
+                simple = true;
+                word = legacyWord != null ? legacyWord.Word : "";
+                if (string.IsNullOrEmpty(word)) word = "発話";
+                if (color != null) { speakerColor = color.RequiredColor; detail.Add(DescribeColor(color.RequiredColor)); }
+                if (leader != null) detail.Add("先頭");
+                var progress = gimmick.Progress;
+                if (progress != null) { required = progress.Required; current = progress.Current; }
+                if (condition != null) volume = condition.Requirement;
+            }
+        }
+
+        // 複合条件の詳細は既存テキストを維持する（#158で別途改善）。
+        if (volume == VolumeRequirement.Loud) detail.Add("大声のみ");
+        if (volume == VolumeRequirement.Normal) detail.Add("普通の声のみ");
+        _hasVolume = volume != VolumeRequirement.Any;
+        if (_volumeRoot != null) _volumeRoot.SetActive(_hasVolume);
+        if (_exclamation != null) _exclamation.gameObject.SetActive(volume == VolumeRequirement.Loud);
+        SetIndicators(_people, people, spoken);
+        SetIndicators(_segments, required > 1 && required <= 10 ? required : 0, current, true);
+        float left = _hasVolume ? 0.25f : 0.12f;
+        float right = 0.88f;
+        if (_conditionText != null)
+        {
+            _conditionText.gameObject.SetActive(!completed);
+            _conditionText.text = word;
+            _conditionText.color = Color.white;
+            _conditionText.fontStyle = simple ? FontStyles.Bold : FontStyles.Normal;
+            _conditionText.fontSizeMin = simple ? 26f : 15f;
+            _conditionText.fontSizeMax = simple ? 88f : 43f;
+            _conditionText.overflowMode = TextOverflowModes.Overflow;
+            SetRect(_conditionText.rectTransform, left, simple ? 0.39f : 0.17f, right, 0.76f);
+        }
+        if (_stateText != null)
+        {
+            _stateText.text = string.Join(" ・ ", detail);
+            _stateText.color = speakerColor.HasValue ? Color.Lerp(speakerColor.Value, Color.white, 0.47f) : Color.white;
+            _stateText.gameObject.SetActive(!completed && simple && detail.Count > 0);
+            SetRect(_stateText.rectTransform, left, 0.25f, right, 0.40f);
+        }
+        if (_progressText != null)
+        {
+            var counts = new List<string>();
+            if (simple && (required > 1 || required == 0))
+                counts.Add(Mathf.Max(0, current) + "/" + (required == 0 ? "∞" : required.ToString()) + " 回");
+            if (simple && people > 0) counts.Add(Mathf.Min(spoken, people) + "/" + people + " 人");
+            _progressText.text = string.Join("    ", counts);
+            _progressText.gameObject.SetActive(counts.Count > 0);
+            SetRect(_progressText.rectTransform, left, 0.12f, right, 0.27f);
+        }
+        if (_checkSlot != null)
+            SetRect(_checkSlot, _hasVolume ? 0.35f : 0.31f, 0.30f,
+                _hasVolume ? 0.79f : 0.69f, 0.76f);
+        if (_hasVolume && !completed) RefreshVolume();
+    }
+
+    private string DescribeColor(Color color)
+    {
+        if (_leader == null) _leader = FindAnyObjectByType<LeaderSwitch>();
+        if (_leader != null)
+            for (int i = 0; i < 4; i++)
+                if (_leader.TryGetColorEntry(i, out var candidate, out var word) &&
+                    GimmickSpeechCondition.SameColor(candidate, color)) return word;
+        return "担当色";
+    }
+
+    private void RefreshVolume()
+    {
+        if (_voice == null) _voice = FindAnyObjectByType<VoiceAbilityInput>();
+        float level = _voice != null && _voice.IsListening ? Mathf.Clamp01(_voice.LivePassion) : 0f;
+        if (_volumeFill != null) _volumeFill.fillAmount = level;
+        if (_voice != null && _threshold != null && _volumeTrack != null)
+        {
+            var anchor = _threshold.anchorMin;
+            anchor.y = Mathf.Clamp01(_voice.LoudThresholdPercent / 100f);
+            _threshold.anchorMin = _threshold.anchorMax = anchor;
+            _threshold.anchoredPosition = Vector2.zero;
+        }
+        if (_volumeText != null) _volumeText.text = Mathf.RoundToInt(level * 100f) + "%";
+    }
+
+    private static void SetRect(RectTransform rect, float x0, float y0, float x1, float y1)
+    {
+        if (rect == null) return;
+        rect.anchorMin = new Vector2(x0, y0);
+        rect.anchorMax = new Vector2(x1, y1);
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
+    }
+
+    private static void SetIndicators(Image[] icons, int required, int current, bool centered = false)
+    {
+        if (icons == null) return;
+        int visible = Mathf.Min(Mathf.Max(0, required), icons.Length);
+        for (int i = 0; i < icons.Length; i++)
+        {
+            var icon = icons[i];
+            if (icon == null) continue;
+            icon.gameObject.SetActive(i < visible);
+            if (centered && i < visible)
+            {
+                float width = 1f / icons.Length;
+                float x = (1f - width * visible) * 0.5f + i * width;
+                SetRect(icon.rectTransform, x, 0f, x + width * 0.86f, 1f);
+            }
+            icon.color = i < current ? Complete : Pending;
+        }
+    }
+}
