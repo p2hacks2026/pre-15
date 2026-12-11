@@ -173,7 +173,7 @@ public static class StageMapIntegrationMenu
             return;
         }
         if (!EditorUtility.DisplayDialog("検証シーンの更新",
-            "調整済みPrefab、パネル長・枚数、背景色、ライト、環境光、後方パネル数を保持します。その他のシーン編集は最新の本番シーンで置き換えます。",
+            "調整済みPrefab、パネル長・枚数、背景色、カメラ構図、ライト、環境光、後方パネル数を保持します。その他のシーン編集は最新の本番シーンで置き換えます。",
             "更新する", "キャンセル")) return;
 
         Scene production = EditorSceneManager.OpenScene(ProductionScene, OpenSceneMode.Single);
@@ -485,7 +485,7 @@ public static class StageMapIntegrationMenu
         }
         if (!EditorUtility.DisplayDialog("本番マップへの反映",
             "ソロ検証が完了し、現在の本番Prefabを置き換えてよいことを確認してください。\n" +
-            "検証用Prefabの見た目、パネル長・枚数、後方パネル数、カメラ背景、Directional Light・環境光を本番へ反映します。",
+            "検証用Prefabの見た目、パネル長・枚数、後方パネル数、カメラ背景・構図、Directional Light・環境光を本番へ反映します。",
             "本番へ反映", "キャンセル")) return;
 
         Scene production = EditorSceneManager.OpenScene(ProductionScene, OpenSceneMode.Single);
@@ -543,6 +543,7 @@ public static class StageMapIntegrationMenu
         public int RearCount;
         public CameraClearFlags CameraFlags;
         public Color Background;
+        public StageMapCameraSettingsWindow.CameraSettings CameraComposition;
         public Color LightColor;
         public float LightIntensity;
         public Quaternion LightRotation;
@@ -566,7 +567,8 @@ public static class StageMapIntegrationMenu
     private static bool CanApplyAppearance(Scene scene, SerializedObject stage)
     {
         return stage.FindProperty("_rearVisualPanelCount") != null &&
-            FindMainCamera(scene) != null && FindDirectional(scene) != null;
+            StageMapCameraSettingsWindow.TryRead(FindMainCamera(scene), out _) &&
+            FindDirectional(scene) != null;
     }
 
     private static bool TryCaptureAppearance(Scene scene, SerializedObject stage, out Appearance appearance)
@@ -575,12 +577,14 @@ public static class StageMapIntegrationMenu
         if (!CanApplyAppearance(scene, stage)) return false;
         Camera camera = FindMainCamera(scene);
         Light light = FindDirectional(scene);
+        if (!StageMapCameraSettingsWindow.TryRead(camera, out var composition)) return false;
         appearance = new Appearance
         {
             PanelLength = stage.FindProperty("_panelLength").floatValue,
             RearCount = stage.FindProperty("_rearVisualPanelCount").intValue,
             CameraFlags = camera.clearFlags,
             Background = camera.backgroundColor,
+            CameraComposition = composition,
             LightColor = light.color,
             LightIntensity = light.intensity,
             LightRotation = light.transform.rotation,
@@ -604,6 +608,7 @@ public static class StageMapIntegrationMenu
         Camera camera = FindMainCamera(scene);
         camera.clearFlags = appearance.CameraFlags;
         camera.backgroundColor = appearance.Background;
+        StageMapCameraSettingsWindow.Apply(camera, appearance.CameraComposition);
         PrefabUtility.RecordPrefabInstancePropertyModifications(camera);
         Light light = FindDirectional(scene);
         light.color = appearance.LightColor;
