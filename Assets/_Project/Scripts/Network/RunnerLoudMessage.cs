@@ -28,7 +28,7 @@ public static class RunnerLoudMessage
     public static bool TryReadRequest(ref FastBufferReader reader, out ulong roundId, out ulong sequence, out byte level)
     {
         roundId = 0; sequence = 0; level = 0;
-        if (reader.Length != 18 || !reader.TryBeginRead(18)) return false;
+        if (reader.Length - reader.Position != 18 || !reader.TryBeginRead(18)) return false;
         reader.ReadValueSafe(out byte version);
         reader.ReadValueSafe(out roundId);
         reader.ReadValueSafe(out sequence);
@@ -48,7 +48,7 @@ public static class RunnerLoudMessage
     public static bool TryReadState(ref FastBufferReader reader, out ulong roundId, out ulong clientId, out byte level)
     {
         roundId = 0; clientId = 0; level = 0;
-        if (reader.Length != 18 || !reader.TryBeginRead(18)) return false;
+        if (reader.Length - reader.Position != 18 || !reader.TryBeginRead(18)) return false;
         reader.ReadValueSafe(out byte version);
         reader.ReadValueSafe(out roundId);
         reader.ReadValueSafe(out clientId);
