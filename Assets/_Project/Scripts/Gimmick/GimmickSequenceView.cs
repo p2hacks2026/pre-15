@@ -15,6 +15,11 @@ public sealed class GimmickSequenceView : MonoBehaviour
     private static readonly HashSet<GimmickSequenceView> ScreenViews = new();
     private TMP_Text _screenSource;
     private bool _sourceWasEnabled;
+    private bool _sourceWasActive;
+    private bool _screenLabelActive;
+    private bool _sourceIsChild;
+    private Renderer _sourceRenderer;
+    private bool _sourceWasForceRenderingOff;
     private StageGenerator _screenStage;
     private RunnerNetworkSync _screenNetwork;
     private GameObject _screenRoot;
@@ -23,24 +28,38 @@ public sealed class GimmickSequenceView : MonoBehaviour
     internal bool ConfigureScreenLabel(TMP_Text source, StageGenerator stage, RunnerNetworkSync network)
     {
         _screenSource = source != null ? source : _label;
-        if (_screenSource == null || stage == null || network == null) return false;
+        if (_screenSource == null || stage == null) return false;
+        _gimmick = GetComponent<Gimmick>();
         _screenStage = stage;
         _screenNetwork = network;
         _sourceWasEnabled = _screenSource.enabled;
-        if (isActiveAndEnabled) ActivateScreenLabel();
+        _sourceWasActive = _screenSource.gameObject.activeSelf;
+        _sourceIsChild = _screenSource.gameObject != gameObject &&
+            _screenSource.transform.IsChildOf(transform);
+        _sourceRenderer = _screenSource.GetComponent<Renderer>();
+        if (_sourceRenderer != null) _sourceWasForceRenderingOff = _sourceRenderer.forceRenderingOff;
+        // 扉のAwakeから呼ばれるため、子ラベルの初期化後に表示を切り替える。
         return true;
     }
 
     private void ActivateScreenLabel()
     {
-        if (_screenSource == null) return;
-        _screenSource.enabled = false;
+        if (_screenSource == null || _screenLabelActive) return;
+        // TMPのコンポーネントだけを無効にしても、3Dメッシュが残る場合を防ぐ。
+        if (_sourceIsChild) _screenSource.gameObject.SetActive(false);
+        else _screenSource.enabled = false;
+        if (_sourceRenderer != null) _sourceRenderer.forceRenderingOff = true;
+        _screenLabelActive = true;
         ScreenViews.Add(this);
     }
 
     private void LateUpdate()
     {
-        if (_screenSource == null || _screenStage == null || _screenNetwork == null) return;
+        if (_screenSource == null || _screenStage == null) return;
+        // Awake時点でネットワーク管理が見つからない場合も、生成後に接続する。
+        if (_screenNetwork == null) _screenNetwork = FindAnyObjectByType<RunnerNetworkSync>();
+        if (_screenNetwork == null) return;
+        ActivateScreenLabel();
         bool show = _screenNetwork.IsPlaying && IsNearestVisibleDoor();
         if (!show)
         {
@@ -123,13 +142,18 @@ public sealed class GimmickSequenceView : MonoBehaviour
         _gimmick.ViewReset += Refresh;
         _gimmick.Resolved += OnResolved;
         Refresh();
-        ActivateScreenLabel();
     }
 
     private void OnDisable()
     {
         ScreenViews.Remove(this);
-        if (_screenSource != null) _screenSource.enabled = _sourceWasEnabled;
+        if (_screenLabelActive && _screenSource != null)
+        {
+            if (_sourceRenderer != null) _sourceRenderer.forceRenderingOff = _sourceWasForceRenderingOff;
+            _screenSource.enabled = _sourceWasEnabled;
+            if (_sourceIsChild) _screenSource.gameObject.SetActive(_sourceWasActive);
+        }
+        _screenLabelActive = false;
         if (_screenRoot != null)
         {
             _screenRoot.SetActive(false);
