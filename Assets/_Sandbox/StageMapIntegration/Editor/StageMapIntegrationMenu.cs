@@ -1,0 +1,362 @@
+using System;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
+
+/// <summary>Issue #182 の一時ツール。検証用のコピーだけを編集し、確認後に本番へ反映する。</summary>
+public static class StageMapIntegrationMenu
+{
+    private const string Menu = "Tools/Stage Map Integration/";
+    private const string Folder = "Assets/_Sandbox/StageMapIntegration/";
+    private const string ProductionPanel = "Assets/_Project/Prefabs/Stage/Panel_Mvp_0.prefab";
+    private const string ProductionScene = "Assets/_Project/Scenes/EscapeStage.unity";
+    private const string ModelPath = "Assets/_Project/Art/Models/EscapeStage_Map.fbx";
+    private const string PreviewPanel = Folder + "Panel_MapPreview.prefab";
+    private const string PreviewScene = Folder + "StageMapPreview.unity";
+    private const string VisualName = "CorridorVisual";
+    private const float PanelLength = 10f;
+
+    [MenuItem(Menu + "Create Preview", false, 100)]
+    public static void CreatePreview()
+    {
+        if (!Ready()) return;
+        if (AssetDatabase.LoadAssetAtPath<GameObject>(PreviewPanel) != null ||
+            AssetDatabase.LoadAssetAtPath<SceneAsset>(PreviewScene) != null)
+        {
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(PreviewPanel) == null ||
+                AssetDatabase.LoadAssetAtPath<SceneAsset>(PreviewScene) == null)
+            {
+                Debug.LogError("[マップ統合] 検証アセットが一部だけ存在します。Unityで内容を確認してください。");
+                return;
+            }
+
+            Scene existing = EditorSceneManager.OpenScene(PreviewScene, OpenSceneMode.Single);
+            if (!CheckStage(existing, AssetDatabase.LoadAssetAtPath<GameObject>(PreviewPanel), out _, out _) ||
+                !TrySoloMode(existing, out SerializedObject _, out SerializedProperty mode) || !mode.boolValue)
+            {
+                Debug.LogError("[マップ統合] 既存の検証シーンの参照・ソロ設定が不正です。上書きしません。");
+                return;
+            }
+            SoloPlayTestWindow.Open();
+            return;
+        }
+
+        GameObject source = AssetDatabase.LoadAssetAtPath<GameObject>(ProductionPanel);
+        GameObject model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
+        if (source == null || model == null || AssetDatabase.LoadAssetAtPath<SceneAsset>(ProductionScene) == null)
+        {
+            Debug.LogError("[マップ統合] 元のパネル・モデル・本番シーンが見つかりません。");
+            return;
+        }
+        Scene production = EditorSceneManager.OpenScene(ProductionScene, OpenSceneMode.Single);
+        if (!CheckStage(production, source, out _, out _) ||
+            !TrySoloMode(production, out SerializedObject _, out SerializedProperty sourceMode) || sourceMode.boolValue ||
+            FindDirectional(production) == null)
+        {
+            Debug.LogError("[マップ統合] 本番のステージ・ソロ設定・ライトが想定と異なります。");
+            return;
+        }
+        if (!AssetDatabase.CopyAsset(ProductionPanel, PreviewPanel))
+        {
+            Debug.LogError("[マップ統合] 検証用Prefabを複製できませんでした。");
+            return;
+        }
+
+        GameObject root = PrefabUtility.LoadPrefabContents(PreviewPanel);
+        try
+        {
+            if (root.transform.Find(VisualName) != null)
+                throw new InvalidOperationException("既に廊下モデルが組み込まれています。");
+
+            // モデルだけを追加し、元の床・壁のColliderとルートは保持する。
+            var visual = new GameObject(VisualName);
+            visual.transform.SetParent(root.transform, false);
+            GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(model, visual.transform);
+            if (instance == null) throw new InvalidOperationException("モデルを配置できません。");
+            foreach (Collider collider in instance.GetComponentsInChildren<Collider>(true))
+                collider.enabled = false;
+            foreach (Camera camera in instance.GetComponentsInChildren<Camera>(true))
+                camera.enabled = false;
+            foreach (Light light in instance.GetComponentsInChildren<Light>(true))
+                light.enabled = false;
+
+            // 初期値のみ、長い軸をX方向へ向ける。実際の進行方向は人が確認する。
+            Bounds initial = GetBounds(visual);
+            if (initial.size.z > initial.size.x)
+                visual.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            FitVisual(visual);
+            foreach (Transform child in root.transform)
+            {
+                if (child.name == "Floor" || child.name == "BackWall" ||
+                    child.name.StartsWith("Stripe_", StringComparison.Ordinal))
+                    foreach (Renderer renderer in child.GetComponentsInChildren<Renderer>(true))
+                        renderer.enabled = false;
+            }
+            PrefabUtility.SaveAsPrefabAsset(root, PreviewPanel, out bool saved);
+            if (!saved) throw new InvalidOperationException("検証用Prefabを保存できません。");
+        }
+        catch (Exception exception)
+        {
+            Debug.LogError("[マップ統合] " + exception.Message);
+            return;
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+
+        if (!EditorSceneManager.SaveScene(production, PreviewScene, true))
+        {
+            Debug.LogError("[マップ統合] 検証用シーンを複製できませんでした。");
+            return;
+        }
+        Scene preview = EditorSceneManager.OpenScene(PreviewScene, OpenSceneMode.Single);
+        GameObject panel = AssetDatabase.LoadAssetAtPath<GameObject>(PreviewPanel);
+        if (!CheckStage(preview, source, out SerializedObject stage, out SerializedProperty sequence) ||
+            !TrySoloMode(preview, out SerializedObject network, out SerializedProperty soloMode) ||
+            panel == null)
+        {
+            Debug.LogError("[マップ統合] 検証先の参照を設定できません。");
+            return;
+        }
+        for (int i = 0; i < sequence.arraySize; i++)
+            sequence.GetArrayElementAtIndex(i).objectReferenceValue = panel;
+        stage.ApplyModifiedPropertiesWithoutUndo();
+        soloMode.boolValue = true;
+        network.ApplyModifiedPropertiesWithoutUndo();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(stage.targetObject);
+        PrefabUtility.RecordPrefabInstancePropertyModifications(network.targetObject);
+
+        // 軽い初期調整。見た目に合わせて検証シーンのInspectorで変更できる。
+        Light directional = FindDirectional(preview);
+        if (directional != null)
+        {
+            directional.color = new Color(0.94f, 0.97f, 1f);
+            directional.intensity = 1.1f;
+            directional.shadowStrength = 0.85f;
+        }
+        EditorSceneManager.MarkSceneDirty(preview);
+        if (!EditorSceneManager.SaveScene(preview))
+        {
+            Debug.LogError("[マップ統合] 検証シーンを保存できません。");
+            return;
+        }
+        Debug.Log("[マップ統合] 検証環境を作成しました。Prefabの向き・床面・手前側の遮蔽物を確認してください。");
+        SoloPlayTestWindow.Open();
+    }
+
+    [MenuItem(Menu + "Fit Model", false, 101)]
+    public static void FitModel()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+        // Prefab Modeで向きを手動調整した後にも使える。
+        var prefabStage = PrefabStageUtility.GetCurrentPrefabStage();
+        if (prefabStage == null || prefabStage.assetPath != PreviewPanel)
+        {
+            var panel = AssetDatabase.LoadAssetAtPath<GameObject>(PreviewPanel);
+            if (panel != null) AssetDatabase.OpenAsset(panel);
+            Debug.Log("[マップ統合] 検証用Prefabを開き、CorridorVisualの向きを確認してからFit Modelを実行してください。");
+            return;
+        }
+        Transform visual = prefabStage.prefabContentsRoot.transform.Find(VisualName);
+        if (visual == null)
+        {
+            Debug.LogError("[マップ統合] CorridorVisualが見つかりません。");
+            return;
+        }
+        try
+        {
+            Undo.RecordObject(visual, "Fit Corridor Model");
+            FitVisual(visual.gameObject);
+            EditorSceneManager.MarkSceneDirty(prefabStage.scene);
+            Selection.activeGameObject = visual.gameObject;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogError("[マップ統合] " + exception.Message);
+        }
+    }
+
+    [MenuItem(Menu + "Apply to Production", false, 102)]
+    public static void ApplyToProduction()
+    {
+        if (!Ready()) return;
+        GameObject panel = AssetDatabase.LoadAssetAtPath<GameObject>(PreviewPanel);
+        GameObject original = AssetDatabase.LoadAssetAtPath<GameObject>(ProductionPanel);
+        if (panel == null || original == null || AssetDatabase.LoadAssetAtPath<SceneAsset>(PreviewScene) == null ||
+            panel.transform.Find(VisualName) == null)
+        {
+            Debug.LogError("[マップ統合] 検証環境を先に作成してください。");
+            return;
+        }
+
+        // 本番から検証専用アセットを参照させない。
+        if (AssetDatabase.GetDependencies(PreviewPanel, true)
+            .Any(path => path != PreviewPanel && path.StartsWith("Assets/_Sandbox/", StringComparison.Ordinal)))
+        {
+            Debug.LogError("[マップ統合] 検証用PrefabにSandbox依存があります。本番反映を中止します。");
+            return;
+        }
+        Scene preview = EditorSceneManager.OpenScene(PreviewScene, OpenSceneMode.Single);
+        if (!CheckStage(preview, panel, out _, out _) ||
+            !TrySoloMode(preview, out SerializedObject _, out SerializedProperty mode) || !mode.boolValue)
+        {
+            Debug.LogError("[マップ統合] 検証シーンの参照・ソロ設定が不正です。");
+            return;
+        }
+        Light sourceLight = FindDirectional(preview);
+        if (sourceLight == null)
+        {
+            Debug.LogError("[マップ統合] 検証用Directional Lightを一意に取得できません。");
+            return;
+        }
+        if (!EditorUtility.DisplayDialog("本番マップへの反映",
+            "ソロ検証が完了し、現在の本番Prefabを置き換えてよいことを確認してください。\n" +
+            "検証用Prefabの見た目とDirectional Light・環境光だけを本番へ反映します。",
+            "本番へ反映", "キャンセル")) return;
+
+        var lightColor = sourceLight.color;
+        var lightIntensity = sourceLight.intensity;
+        var lightRotation = sourceLight.transform.rotation;
+        var lightShadows = sourceLight.shadows;
+        var shadowStrength = sourceLight.shadowStrength;
+        var ambientMode = RenderSettings.ambientMode;
+        var ambientSky = RenderSettings.ambientSkyColor;
+        var ambientEquator = RenderSettings.ambientEquatorColor;
+        var ambientGround = RenderSettings.ambientGroundColor;
+        var ambientIntensity = RenderSettings.ambientIntensity;
+
+        Scene production = EditorSceneManager.OpenScene(ProductionScene, OpenSceneMode.Single);
+        if (!CheckStage(production, original, out _, out _) ||
+            !TrySoloMode(production, out SerializedObject _, out SerializedProperty productionMode) ||
+            productionMode.boolValue || FindDirectional(production) == null)
+        {
+            Debug.LogError("[マップ統合] 本番設定が想定と異なります。反映を中止します。");
+            return;
+        }
+
+        GameObject root = PrefabUtility.LoadPrefabContents(PreviewPanel);
+        try
+        {
+            // 既存の本番パス・GUID・ルート名を維持し、元の子名も変更しない。
+            root.name = original.name;
+            if (root.transform.localPosition != Vector3.zero ||
+                root.transform.localRotation != Quaternion.identity ||
+                root.transform.localScale != Vector3.one)
+                throw new InvalidOperationException("パネルのルートTransformが変更されています。");
+            PrefabUtility.SaveAsPrefabAsset(root, ProductionPanel, out bool saved);
+            if (!saved) throw new InvalidOperationException("本番Prefabを保存できません。");
+        }
+        catch (Exception exception)
+        {
+            Debug.LogError("[マップ統合] " + exception.Message + "。Git差分を確認してください。");
+            return;
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+
+        original = AssetDatabase.LoadAssetAtPath<GameObject>(ProductionPanel);
+        if (!CheckStage(production, original, out _, out _))
+        {
+            Debug.LogError("[マップ統合] 本番Prefabの参照が変化しました。シーンを保存せずGit差分を確認してください。");
+            return;
+        }
+        Light destination = FindDirectional(production);
+        destination.color = lightColor;
+        destination.intensity = lightIntensity;
+        destination.transform.rotation = lightRotation;
+        destination.shadows = lightShadows;
+        destination.shadowStrength = shadowStrength;
+        RenderSettings.ambientMode = ambientMode;
+        RenderSettings.ambientSkyColor = ambientSky;
+        RenderSettings.ambientEquatorColor = ambientEquator;
+        RenderSettings.ambientGroundColor = ambientGround;
+        RenderSettings.ambientIntensity = ambientIntensity;
+        EditorSceneManager.MarkSceneDirty(production);
+        if (!EditorSceneManager.SaveScene(production))
+        {
+            Debug.LogError("[マップ統合] 本番シーンの保存に失敗しました。Git差分を確認してください。");
+            return;
+        }
+        Debug.Log("[マップ統合] 本番反映完了。参照とGit差分を確認し、ソロモードで最終確認してください。");
+    }
+
+    private static bool Ready()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return false;
+        if (PrefabStageUtility.GetCurrentPrefabStage() != null)
+        {
+            Debug.LogWarning("[マップ統合] Prefab Modeを保存して閉じてください。");
+            return false;
+        }
+        return EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo();
+    }
+
+    private static bool CheckStage(Scene scene, GameObject expectedPanel,
+        out SerializedObject stage, out SerializedProperty sequence)
+    {
+        stage = null;
+        sequence = null;
+        if (expectedPanel == null) return false;
+        var generators = scene.GetRootGameObjects()
+            .SelectMany(root => root.GetComponentsInChildren<StageGenerator>(true)).ToArray();
+        if (generators.Length != 1) return false;
+        stage = new SerializedObject(generators[0]);
+        sequence = stage.FindProperty("_sequence");
+        var length = stage.FindProperty("_panelLength");
+        if (length == null || !Mathf.Approximately(length.floatValue, PanelLength) ||
+            sequence == null || sequence.arraySize == 0) return false;
+        for (int i = 0; i < sequence.arraySize; i++)
+            if (sequence.GetArrayElementAtIndex(i).objectReferenceValue != expectedPanel) return false;
+        return true;
+    }
+
+    private static bool TrySoloMode(Scene scene, out SerializedObject network, out SerializedProperty mode)
+    {
+        network = null;
+        mode = null;
+        var components = scene.GetRootGameObjects()
+            .SelectMany(root => root.GetComponentsInChildren<RunnerNetworkSync>(true)).ToArray();
+        if (components.Length != 1) return false;
+        network = new SerializedObject(components[0]);
+        mode = network.FindProperty("_soloMode");
+        return mode != null;
+    }
+
+    private static Light FindDirectional(Scene scene)
+    {
+        var lights = scene.GetRootGameObjects()
+            .SelectMany(root => root.GetComponentsInChildren<Light>(true))
+            .Where(light => light.type == LightType.Directional && light.name == "Directional Light").ToArray();
+        return lights.Length == 1 ? lights[0] : null;
+    }
+
+    private static Bounds GetBounds(GameObject visual)
+    {
+        var renderers = visual.GetComponentsInChildren<Renderer>(true)
+            .Where(renderer => renderer.enabled && renderer.gameObject.activeInHierarchy).ToArray();
+        if (renderers.Length == 0) throw new InvalidOperationException("有効なRendererがありません。");
+        Bounds bounds = renderers[0].bounds;
+        foreach (Renderer renderer in renderers.Skip(1)) bounds.Encapsulate(renderer.bounds);
+        if (bounds.size.x <= 0.0001f || float.IsNaN(bounds.size.x) || float.IsInfinity(bounds.size.x))
+            throw new InvalidOperationException("モデルのX方向の寸法が不正です。");
+        return bounds;
+    }
+
+    private static void FitVisual(GameObject visual)
+    {
+        // 長さだけを基準に等比拡縮する。床面・幅・高さは実際のモデルを見て手動調整する。
+        Bounds bounds = GetBounds(visual);
+        visual.transform.localScale *= PanelLength / bounds.size.x;
+        bounds = GetBounds(visual);
+        Vector3 target = visual.transform.parent.TransformPoint(new Vector3(0f, 0f, 0f));
+        visual.transform.position += target - new Vector3(bounds.min.x, bounds.min.y, bounds.center.z);
+        Debug.Log("[マップ統合] モデル寸法: " + bounds.size.ToString("F2") +
+            "。床面・手前の壁・接続部はGameビューで確認してください。");
+    }
+}
