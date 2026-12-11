@@ -167,6 +167,7 @@ public sealed partial class RunnerNetworkSync
         }
         if (_hasPendingSnapshot || Time.unscaledTime >= _nextSendTime) UpdateSoloSnapshot();
         _voiceSync.UpdateListening(IsPlaying && _soloMicrophone);
+        TickLoud();
     }
 
     private void UpdateSoloSnapshot()

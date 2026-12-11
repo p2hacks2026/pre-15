@@ -58,6 +58,9 @@ public class VoiceAbilityInput : MonoBehaviour
     /// <summary>範囲の最小と最大の最低の差（dB）。逆転・同値を防ぐ。</summary>
     public const float MinRangeGapDb = 3f;
 
+    /// <summary>ルームの発話判定のために、マイクを聞いている最中か。</summary>
+    public bool IsListening => _isNetworkListening && _recognizer != null;
+
     /// <summary>認識の準備ができているか。</summary>
     public bool IsRecognizerReady => _recognizer != null && _recognizer.IsReady;
 
