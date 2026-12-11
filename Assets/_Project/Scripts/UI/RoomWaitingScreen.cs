@@ -17,6 +17,12 @@ public sealed class RoomWaitingScreen : MonoBehaviour
     [SerializeField] private Button _startButton;
     [SerializeField] private Button _leaveButton;
 
+    [SerializeField] private TMP_InputField _playerNameInput;
+    [SerializeField] private Button _registerNameButton;
+    [SerializeField] private TMP_Text _playerNameStatus;
+    private ulong? _displayedClientId;
+    private string _displayedName;
+
     private OnlineRoomUI _online;
     private string _roomCode = string.Empty;
 
@@ -27,6 +33,8 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_copyButton != null) _copyButton.onClick.AddListener(CopyRoomCode);
         if (_startButton != null) _startButton.onClick.AddListener(HandleStart);
         if (_leaveButton != null) _leaveButton.onClick.AddListener(HandleLeave);
+        if (_registerNameButton != null) _registerNameButton.onClick.AddListener(HandleRegisterName);
+        if (_playerNameInput != null) _playerNameInput.characterLimit = SpeechVocabularyRegistry.MaxPlayerNameLength;
     }
 
     private void OnDestroy()
@@ -34,11 +42,13 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_copyButton != null) _copyButton.onClick.RemoveListener(CopyRoomCode);
         if (_startButton != null) _startButton.onClick.RemoveListener(HandleStart);
         if (_leaveButton != null) _leaveButton.onClick.RemoveListener(HandleLeave);
+        if (_registerNameButton != null) _registerNameButton.onClick.RemoveListener(HandleRegisterName);
     }
 
     public void SetVisible(bool isVisible)
     {
         if (_panel != null && _panel.activeSelf != isVisible) _panel.SetActive(isVisible);
+        if (!isVisible) { _displayedClientId = null; _displayedName = null; }
     }
 
     public void Refresh(string roomCode, int maxPlayers,
@@ -81,6 +91,33 @@ public sealed class RoomWaitingScreen : MonoBehaviour
                 _memberColors[i].color = occupied ? members[i].Color : Color.gray;
             }
         }
+    }
+
+    public void RefreshPlayerName(ulong clientId, IReadOnlyList<RunnerSyncSnapshot.Member> members,
+        bool canEdit, string error)
+    {
+        string registered = "";
+        foreach (var member in members)
+            if (member.ClientId == clientId && SpeechVocabularyRegistry.IsPlayerName(member.PlayerName.ToString()))
+                registered = member.PlayerName.ToString();
+        if (_playerNameInput != null)
+        {
+            if (_displayedClientId != clientId || _displayedName != registered)
+                _playerNameInput.SetTextWithoutNotify(registered);
+            _playerNameInput.interactable = canEdit;
+        }
+        _displayedClientId = clientId;
+        _displayedName = registered;
+        if (_registerNameButton != null) _registerNameButton.interactable = canEdit;
+        if (_playerNameStatus != null)
+            _playerNameStatus.text = !string.IsNullOrEmpty(error) ? error :
+                registered.Length == 0 ? "ひらがな1～4文字で名前を登録してください。" : "登録済み: " + registered;
+    }
+
+    private void HandleRegisterName()
+    {
+        if (_online != null && _playerNameInput != null)
+            _ = _online.RegisterPlayerNameAsync(_playerNameInput.text);
     }
 
     private void CopyRoomCode()

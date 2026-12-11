@@ -86,6 +86,20 @@ public class SoundPlayer : MonoBehaviour
         StartSe(clip, null, volume, false);
     }
 
+    /// <summary>停止可能な単発SE。再利用済みの音を古い手がかりで止めない。</summary>
+    public SoundHandle PlayTrackedSe(AudioClip clip, Vector3? position = null, float volume = 1f)
+    {
+        SeVoice voice = StartSe(clip, position, volume, false);
+        if (voice == null) return new SoundHandle(null, null);
+        int generation = voice.Generation;
+        return new SoundHandle(
+            () => voice.Generation == generation && voice.Source != null && voice.Source.isPlaying,
+            () =>
+            {
+                if (voice.Generation == generation && voice.Source != null) StopVoice(voice);
+            });
+    }
+
     /// <summary>SEを指定位置から（3Dで）鳴らす。</summary>
     public void PlaySeAt(AudioClip clip, Vector3 position, float volume = 1f)
     {

@@ -20,10 +20,19 @@ public sealed class OnlineRoomUI : MonoBehaviour
 
     private bool IsBusy => _isOperationRunning || _session.IsBusy ||
         _network.IsStarting || _network.IsEnding;
-    private bool HasRoom => _session.HasSession || _network.IsConnected;
-    private bool HasLiveRoom => _session.HasSession && _network.IsConnected && !_network.IsEnding;
-    private bool CanEnter => _isConfigured && !HasRoom && !IsBusy && !_settings.IsOpen;
-    private bool CanLeave => _isConfigured && _session.HasSession && !IsBusy &&
+    private bool HasSession =>
+#if UNITY_EDITOR
+        _network.IsSoloMode ? _network.IsConnected :
+#endif
+        _session.HasSession;
+    private bool HasRoom => HasSession || _network.IsConnected;
+    private bool HasLiveRoom => HasSession && _network.IsConnected && !_network.IsEnding;
+    private bool CanEnter => _isConfigured &&
+#if UNITY_EDITOR
+        !_network.IsSoloMode &&
+#endif
+        !HasRoom && !IsBusy && !_settings.IsOpen;
+    private bool CanLeave => _isConfigured && HasSession && !IsBusy &&
         (!HasLiveRoom || _game.State != RunnerGameSync.Phase.Playing);
 
     private void Awake()
@@ -45,8 +54,27 @@ public sealed class OnlineRoomUI : MonoBehaviour
     public Task JoinRoomAsync(string joinCode) =>
         CanEnter ? RunOperationAsync(() => _session.JoinRoomAsync(joinCode)) : Task.CompletedTask;
 
-    public Task LeaveRoomAsync() =>
-        CanLeave ? RunOperationAsync(_session.LeaveRoomAsync) : Task.CompletedTask;
+    public Task LeaveRoomAsync()
+    {
+        if (!CanLeave) return Task.CompletedTask;
+#if UNITY_EDITOR
+        if (_network.IsSoloMode)
+        {
+            _network.TryCloseSoloRoom();
+            return Task.CompletedTask;
+        }
+#endif
+        return RunOperationAsync(_session.LeaveRoomAsync);
+    }
+
+    public Task RegisterPlayerNameAsync(string name) =>
+        !_isConfigured || IsBusy || !HasLiveRoom ? Task.CompletedTask : _network.TryRegisterLocalNameAsync(name);
+
+    public void RefreshPlayerName()
+    {
+        _waiting.RefreshPlayerName(_network.LocalClientId, _network.JoinedMembers,
+            !IsBusy && _network.CanEditPlayerName, _network.PlayerNameError);
+    }
 
     public Task StartGameAsync()
     {
@@ -118,6 +146,13 @@ public sealed class OnlineRoomUI : MonoBehaviour
 
     private void RefreshScreens()
     {
+#if UNITY_EDITOR
+        if (_network.IsSoloMode)
+        {
+            RefreshSoloScreens();
+            return;
+        }
+#endif
         bool hasRoom = HasRoom;
         bool hasLiveRoom = HasLiveRoom;
         bool isPlaying = hasLiveRoom && _game.State == RunnerGameSync.Phase.Playing;
@@ -141,10 +176,33 @@ public sealed class OnlineRoomUI : MonoBehaviour
             _waiting.Refresh(_session.RoomCode, _session.MaxPlayers, members,
                 _network.LocalClientId, hasLiveRoom && _network.IsHost,
                 !IsBusy && hasLiveRoom && _network.CanStart, CanLeave, status);
+            RefreshPlayerName();
         }
 
         _result.RefreshOnline(isFinished,
             _game.State == RunnerGameSync.Phase.Cleared ? GameState.Cleared : GameState.Failed,
             hasLiveRoom && _network.IsHost, !IsBusy && _network.CanRestart, CanLeave, status);
     }
+#if UNITY_EDITOR
+    // ソロのロビーと結果表示にも既存の画面を使う。タイトルからRelayへ接続させない。
+    private void RefreshSoloScreens()
+    {
+        bool isWaiting = _network.IsConnected && !_network.IsStarted;
+        bool isFinished = _network.IsConnected && _game.IsFinished;
+        string status = "ソロ検証（通信なし）\n" + _network.StatusMessage;
+        if (!string.IsNullOrEmpty(_operationError)) status += "\n" + _operationError;
+        if (_settings.IsOpen) _settings.Close();
+        _title.RefreshOnline(false, false, status);
+        _waiting.SetVisible(isWaiting);
+        if (isWaiting)
+        {
+            _waiting.Refresh("SOLO", _network.PlayerCount, _network.JoinedMembers,
+                _network.LocalClientId, true, !IsBusy && _network.CanStart, CanLeave, status);
+            RefreshPlayerName();
+        }
+        _result.RefreshOnline(isFinished,
+            _game.State == RunnerGameSync.Phase.Cleared ? GameState.Cleared : GameState.Failed,
+            true, !IsBusy && _network.CanRestart, CanLeave, status);
+    }
+#endif
 }

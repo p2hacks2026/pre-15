@@ -2,44 +2,35 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using Unity.Profiling;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 /// <summary>
-/// 声から能力を発動する入口（ロジック）。マイクの音声を言葉の判定と声量の測定に渡し、
-/// 言葉が判定できたら声量から仮のパッションを計算して AbilityActivator.TryActivate に渡す。
-/// 表示は知らない。結果は VoiceHeard の知らせで出す。
+/// マイクの音声を認識し、声量と認識結果を VoiceHeard で通知する。
+/// ゲームの判定や表示は行わない。
 /// </summary>
 public class VoiceAbilityInput : MonoBehaviour
 {
+    private static readonly ProfilerMarker CaptureAndFeed = new ProfilerMarker("VoiceLatency.CaptureAndFeed");
     private const float SilenceDbfs = -80f;
-    private const string UnknownWord = "[unk]";
 
     [Tooltip("音声入力の設定（データ）")]
     [SerializeField] private VoiceSettings _settings;
 
-    [Tooltip("言葉の対応表。限定する言葉はここから作る（AbilityActivator と同じもの）")]
-    [SerializeField] private AbilityTable _abilityTable;
-
-    [Tooltip("能力の入口。空ならこのオブジェクトから探す")]
-    [SerializeField] private AbilityActivator _abilityActivator;
-
     [Tooltip("マイクの入力。空ならこのオブジェクトから探す")]
     [SerializeField] private MicrophoneSource _microphone;
 
-    [Tooltip("通信専用。旧能力を発動せず、セッション開始後のみ認識する")]
-    [SerializeField] private bool _isRecognitionOnly;
-
     private bool _isNetworkListening;
-    public bool IsRecognitionOnly => _isRecognitionOnly;
 
     private readonly List<string> _extraWords = new List<string>();
     private VoiceMeter _meter;
     private VoiceMeter _previewMeter;
     private VoskKeywordRecognizer _recognizer;
-    private float _normalDbfs;
-    private float _shoutDbfs;
+    private float? _rangeMinOverride;
+    private float? _rangeMaxOverride;
     private float? _thresholdOverride;
 
-    /// <summary>発話を1回聞き取るたびに呼ばれる。能力が発動しなかった場合も届く。</summary>
+    /// <summary>発話を1回聞き取るたびに認識結果を通知する。</summary>
     public event Action<VoiceHeard> Heard;
 
     /// <summary>直近のブロックの音量（dBFS）。</summary>
@@ -49,17 +40,29 @@ public class VoiceAbilityInput : MonoBehaviour
     /// <summary>声が出ているとみなす音量（dBFS）。設定がなければ -35。</summary>
     public float VoiceThresholdDbfs => _thresholdOverride ?? (_settings != null ? _settings.VoiceThresholdDbfs : -35f);
 
-    /// <summary>いまのパッション0%の音量（dBFS）。</summary>
-    public float NormalDbfs => _normalDbfs;
+    /// <summary>声量0%にあたる音量（dBFS）。ロビーで設定した値があればそれ、なければ設定アセットの値。</summary>
+    public float VoiceRangeMinDbfs => _rangeMinOverride ?? (_settings != null ? _settings.NormalVoiceDbfs : -28f);
 
-    /// <summary>いまのパッション100%の音量（dBFS）。</summary>
-    public float ShoutDbfs => _shoutDbfs;
+    /// <summary>声量100%にあたる音量（dBFS）。ロビーで設定した値があればそれ、なければ設定アセットの値。</summary>
+    public float VoiceRangeMaxDbfs => _rangeMaxOverride ?? (_settings != null ? _settings.ShoutVoiceDbfs : -14f);
+
+    /// <summary>いまの声量（0〜1）。範囲の最小〜最大で換算する。</summary>
+    public float LivePassion => Mathf.InverseLerp(VoiceRangeMinDbfs, VoiceRangeMaxDbfs, LiveDbfs);
+
+    /// <summary>普通の声と大声の境目（声量%）。設定アセットの値。なければ 75。</summary>
+    public float LoudThresholdPercent => _settings != null ? _settings.LoudThresholdPercent : 75f;
+
+    public float MaxGimmickIntervalSeconds => _settings != null
+        ? _settings.MaxGimmickIntervalSeconds : VoiceSettings.DefaultMaxGimmickIntervalSeconds;
+
+    /// <summary>範囲の最小と最大の最低の差（dB）。逆転・同値を防ぐ。</summary>
+    public const float MinRangeGapDb = 3f;
 
     /// <summary>認識の準備ができているか。</summary>
     public bool IsRecognizerReady => _recognizer != null && _recognizer.IsReady;
 
     /// <summary>
-    /// 対応表の言葉のほかに、限定認識へ言葉を足す。認識の準備（Start）より前に呼ぶこと。
+    /// 限定認識へ言葉を登録する。認識の開始前に呼ぶこと。
     /// 準備後に呼ぶと警告を出して無視する。
     /// </summary>
     public void AddExtraWords(IEnumerable<string> words)
@@ -84,22 +87,49 @@ public class VoiceAbilityInput : MonoBehaviour
         }
     }
 
-    private void Start()
+    /// <summary>認識器を開始する前に、確定した語彙へ差し替える。</summary>
+    public bool SetRecognitionWords(IReadOnlyList<string> words)
     {
-        if (_isRecognitionOnly)
-        {
-            if (_microphone == null) _microphone = GetComponent<MicrophoneSource>();
-            if (!_isNetworkListening && _previewMeter == null && _microphone != null)
-                _microphone.enabled = false;
-            return;
-        }
-        StartRecognition();
+        if (_recognizer != null || words == null) return false;
+        _extraWords.Clear();
+        AddExtraWords(words);
+        return true;
     }
 
-    /// <summary>認識専用モードで、ルームごとに認識器・音量測定・マイクを初期化する。</summary>
+    /// <summary>マイクを起動せず、認識と同じモデルで名前を検証する。</summary>
+    public System.Threading.Tasks.Task<bool> CanRegisterWordAsync(string word)
+    {
+        if (_settings == null) return System.Threading.Tasks.Task.FromResult(false);
+        string modelPath = Path.Combine(Application.streamingAssetsPath, _settings.ModelFolderName);
+        return System.Threading.Tasks.Task.Run(() =>
+        {
+            IntPtr model = IntPtr.Zero;
+            try
+            {
+                if (!File.Exists(Path.Combine(modelPath, "graph", "HCLr.fst")) ||
+                    !File.Exists(Path.Combine(modelPath, "graph", "Gr.fst")) ||
+                    File.Exists(Path.Combine(modelPath, "graph", "HCLG.fst"))) return false;
+                model = VoskNative.vosk_model_new(modelPath);
+                return VoskKeywordRecognizer.CanRecognizePhrase(model, word);
+            }
+            finally
+            {
+                if (model != IntPtr.Zero) VoskNative.vosk_model_free(model);
+            }
+        });
+    }
+
+    private void Start()
+    {
+        if (_microphone == null) _microphone = GetComponent<MicrophoneSource>();
+        if (!_isNetworkListening && _previewMeter == null && _microphone != null)
+            _microphone.enabled = false;
+    }
+
+    /// <summary>ルームごとに認識器・音量測定・マイクを初期化する。</summary>
     public void SetNetworkListening(bool enabled)
     {
-        if (!_isRecognitionOnly || _isNetworkListening == enabled) return;
+        if (_isNetworkListening == enabled) return;
         if (enabled && !isActiveAndEnabled) return;
         if (enabled) SetMeterPreview(false);
         _isNetworkListening = enabled;
@@ -107,10 +137,9 @@ public class VoiceAbilityInput : MonoBehaviour
         else StopRecognition();
     }
 
-    /// <summary>認識専用モードの設定画面で、発話判定を行わずマイクの音量だけを測る。</summary>
+    /// <summary>設定画面で、発話判定を行わずマイクの音量だけを測る。</summary>
     public void SetMeterPreview(bool enabled)
     {
-        if (!_isRecognitionOnly) return;
         if (enabled)
         {
             if (!isActiveAndEnabled || _isNetworkListening || _recognizer != null || _previewMeter != null) return;
@@ -122,6 +151,7 @@ public class VoiceAbilityInput : MonoBehaviour
             }
             _previewMeter = new VoiceMeter(VoiceThresholdDbfs);
             _microphone.SamplesCaptured += OnPreviewSamplesCaptured;
+            _microphone.CaptureStarted += OnCaptureStarted;
             _microphone.enabled = true;
         }
         else
@@ -130,10 +160,19 @@ public class VoiceAbilityInput : MonoBehaviour
             if (_microphone != null)
             {
                 _microphone.SamplesCaptured -= OnPreviewSamplesCaptured;
+                _microphone.CaptureStarted -= OnCaptureStarted;
                 if (!_isNetworkListening && _recognizer == null) _microphone.enabled = false;
             }
             _previewMeter = null;
         }
+    }
+
+    /// <summary>マイクが取り直されたら、取り直し前の音声と音量の蓄積を捨てる。</summary>
+    private void OnCaptureStarted()
+    {
+        _meter?.Reset();
+        _previewMeter?.Reset();
+        _recognizer?.DiscardPending();
     }
 
     private void OnPreviewSamplesCaptured(float[] samples, int sampleRate, int channels)
@@ -147,15 +186,10 @@ public class VoiceAbilityInput : MonoBehaviour
     private void StartRecognition()
     {
         if (_recognizer != null) return;
-        if (_settings == null || (!_isRecognitionOnly && _abilityTable == null))
+        if (_settings == null)
         {
-            Debug.LogWarning("[音声] VoiceSettings または AbilityTable が設定されていません。音声入力を使いません", this);
+            Debug.LogWarning("[音声] VoiceSettings が設定されていません。音声入力を使いません", this);
             return;
-        }
-
-        if (!_isRecognitionOnly && _abilityActivator == null)
-        {
-            _abilityActivator = GetComponent<AbilityActivator>();
         }
 
         if (_microphone == null)
@@ -163,42 +197,26 @@ public class VoiceAbilityInput : MonoBehaviour
             _microphone = GetComponent<MicrophoneSource>();
         }
 
-        if ((!_isRecognitionOnly && _abilityActivator == null) || _microphone == null)
+        if (_microphone == null)
         {
-            Debug.LogWarning("[音声] AbilityActivator または MicrophoneSource が見つかりません。音声入力を使いません", this);
+            Debug.LogWarning("[音声] MicrophoneSource が見つかりません。音声入力を使いません", this);
             return;
         }
 
-        var words = new List<string>();
-        if (!_isRecognitionOnly)
+        if (_extraWords.Count == 0)
         {
-            foreach (AbilityEntry entry in _abilityTable.Entries)
-            {
-                if (entry == null) continue;
-                foreach (string keyword in entry.Keywords)
-                {
-                    if (!string.IsNullOrWhiteSpace(keyword)) words.Add(keyword);
-                }
-            }
-        }
-
-        words.AddRange(_extraWords);
-
-        if (words.Count == 0)
-        {
-            Debug.LogWarning("[音声] 対応表に言葉がありません。音声入力を使いません", this);
+            Debug.LogWarning("[音声] 認識する言葉が登録されていません。音声入力を使いません", this);
             return;
         }
 
-        _normalDbfs = _settings.NormalVoiceDbfs;
-        _shoutDbfs = _settings.ShoutVoiceDbfs;
         _meter = new VoiceMeter(VoiceThresholdDbfs);
         _recognizer = new VoskKeywordRecognizer(
             Path.Combine(Application.streamingAssetsPath, _settings.ModelFolderName),
-            words, VoiceThresholdDbfs, _settings.EndSilenceSeconds);
+            _extraWords, VoiceThresholdDbfs, _settings.EndSilenceSeconds);
         _recognizer.Start();
         _microphone.SamplesCaptured += OnSamplesCaptured;
-        if (_isRecognitionOnly) _microphone.enabled = true;
+        _microphone.CaptureStarted += OnCaptureStarted;
+        _microphone.enabled = true;
     }
 
     private void StopRecognition()
@@ -206,7 +224,8 @@ public class VoiceAbilityInput : MonoBehaviour
         if (_microphone != null)
         {
             _microphone.SamplesCaptured -= OnSamplesCaptured;
-            if (_isRecognitionOnly) _microphone.enabled = false;
+            _microphone.CaptureStarted -= OnCaptureStarted;
+            _microphone.enabled = false;
         }
         _recognizer?.Dispose();
         _recognizer = null;
@@ -216,7 +235,7 @@ public class VoiceAbilityInput : MonoBehaviour
     private void OnDisable()
     {
         SetMeterPreview(false);
-        if (_isRecognitionOnly) SetNetworkListening(false);
+        SetNetworkListening(false);
     }
 
     private void OnDestroy()
@@ -237,8 +256,20 @@ public class VoiceAbilityInput : MonoBehaviour
             Debug.LogWarning("[音声] " + message, this);
         }
 
-        while (_recognizer != null && _recognizer.TryDequeueUtterance(out string text))
+        while (_recognizer != null && _recognizer.TryDequeueUtterance(out string text, out var timing))
         {
+            if (timing.Session != 0 && timing.Session == VoskKeywordRecognizer.LatencySession && timing.PublishedTicks != 0)
+            {
+                long now = Stopwatch.GetTimestamp();
+                double mainMs = VoskKeywordRecognizer.Milliseconds(now - timing.PublishedTicks);
+                double totalMs = timing.LastVoiceTicks == 0 ? -1 :
+                    VoskKeywordRecognizer.Milliseconds(now - timing.LastVoiceTicks);
+                Debug.Log($"[音声遅延] 認識 word={text} total={totalMs:F1}ms silence={timing.SilenceMs:F1}ms " +
+                    $"capture={timing.CaptureMs:F1}ms queue={timing.QueueMs:F1}ms accept={timing.AcceptMs:F1}ms " +
+                    $"final={timing.FinalMs:F1}ms main={mainMs:F1}ms peakCapture={timing.PeakCaptureMs:F1}ms " +
+                    $"peakQueue={timing.PeakQueueMs:F1}ms peakBlocks={timing.PeakBlocks} " +
+                    $"end={(timing.NativeEnd ? "Vosk" : "Silence")} frame={Time.unscaledDeltaTime * 1000f:F1}ms", this);
+            }
             HandleUtterance(text);
         }
     }
@@ -256,26 +287,27 @@ public class VoiceAbilityInput : MonoBehaviour
     }
 
     /// <summary>
-    /// 実行中だけ、普通の声と大声の音量を差し替える（設定のデータは書き換えない）。
-    /// 大声が普通の声以下のときは無視する。
+    /// 実行中だけ、声量の最小（0%）と最大（100%）の音量（dBFS）を差し替える（設定のデータは書き換えない）。
+    /// 認識の再開後も保たれる。最大が最小より MinRangeGapDb 以上大きくないときは無視して false。
     /// </summary>
-    public bool SetBaseline(float normalDbfs, float shoutDbfs)
+    public bool SetVoiceRange(float minDbfs, float maxDbfs)
     {
-        if (shoutDbfs <= normalDbfs)
+        if (float.IsNaN(minDbfs) || float.IsNaN(maxDbfs) || maxDbfs - minDbfs < MinRangeGapDb - 0.001f)
         {
             return false;
         }
 
-        _normalDbfs = normalDbfs;
-        _shoutDbfs = shoutDbfs;
+        _rangeMinOverride = Mathf.Clamp(minDbfs, -80f, 0f);
+        _rangeMaxOverride = Mathf.Clamp(maxDbfs, -80f, 0f);
         return true;
     }
 
     private void OnSamplesCaptured(float[] samples, int sampleRate, int channels)
     {
+        using var profile = VoskKeywordRecognizer.IsLatencyMeasurementEnabled ? CaptureAndFeed.Auto() : default;
         if (_meter == null || _recognizer == null) return;
         _meter.Feed(samples);
-        _recognizer.Feed(samples, sampleRate, channels);
+        _recognizer.Feed(samples, sampleRate, channels, _microphone.LastBlockEndTicks);
     }
 
     private void HandleUtterance(string text)
@@ -287,15 +319,9 @@ public class VoiceAbilityInput : MonoBehaviour
             delaySeconds = 0f;
         }
 
-        float passion = Mathf.InverseLerp(_normalDbfs, _shoutDbfs, dbfs);
+        float passion = Mathf.InverseLerp(VoiceRangeMinDbfs, VoiceRangeMaxDbfs, dbfs);
         string keyword = RemoveWhitespace(text);
-        bool activated = false;
-        if (!_isRecognitionOnly && !text.Contains(UnknownWord))
-        {
-            activated = _abilityActivator.TryActivate(keyword, passion);
-        }
-
-        Heard?.Invoke(new VoiceHeard(keyword, dbfs, passion, delaySeconds, activated));
+        Heard?.Invoke(new VoiceHeard(keyword, dbfs, passion, delaySeconds));
     }
 
     private static string RemoveWhitespace(string text)

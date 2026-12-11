@@ -27,6 +27,7 @@ public sealed class RunnerGameSync : MonoBehaviour
     public float MonsterGap => _chaser != null ? _chaser.Gap : 0f;
     public float MonsterElapsed => _chaser != null ? _chaser.ElapsedTime : 0f;
     public float MonsterSpeed => _chaser != null ? _chaser.CurrentSpeed : 0f;
+    public float MonsterArrivalTime => _chaser != null ? _chaser.RemainingArrivalTime : 0f;
     public bool HasCaught => _chaser != null && _chaser.HasCaught;
     public string StateLabel => State == Phase.Cleared ? "成功" : State == Phase.Failed ? "失敗" :
         State == Phase.Playing ? "プレイ中" : "開始前";
@@ -42,7 +43,7 @@ public sealed class RunnerGameSync : MonoBehaviour
             return false;
         _network = network;
         _train = train;
-        _gameFlow.SetNetworkControlled(true, false);
+        _gameFlow.SetNetworkAuthority(false);
         _chaser.SetNetworkControlled(true);
         _exitPoint.SetNetworkControlled(true);
         _gameFlow.Finished += HandleFinished;
@@ -55,7 +56,7 @@ public sealed class RunnerGameSync : MonoBehaviour
     {
         if (!_isConfigured || !_network.IsHost || State != Phase.Waiting) return;
         State = Phase.Playing;
-        _gameFlow.SetNetworkControlled(true, true);
+        _gameFlow.SetNetworkAuthority(true);
         _gameFlow.SetNetworkPlaying(true);
         _chaser.SetHostSimulation(true);
         _exitPoint.SetHostSimulation(true);
@@ -76,6 +77,14 @@ public sealed class RunnerGameSync : MonoBehaviour
         if (playing) BeginHostRound();
     }
 
+    /// <summary>ホストが一人になった場合などに、結果を問わず次の開始前の状態へ戻す。</summary>
+    public void ResetHostToWaiting()
+    {
+        if (!_isConfigured || !_network.IsHost || State == Phase.Waiting || RoundId == ulong.MaxValue) return;
+        RoundId++;
+        ResetComponents();
+    }
+
     public void PrepareRemoteRound(ulong roundId)
     {
         if (!_isConfigured || _network.IsHost || roundId == 0) return;
@@ -87,7 +96,7 @@ public sealed class RunnerGameSync : MonoBehaviour
     {
         if (!_isConfigured || _network.IsHost || snapshot.RoundId != RoundId) return;
         State = snapshot.GamePhase;
-        _chaser.ApplyRemoteState(snapshot.MonsterGap, snapshot.MonsterElapsed, snapshot.MonsterSpeed, snapshot.HasCaught);
+        _chaser.ApplyRemoteState(snapshot.MonsterGap, snapshot.MonsterElapsed, snapshot.MonsterSpeed, snapshot.HasCaught, snapshot.MonsterArrivalTime);
         _gameFlow.SetNetworkPlaying(State == Phase.Playing);
         if (IsFinished)
             _gameFlow.ApplyNetworkResult(State == Phase.Cleared ? GameState.Cleared : GameState.Failed);
@@ -101,9 +110,9 @@ public sealed class RunnerGameSync : MonoBehaviour
     public void StopSimulation()
     {
         if (!_isConfigured) return;
-        _gameFlow.SetNetworkPlaying(false);
-        _chaser.SetHostSimulation(false);
-        _exitPoint.SetHostSimulation(false);
+        if (_gameFlow != null) _gameFlow.SetNetworkPlaying(false);
+        if (_chaser != null) _chaser.SetHostSimulation(false);
+        if (_exitPoint != null) _exitPoint.SetHostSimulation(false);
     }
 
     private void HandleFinished(GameState result)
@@ -119,10 +128,13 @@ public sealed class RunnerGameSync : MonoBehaviour
     {
         State = Phase.Waiting;
         StopSimulation();
-        _gameFlow.SetNetworkControlled(true, false);
-        _gameFlow.ResetNetworkRound();
-        _chaser.ResetRound();
-        _exitPoint.ResetRound();
+        if (_gameFlow != null)
+        {
+            _gameFlow.SetNetworkAuthority(false);
+            _gameFlow.ResetNetworkRound();
+        }
+        if (_chaser != null) _chaser.ResetRound();
+        if (_exitPoint != null) _exitPoint.ResetRound();
     }
 
     public void ResetSession()

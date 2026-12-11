@@ -1,5 +1,7 @@
 using System;
 using UnityEngine;
+using Unity.Profiling;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 /// <summary>
 /// マイクの音を一定間隔で取り出して知らせる（入力）。判定や音量の計算はしない。
@@ -8,10 +10,12 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class MicrophoneSource : MonoBehaviour
 {
+    private static readonly ProfilerMarker MicrophonePoll = new ProfilerMarker("VoiceLatency.MicrophonePoll");
     private const int BufferSeconds = 10;
     private const int BlockMilliseconds = 20;
     private const double SampleTimeoutSeconds = 5.0;
     private const double RetryIntervalSeconds = 1.0;
+    private const double DeviceCheckIntervalSeconds = 1.0;
 
     [Tooltip("使うマイクの名前。空なら一覧の先頭を使う")]
     [SerializeField] private string _deviceName = "";
@@ -20,6 +24,9 @@ public class MicrophoneSource : MonoBehaviour
     [SerializeField, Min(1)] private int _requestedSampleRate = 16000;
 
     private AudioClip _clip;
+    private string _activeDevice;
+    private string _deviceSignature;
+    private double _nextDeviceCheckAt;
     private float[] _samples;
     private int _blockFrames;
     private int _readPosition;
@@ -36,8 +43,14 @@ public class MicrophoneSource : MonoBehaviour
     /// </summary>
     public event Action<float[], int, int> SamplesCaptured;
 
+    /// <summary>マイクの取得に成功するたびに呼ばれる（最初の開始と、切断・切り替え後の復旧を含む）。</summary>
+    public event Action CaptureStarted;
+
     /// <summary>マイクを取得できているか。</summary>
     public bool IsCapturing => _clip != null;
+
+    // 直近のブロック末尾が録音された推定時刻。マイクの内部遅延は含まない。
+    internal long LastBlockEndTicks { get; private set; }
 
     private void OnEnable()
     {
@@ -60,11 +73,12 @@ public class MicrophoneSource : MonoBehaviour
                 return;
             }
 
+            // 空のときは一覧の先頭（OSの既定）を使う。指定が見つからなければ先頭へ切り替える。
             string deviceName = string.IsNullOrEmpty(_deviceName) ? devices[0] : _deviceName;
             if (Array.IndexOf(devices, deviceName) < 0)
             {
-                FailCapture("指定したマイクが見つかりません: " + deviceName);
-                return;
+                Debug.LogWarning("[音声] 指定したマイクが見つからないため、先頭のマイクを使います: " + deviceName, this);
+                deviceName = devices[0];
             }
 
             if (Microphone.IsRecording(deviceName))
@@ -99,7 +113,10 @@ public class MicrophoneSource : MonoBehaviour
                 return;
             }
 
-            _deviceName = deviceName;
+            _activeDevice = deviceName;
+            _deviceSignature = string.Join("|", devices);
+            _nextDeviceCheckAt = Time.realtimeSinceStartupAsDouble + DeviceCheckIntervalSeconds;
+            _lastFailureMessage = null;
             _samples = new float[_blockFrames * _clip.channels];
             _readPosition = 0;
             _previousWritePosition = 0;
@@ -107,6 +124,7 @@ public class MicrophoneSource : MonoBehaviour
             _lastPollTime = Time.realtimeSinceStartupAsDouble;
             _lastProgressTime = _lastPollTime;
             Debug.Log($"[音声] マイク入力を開始: {deviceName} / {_clip.frequency} Hz / {_clip.channels} ch", this);
+            CaptureStarted?.Invoke();
         }
         catch (Exception exception)
         {
@@ -122,7 +140,7 @@ public class MicrophoneSource : MonoBehaviour
             _clip = null;
             try
             {
-                Microphone.End(_deviceName);
+                Microphone.End(_activeDevice);
             }
             catch (Exception exception)
             {
@@ -138,6 +156,8 @@ public class MicrophoneSource : MonoBehaviour
 
     private void Update()
     {
+        bool measure = VoskKeywordRecognizer.IsLatencyMeasurementEnabled;
+        using var profile = measure ? MicrophonePoll.Auto() : default;
         double now = Time.realtimeSinceStartupAsDouble;
         if (!IsCapturing)
         {
@@ -148,6 +168,18 @@ public class MicrophoneSource : MonoBehaviour
             }
 
             return;
+        }
+
+        if (now >= _nextDeviceCheckAt)
+        {
+            _nextDeviceCheckAt = now + DeviceCheckIntervalSeconds;
+            if (HasDeviceChanged())
+            {
+                FailCapture("マイクの構成が変わったため取り直します");
+                // すぐ取り直す。
+                _retryAt = now;
+                return;
+            }
         }
 
         // 長く止まったあとは古い波形を捨てて取り直す。
@@ -163,8 +195,8 @@ public class MicrophoneSource : MonoBehaviour
         bool isRecording;
         try
         {
-            writePosition = Microphone.GetPosition(_deviceName);
-            isRecording = Microphone.IsRecording(_deviceName);
+            writePosition = Microphone.GetPosition(_activeDevice);
+            isRecording = Microphone.IsRecording(_activeDevice);
         }
         catch (Exception exception)
         {
@@ -196,6 +228,7 @@ public class MicrophoneSource : MonoBehaviour
             return;
         }
 
+        long pollTicks = measure ? Stopwatch.GetTimestamp() : 0;
         int available = (writePosition - _readPosition + _clip.samples) % _clip.samples;
         while (IsCapturing && available >= _blockFrames)
         {
@@ -216,8 +249,29 @@ public class MicrophoneSource : MonoBehaviour
             _readPosition = (_readPosition + _blockFrames) % _clip.samples;
             available -= _blockFrames;
             _hasReceivedSamples = true;
+            LastBlockEndTicks = measure ? pollTicks - (long)(available * (double)Stopwatch.Frequency / _clip.frequency) : 0;
             SamplesCaptured?.Invoke(_samples, _clip.frequency, _clip.channels);
         }
+    }
+
+    /// <summary>使用中のマイクが無くなった、または既定（先頭）のマイクが変わったか。</summary>
+    private bool HasDeviceChanged()
+    {
+        string[] devices = Microphone.devices;
+        string signature = string.Join("|", devices);
+        if (signature == _deviceSignature)
+        {
+            return false;
+        }
+
+        _deviceSignature = signature;
+        if (Array.IndexOf(devices, _activeDevice) < 0)
+        {
+            return true;
+        }
+
+        // 指定がないときは既定のマイクに追従する。
+        return string.IsNullOrEmpty(_deviceName) && devices.Length > 0 && devices[0] != _activeDevice;
     }
 
     private void FailCapture(string message)
