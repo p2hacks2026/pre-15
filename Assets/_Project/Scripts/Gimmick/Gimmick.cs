@@ -109,6 +109,9 @@ public class Gimmick : MonoBehaviour
     /// <summary>新構造で発話を評価したときの表示用通知（判定する端末だけ）。</summary>
     public event Action<GimmickContext, bool> SpeechEvaluated;
 
+    internal GimmickSpeechCondition LastEvaluatedVolumeCondition =>
+        HasConditionTree ? Evaluator.LastEvaluatedVolumeCondition : null;
+
     public int GimmickId => _gimmickId;
     public float TrackPosition => _trackPosition;
     public float StopDistance => _stopDistance;
