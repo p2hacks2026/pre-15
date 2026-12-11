@@ -55,21 +55,6 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     // ORの最後の発話を含む進捗を、突破通知と同じスナップショットで送る。
     private readonly List<(int id, GimmickNodeProgress progress)> _finalProgress = new();
 
-#if UNITY_EDITOR
-    // 統合検証シーンのみ、ホストから受けた入力許可を反映する。
-    private bool _isDebugMicrophoneEnabled;
-    private bool IsIntegrationTest => _stage != null &&
-        _stage.gameObject.scene.path == "Assets/_Sandbox/IntegrationPlayTest/IntegrationPlayTest.unity";
-
-    public void SetDebugMicrophoneEnabled(bool enabled)
-    {
-        if (!IsIntegrationTest || _isDebugMicrophoneEnabled == enabled) return;
-        _isDebugMicrophoneEnabled = enabled;
-        if (_voiceInput != null && _isListening)
-            _voiceInput.SetNetworkListening(enabled);
-    }
-#endif
-
     /// <summary>自分の大声の強さを1バイトで返す(0は大声ではない)。プレイ中の聞き取り中だけ値が出る。</summary>
     public byte LocalLoudLevel => _loudDetector != null
         ? RunnerLoudMessage.Encode(_loudDetector.IsLoud, _loudDetector.Intensity) : (byte)0;
@@ -429,12 +414,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             if (!_isWarmedUp) _voiceInput.SetRecognitionWords(_vocabulary.GetRecognitionWords());
             _isWarmedUp = false;
             _voiceInput.Heard += HandleHeard;
-#if UNITY_EDITOR
-            if (IsIntegrationTest)
-                _voiceInput.SetNetworkListening(_isDebugMicrophoneEnabled);
-            else
-#endif
-                _voiceInput.SetNetworkListening(true);
+            _voiceInput.SetNetworkListening(true);
         }
         else
         {
@@ -462,9 +442,6 @@ public sealed class RunnerVoiceSync : MonoBehaviour
 
     private void HandleHeard(VoiceHeard heard)
     {
-#if UNITY_EDITOR
-        if (IsIntegrationTest && !_isDebugMicrophoneEnabled) return;
-#endif
         if (!VoskKeywordRecognizer.IsLatencyMeasurementEnabled)
         {
             SubmitLocalUtterance(heard.Text, heard.Passion);
