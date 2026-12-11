@@ -36,6 +36,7 @@ public sealed class RoomWaitingScreen : MonoBehaviour
     [SerializeField] private GameObject _calibrationPanel;
     [SerializeField] private Button _openPersonalButton;
     [SerializeField] private Button _closePersonalButton;
+    private bool _personalOpen;
     private GameRuleSettings _shownRules = GameRuleSettings.CreateDefault();
     private ulong? _displayedClientId;
     private string _displayedName;
@@ -191,29 +192,112 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (label != null) label.text = text;
     }
 
-    private void OpenRules() { ClosePersonal(); if (_rulePanel != null) _rulePanel.SetActive(true); }
-    private void CloseRules() { if (_rulePanel != null) _rulePanel.SetActive(false); }
-    private void OpenPersonal() { CloseRules(); SetPersonalVisible(true); }
-    private void ClosePersonal() => SetPersonalVisible(false);
+    private void OpenRules()
+    {
+        if (_rulePanel == null) return;
+        ClosePersonal();
+        BringModalToFront(_rulePanel);
+        _rulePanel.SetActive(true);
+        UpdateModalInput();
+        Focus(_closeRulesButton);
+    }
+
+    private void CloseRules()
+    {
+        bool wasOpen = _rulePanel != null && _rulePanel.activeSelf;
+        if (_rulePanel != null) _rulePanel.SetActive(false);
+        UpdateModalInput();
+        if (wasOpen && !_personalOpen) Focus(_openRulesButton);
+    }
+
+    private void OpenPersonal()
+    {
+        if (_personalPanel == null) return;
+        CloseRules();
+        SetPersonalVisible(true);
+        Focus(_closePersonalButton);
+    }
+
+    private void ClosePersonal()
+    {
+        bool wasOpen = _personalOpen;
+        SetPersonalVisible(false);
+        if (wasOpen && (_rulePanel == null || !_rulePanel.activeSelf)) Focus(_openPersonalButton);
+    }
 
     private void SetPersonalVisible(bool visible)
     {
-        if (_personalPanel == null) return;
-        _personalPanel.SetActive(visible);
-        if (_registrationPanel != null) _registrationPanel.SetActive(visible);
-        if (_calibrationPanel != null)
+        _personalOpen = visible && _personalPanel != null;
+        if (_personalPanel != null)
         {
-            var group = _calibrationPanel.GetComponent<CanvasGroup>();
+            var group = _personalPanel.GetComponent<CanvasGroup>();
             if (group != null)
             {
-                // 声量範囲の保存値・音量測定を従来通りロビー中に反映する。
-                group.alpha = visible ? 1f : 0f;
-                group.interactable = visible;
-                group.blocksRaycasts = visible;
+                // 声量調整のStart/OnEnableは従来通りロビーで実行する。
+                // 同じカードに入った名前・マイクの全要素を親CanvasGroupで一括制御する。
+                if (_personalOpen) BringModalToFront(_personalPanel);
+                group.alpha = _personalOpen ? 1f : 0f;
+                group.interactable = _personalOpen;
+                group.blocksRaycasts = _personalOpen;
+                if (!_personalPanel.activeSelf) _personalPanel.SetActive(true);
             }
-            else _calibrationPanel.SetActive(visible);
+            else
+            {
+                // 再生成前の検証シーンとの互換性。新しいUIは必ず親CanvasGroupを使う。
+                _personalPanel.SetActive(_personalOpen);
+                if (_registrationPanel != null) _registrationPanel.SetActive(_personalOpen);
+                if (_calibrationPanel != null)
+                {
+                    var calibrationGroup = _calibrationPanel.GetComponent<CanvasGroup>();
+                    if (calibrationGroup != null)
+                    {
+                        calibrationGroup.alpha = _personalOpen ? 1f : 0f;
+                        calibrationGroup.interactable = _personalOpen;
+                        calibrationGroup.blocksRaycasts = _personalOpen;
+                    }
+                    else _calibrationPanel.SetActive(_personalOpen);
+                }
+            }
         }
+        UpdateModalInput();
     }
+
+    private static void BringModalToFront(GameObject modal)
+    {
+        // Overlay Canvasでは同じCanvas内のHierarchy順が描画順になる。
+        // Play中ならPrefabインスタンスの既存子要素も並べ替えられる。
+        modal.transform.SetAsLastSibling();
+        var scrim = modal.transform.Find("UI206ModalScrim");
+        var card = modal.transform.Find("Card");
+        if (scrim != null) scrim.SetAsFirstSibling();
+        if (card != null) card.SetSiblingIndex(scrim != null ? 1 : 0);
+    }
+
+    private void UpdateModalInput()
+    {
+        bool enabled = !_personalOpen && (_rulePanel == null || !_rulePanel.activeSelf);
+        SetButtonInput(_copyButton, enabled);
+        SetButtonInput(_leaveButton, enabled);
+        SetButtonInput(_startButton, enabled);
+        SetButtonInput(_openRulesButton, enabled);
+        SetButtonInput(_openPersonalButton, enabled);
+    }
+
+    private static void SetButtonInput(Button button, bool enabled)
+    {
+        if (button == null) return;
+        var group = button.GetComponent<CanvasGroup>();
+        if (group == null) return;
+        // Refreshが更新するホスト権限・通信状態によるinteractableは上書きしない。
+        group.interactable = enabled;
+        group.blocksRaycasts = enabled;
+    }
+
+    private static void Focus(Button button)
+    {
+        if (button != null && button.isActiveAndEnabled && button.IsInteractable()) button.Select();
+    }
+
     private void ChangeMode() => SubmitRules(new GameRuleSettings(
         _shownRules.Mode == GameMode.Random ? GameMode.Endless : GameMode.Random,
         _shownRules.SectionCount, _shownRules.Difficulty, _shownRules.CallMode));

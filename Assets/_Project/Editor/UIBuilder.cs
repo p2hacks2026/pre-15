@@ -309,16 +309,20 @@ public static class UIBuilder
     private static void BuildScene(Scene scene)
     {
         BuildTitle(FindOne<TitleScreen>(scene));
-        BuildLobby(FindOne<RoomWaitingScreen>(scene));
+        var lobby = FindOne<RoomWaitingScreen>(scene);
+        BuildLobby(lobby);
         BuildSettings(FindOne<SettingsScreen>(scene));
         BuildHUD(FindOne<ChaserDistanceView>(scene).GetComponentInParent<Canvas>(true).gameObject);
         BuildResult(FindOne<ResultScreen>(scene));
         // ロビーの声量調整・名前登録は現在シーン側の追加オブジェクト。
         var calibration = FindOne<VoiceCalibrationPanel>(scene);
-        BuildCalibration(calibration);
-        Bind(FindOne<RoomWaitingScreen>(scene), "_calibrationPanel", calibration.gameObject);
+        var personal = Ref<GameObject>(lobby, "_personalPanel");
+        var card = personal.transform.Find("Card") as RectTransform;
+        Require(card != null, "名前・マイク設定のカードがありません");
+        BuildCalibration(calibration, card);
+        Bind(lobby, "_calibrationPanel", calibration.gameObject);
         // キャリブレーションのStart/OnEnableを従来通りロビーで実行する。
-        // 見た目だけCanvasGroupで隠し、保存済み声量範囲の反映を省略しない。
+        // 親モーダルのCanvasGroupで見た目と入力だけを隠す。
         calibration.gameObject.SetActive(true);
         Record(calibration.gameObject);
     }
@@ -811,100 +815,120 @@ public static class UIBuilder
         ImageAt(panel, "UI206LobbyFooter", 0.10f, 0.946f, 0.58f, 0.004f, null, Cyan, false);
         TextPx(Ref<TMP_Text>(screen, "_statusText"), 430, 833, 1060, 66, 25);
 
-        var personalPanel = ImageAt(panel, "UI206PersonalPanel", -2, -2, 5, 5, null,
-            new Color(0.02f, 0.03f, 0.06f, 0.79f), false);
-        // 全画面の入力を遮るモーダル。内容部分は16:9の領域に戻して配置する。
-        personalPanel.raycastTarget = true;
-        Record(personalPanel);
-        var personalCanvas = Add<Canvas>(personalPanel.gameObject);
-        personalCanvas.overrideSorting = true;
-        personalCanvas.sortingOrder = 40;
-        Add<GraphicRaycaster>(personalPanel.gameObject);
-        Record(personalCanvas);
-        var modalArea = Child(personalPanel.transform, "DesignArea");
-        Place(modalArea, 0.4f, 0.4f, 0.2f, 0.2f);
-        var card = CardAt(modalArea, "Card", 0.20f, 0.145f, 0.60f, 0.71f, MenuBackground);
-        ArtAt(card.transform, "Outline", 0, 0, 1, 1, "Settings/SettingsVoiceTestFrame", Cyan, false);
-        TextPx(modalArea, "PersonalHeading", "名前・マイク設定", 48, 440, 183, 800, 75, White,
-            TextAlignmentOptions.Left).fontStyle = FontStyles.Bold;
-        var close = NewButton(modalArea, "Close", "閉じる");
-        At(close, 1350, 180, 155, 64);
-        RegularButtonStyle(close, "閉じる", false, 32);
-        Bind(screen, "_personalPanel", personalPanel.gameObject);
+        // ロビーと同じCanvas内で完結させる。子CanvasのsortingOrderは使用しない。
+        foreach (var button in new[] { copy, leave, personal, rules, start })
+        {
+            var lockGroup = Add<CanvasGroup>(button.gameObject);
+            lockGroup.interactable = true;
+            lockGroup.blocksRaycasts = true;
+            Record(lockGroup);
+        }
+
+        var personalRoot = Child(panel, "UI206PersonalPanel");
+        Place(personalRoot, 0, 0, 1, 1);
+        var personalGroup = Add<CanvasGroup>(personalRoot.gameObject);
+        personalGroup.alpha = 0f;
+        personalGroup.interactable = false;
+        personalGroup.blocksRaycasts = false;
+        personalGroup.ignoreParentGroups = false;
+        Record(personalGroup);
+        ModalScrim(personalRoot);
+        var card = ModalCard(personalRoot, "Card", 0.20f, 0.075f, 0.60f, 0.85f);
+        var personalHeading = TextAt(card, "PersonalHeading", "名前・マイク設定", 52,
+            0.065f, 0.042f, 0.87f, 0.10f, White, TextAlignmentOptions.Left);
+        personalHeading.fontStyle = FontStyles.Bold;
+        ImageAt(card, "HeadingLine", 0.065f, 0.152f, 0.87f, 0.003f, null, Track, false);
+        ImageAt(card, "SectionLine", 0.065f, 0.435f, 0.87f, 0.003f, null, Track, false);
+        var close = NewButton(card, "Close", "閉じる");
+        Place(close, 0.34f, 0.87f, 0.32f, 0.084f);
+        ModalButtonStyle(close, "閉じる", false, 40f);
+        Bind(screen, "_personalPanel", personalRoot.gameObject);
         Bind(screen, "_openPersonalButton", personal);
         Bind(screen, "_closePersonalButton", close);
-        personalPanel.gameObject.SetActive(false);
-        Record(personalPanel.gameObject);
+        // 非表示中も親をActiveのままにし、声量調整の初期化を従来通り行う。
+        personalRoot.gameObject.SetActive(true);
+        Record(personalRoot.gameObject);
 
-        var registration = panel.Find("PlayerNameRegistration") as RectTransform;
-        if (registration != null)
+        // 名前欄はシーン上で追加されている既存オブジェクト。参照・入力イベントを維持する。
+        var nameInput = Ref<TMP_InputField>(screen, "_playerNameInput", false);
+        if (nameInput != null)
         {
-            At(registration, 435, 295, 1050, 222);
+            var registration = nameInput.transform.parent as RectTransform;
+            Require(registration != null && registration.name == "PlayerNameRegistration",
+                "既存の名前登録パネルが見つかりません");
+            AttachModalContent(registration, card);
+            Place(registration, 0.065f, 0.18f, 0.87f, 0.245f);
             Round(registration.GetComponent<Image>(), CardBackground);
-            var canvas = Add<Canvas>(registration.gameObject);
-            canvas.overrideSorting = true;
-            canvas.sortingOrder = 41;
-            Add<GraphicRaycaster>(registration.gameObject);
-            Record(canvas);
-            var nameInput = Ref<TMP_InputField>(screen, "_playerNameInput");
-            Place(nameInput, 0.04f, 0.28f, 0.65f, 0.35f);
-            InputStyle(nameInput);
+            Place(nameInput, 0.04f, 0.30f, 0.65f, 0.35f);
+            Round(nameInput.targetGraphic as Image, MenuBackground, true);
+            ThinBorder(nameInput.targetGraphic as Image, new Color(0.44f, 0.65f, 0.72f), 2f);
+            Format(nameInput.textComponent, 40, White, TextAlignmentOptions.Left);
+            Format(nameInput.placeholder as TMP_Text, 32, new Color(0.70f, 0.78f, 0.84f), TextAlignmentOptions.Left);
+            Record(nameInput);
             var register = Ref<Button>(screen, "_registerNameButton");
-            Place(register, 0.72f, 0.28f, 0.24f, 0.35f);
-            RegularButtonStyle(register, "登録", true, 38);
-            TextLayout(Ref<TMP_Text>(screen, "_playerNameStatus"), 0.04f, 0.67f, 0.92f, 0.28f, 27, TextAlignmentOptions.Left);
-            TextLayout(registration.Find("Label")?.GetComponent<TMP_Text>(), 0.04f, 0.04f, 0.92f, 0.23f, 32, TextAlignmentOptions.Left);
+            Place(register, 0.72f, 0.30f, 0.24f, 0.35f);
+            ModalButtonStyle(register, "登録", true, 38f);
+            TextLayout(Ref<TMP_Text>(screen, "_playerNameStatus"), 0.04f, 0.69f, 0.92f, 0.27f, 30,
+                TextAlignmentOptions.Left);
+            TextLayout(registration.Find("Label")?.GetComponent<TMP_Text>(), 0.04f, 0.04f, 0.92f, 0.22f, 32,
+                TextAlignmentOptions.Left);
             Bind(screen, "_registrationPanel", registration.gameObject);
-            registration.gameObject.SetActive(false);
+            registration.gameObject.SetActive(true);
             Record(registration.gameObject);
         }
 
+        // 既存のルールパネルはPrefabの子なので、親を変更せず全画面モーダルにする。
+        // 実行時に最後のSiblingへ移すことで、Prefabインスタンスの並び順制約も回避する。
         var rulePanel = Ref<GameObject>(screen, "_rulePanel");
-        Place(Rect(rulePanel), 0.21f, 0.14f, 0.58f, 0.72f);
-        Round(rulePanel.GetComponent<Image>(), MenuBackground, true);
-        var ruleCanvas = Add<Canvas>(rulePanel);
-        ruleCanvas.overrideSorting = true;
-        ruleCanvas.sortingOrder = 35;
-        Add<GraphicRaycaster>(rulePanel);
-        Record(ruleCanvas);
-        ArtAt(rulePanel.transform, "UI206Outline", 0, 0, 1, 1, "Settings/SettingsVoiceTestFrame", Cyan, false);
-        TextLayout(rulePanel.transform.Find("Heading")?.GetComponent<TMP_Text>(), 0.06f, 0.04f, 0.88f, 0.11f, 52);
+        var ruleRoot = Rect(rulePanel);
+        Place(ruleRoot, 0, 0, 1, 1);
+        Paint(rulePanel.GetComponent<Image>(), null, Color.clear, false, false);
+        ModalScrim(ruleRoot);
+        var ruleCard = ModalCard(ruleRoot, "Card", 0.20f, 0.10f, 0.60f, 0.80f);
+        ruleCard.SetSiblingIndex(1);
+        ImageAt(ruleCard, "HeadingLine", 0.065f, 0.16f, 0.87f, 0.003f, null, Track, false);
+        var ruleHeading = ruleRoot.Find("Heading")?.GetComponent<TMP_Text>();
+        TextLayout(ruleHeading, 0.24f, 0.135f, 0.52f, 0.09f, 52, TextAlignmentOptions.Left);
+        if (ruleHeading != null) { ruleHeading.fontStyle = FontStyles.Bold; Record(ruleHeading); }
         var mode = Ref<Button>(screen, "_modeButton");
         var difficulty = Ref<Button>(screen, "_difficultyButton");
         var call = Ref<Button>(screen, "_callModeButton");
         var closeRules = Ref<Button>(screen, "_closeRulesButton");
-        Place(mode, 0.10f, 0.18f, 0.80f, 0.12f); RegularButtonStyle(mode);
-        Place(difficulty, 0.10f, 0.32f, 0.80f, 0.12f); RegularButtonStyle(difficulty);
-        Place(call, 0.10f, 0.46f, 0.80f, 0.12f); RegularButtonStyle(call);
-        TextLayout(Ref<TMP_Text>(screen, "_sectionText"), 0.10f, 0.60f, 0.28f, 0.10f, 36);
+        Place(mode, 0.24f, 0.255f, 0.52f, 0.085f); ModalButtonStyle(mode);
+        Place(difficulty, 0.24f, 0.365f, 0.52f, 0.085f); ModalButtonStyle(difficulty);
+        Place(call, 0.24f, 0.475f, 0.52f, 0.085f); ModalButtonStyle(call);
+        TextLayout(Ref<TMP_Text>(screen, "_sectionText"), 0.24f, 0.59f, 0.155f, 0.08f, 36,
+            TextAlignmentOptions.Left);
         var slider = Ref<Slider>(screen, "_sectionSlider");
-        Place(slider, 0.40f, 0.60f, 0.49f, 0.10f); SliderStyle(slider);
-        TextLayout(Ref<TMP_Text>(screen, "_ruleStatus"), 0.10f, 0.72f, 0.80f, 0.10f, 28);
-        Place(closeRules, 0.35f, 0.84f, 0.30f, 0.11f); RegularButtonStyle(closeRules, "閉じる");
+        Place(slider, 0.41f, 0.59f, 0.35f, 0.08f); SliderStyle(slider);
+        TextLayout(Ref<TMP_Text>(screen, "_ruleStatus"), 0.24f, 0.685f, 0.52f, 0.07f, 30);
+        Place(closeRules, 0.40f, 0.78f, 0.20f, 0.085f);
+        ModalButtonStyle(closeRules, "閉じる", false, 40f);
+        rulePanel.SetActive(false);
+        Record(rulePanel);
     }
 
-    private static void BuildCalibration(VoiceCalibrationPanel panel)
+    private static void BuildCalibration(VoiceCalibrationPanel panel, RectTransform card)
     {
-        At(panel, 435, 546, 1050, 344);
+        AttachModalContent(Rect(panel), card);
+        Place(panel, 0.065f, 0.455f, 0.87f, 0.38f);
         Round(panel.GetComponent<Image>(), CardBackground);
-        var canvas = Add<Canvas>(panel.gameObject);
-        canvas.overrideSorting = true;
-        canvas.sortingOrder = 41;
-        Add<GraphicRaycaster>(panel.gameObject);
-        Record(canvas);
-        var group = Add<CanvasGroup>(panel.gameObject);
-        group.alpha = 0f;
-        group.interactable = false;
-        group.blocksRaycasts = false;
-        Record(group);
-        TextAt(panel.transform, "UI206CalibrationHeading", "声量調整・マイクテスト", 34,
+        TextAt(panel.transform, "UI206CalibrationHeading", "声量調整・マイクテスト", 36,
             0.04f, 0.015f, 0.92f, 0.15f, White, TextAlignmentOptions.Left).fontStyle = FontStyles.Bold;
         var min = Ref<Slider>(panel, "_minSlider");
         var max = Ref<Slider>(panel, "_maxSlider");
         Place(min, 0.25f, 0.19f, 0.67f, 0.20f); SliderStyle(min);
         Place(max, 0.25f, 0.41f, 0.67f, 0.20f); SliderStyle(max);
         var fill = Ref<RectTransform>(panel, "_gaugeFill");
-        HorizontalGauge(fill, 0.05f, 0.66f, 0.90f, 0.13f);
+        var track = (RectTransform)fill.parent;
+        Place(track, 0.05f, 0.66f, 0.90f, 0.13f);
+        Round(track.GetComponent<Image>(), Track);
+        ThinBorder(track.GetComponent<Image>(), new Color(0.44f, 0.65f, 0.72f), 2f);
+        fill.anchorMin = Vector2.zero;
+        fill.anchorMax = new Vector2(0f, 1f);
+        fill.offsetMin = fill.offsetMax = Vector2.zero;
+        Round(fill.GetComponent<Image>(), Cyan);
+        Record(fill);
         TextLayout(Ref<TMP_Text>(panel, "_valueText"), 0.05f, 0.80f, 0.90f, 0.19f, 27);
         var labels = panel.transform.Cast<Transform>().Where(t => t.name == "Label")
             .Select(t => t.GetComponent<TMP_Text>()).Where(t => t != null).ToArray();
@@ -916,6 +940,71 @@ public static class UIBuilder
             else if (text.Contains("最小") || text.Contains("0%")) TextLayout(label, 0.04f, 0.19f, 0.20f, 0.20f, 29);
             else { label.gameObject.SetActive(false); Record(label.gameObject); }
         }
+        panel.gameObject.SetActive(true);
+        Record(panel.gameObject);
+    }
+
+    private static void AttachModalContent(RectTransform content, RectTransform card)
+    {
+        Require(content != null && card != null, "設定パネルの移動先がありません");
+        if (content.parent != card) content.SetParent(card, false);
+        Require(content.parent == card, "設定パネルの親を変更できません: " + content.name);
+        Record(content);
+    }
+
+    private static void ModalScrim(RectTransform root)
+    {
+        // 16:9以外で生じる余白も覆い、背面のクリックを確実に止める。
+        var scrim = ImageAt(root, "UI206ModalScrim", -2, -2, 5, 5, null,
+            new Color(0.014f, 0.024f, 0.045f, 0.82f), false);
+        scrim.raycastTarget = true;
+        scrim.transform.SetAsFirstSibling();
+        Record(scrim);
+    }
+
+    private static RectTransform ModalCard(RectTransform root, string name, float x, float y, float w, float h)
+    {
+        var card = CardAt(root, name, x, y, w, h, MenuBackground);
+        ThinBorder(card, Cyan, 3f);
+        card.transform.SetSiblingIndex(1);
+        return Rect(card);
+    }
+
+    // 小さな線幅を直接指定する。ゲージ用のPNGをパネル全体に拡大しない。
+    private static void ThinBorder(Image image, Color color, float width)
+    {
+        Require(image != null, "設定パネルの画像がありません");
+        var outline = Add<UnityEngine.UI.Outline>(image.gameObject);
+        outline.effectColor = color;
+        outline.effectDistance = new Vector2(width, -width);
+        outline.useGraphicAlpha = true;
+        Record(outline);
+    }
+
+    private static void ModalButtonStyle(Button button, string label = null, bool primary = false, float size = 42f)
+    {
+        var image = Add<Image>(button.gameObject);
+        Round(image, primary ? new Color(0.14f, 0.43f, 0.49f) : CardBackground, true);
+        ThinBorder(image, primary ? Cyan : new Color(0.36f, 0.57f, 0.66f), 2f);
+        button.targetGraphic = image;
+        button.transition = Selectable.Transition.ColorTint;
+        var colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(0.63f, 1f, 1f);
+        colors.pressedColor = new Color(0.52f, 0.75f, 0.82f);
+        colors.selectedColor = new Color(0.75f, 1f, 1f);
+        colors.disabledColor = new Color(0.42f, 0.42f, 0.42f, 0.74f);
+        button.colors = colors;
+        var text = button.GetComponentInChildren<TMP_Text>(true);
+        if (text != null)
+        {
+            if (label != null) text.text = label;
+            Place(text, 0.07f, 0.08f, 0.86f, 0.84f);
+            Format(text, size, White, TextAlignmentOptions.Center);
+            text.fontStyle = FontStyles.Bold;
+            Record(text);
+        }
+        Record(button);
     }
 
     private static void BuildSettings(SettingsScreen screen)
@@ -1197,10 +1286,7 @@ public static class UIBuilder
         Ref<Button>(lobby, "_openRulesButton"); Ref<Slider>(lobby, "_sectionSlider");
         Ref<CharacterPreviewView>(lobby, "_characterPreview");
         CheckArray(lobby, "_memberTexts", 4); CheckArray(lobby, "_memberColors", 4); CheckArray(lobby, "_memberRoleTexts", 4);
-        Ref<GameObject>(lobby, "_personalPanel"); Ref<GameObject>(lobby, "_registrationPanel");
-        var calibrationRoot = Ref<GameObject>(lobby, "_calibrationPanel");
-        Require(calibrationRoot.GetComponent<CanvasGroup>() != null && calibrationRoot.activeSelf,
-            "声量調整の初期化または表示切り替え設定が不足");
+        ValidateLobbyModals(lobby);
         Ref<Button>(lobby, "_openPersonalButton"); Ref<Button>(lobby, "_closePersonalButton");
         Ref<Slider>(settings, "_thresholdSlider"); Ref<Slider>(settings, "_volumeSlider");
         Ref<RectTransform>(settings, "_micBarFill"); Ref<Button>(settings, "_backButton");
@@ -1248,6 +1334,54 @@ public static class UIBuilder
         FindOne<VoiceAbilityInput>(scene); FindOne<ChaserMonster>(scene);
         Require(FindOne<ChaserCrisisView>(scene).enabled, "危機演出が無効になっています");
         return true;
+    }
+
+    private static void ValidateLobbyModals(RoomWaitingScreen lobby)
+    {
+        var lobbyRoot = Ref<GameObject>(lobby, "_panel");
+        var personal = Ref<GameObject>(lobby, "_personalPanel");
+        var rules = Ref<GameObject>(lobby, "_rulePanel");
+        var registration = Ref<GameObject>(lobby, "_registrationPanel");
+        var calibration = Ref<GameObject>(lobby, "_calibrationPanel");
+        var personalCard = personal.transform.Find("Card");
+        Require(personal.transform.parent == lobbyRoot.transform && rules.transform.parent == lobbyRoot.transform,
+            "ロビーのモーダルが共通Panel直下にありません");
+        Require(personalCard != null && registration.transform.parent == personalCard &&
+            calibration.transform.parent == personalCard, "名前登録・声量調整が同じ設定カードの子ではありません");
+        Require(Ref<TMP_InputField>(lobby, "_playerNameInput").transform.IsChildOf(registration.transform) &&
+            Ref<Button>(lobby, "_registerNameButton").transform.IsChildOf(registration.transform),
+            "名前登録の入力欄またはボタンが設定カードの外にあります");
+        var voice = calibration.GetComponent<VoiceCalibrationPanel>();
+        Require(voice != null && Ref<Slider>(voice, "_minSlider").transform.IsChildOf(calibration.transform) &&
+            Ref<Slider>(voice, "_maxSlider").transform.IsChildOf(calibration.transform) &&
+            Ref<RectTransform>(voice, "_gaugeFill").IsChildOf(calibration.transform),
+            "声量設定のスライダーまたはゲージが設定カードの外にあります");
+        Require(Ref<Button>(lobby, "_closePersonalButton").transform.IsChildOf(personalCard),
+            "名前・マイク設定の閉じるボタンがカードの外にあります");
+        foreach (string field in new[] { "_modeButton", "_difficultyButton", "_callModeButton", "_closeRulesButton" })
+            Require(Ref<Button>(lobby, field).transform.IsChildOf(rules.transform), "ルール設定の参照が不正: " + field);
+        Require(Ref<Slider>(lobby, "_sectionSlider").transform.IsChildOf(rules.transform),
+            "区間数の設定がルールパネルの外にあります");
+        foreach (var modal in new[] { personal, rules })
+        {
+            Require(modal.GetComponentsInChildren<Canvas>(true).Length == 0,
+                "モーダル内の子Canvasが描画順を上書きしています: " + modal.name);
+            var scrim = modal.transform.Find("UI206ModalScrim");
+            Require(scrim != null && scrim.GetComponent<Image>() != null && scrim.GetComponent<Image>().raycastTarget,
+                "モーダルの入力遮断用背景が不足: " + modal.name);
+            var card = modal.transform.Find("Card");
+            Require(card != null && card.GetComponent<UnityEngine.UI.Outline>() != null,
+                "設定カードの細枠が不足: " + modal.name);
+        }
+        var group = personal.GetComponent<CanvasGroup>();
+        Require(personal.activeSelf && registration.activeSelf && calibration.activeSelf &&
+            group != null && group.alpha == 0f && !group.interactable && !group.blocksRaycasts && !group.ignoreParentGroups &&
+            !rules.activeSelf, "非表示時の声量初期化・入力制御の設定が不正です");
+        foreach (string field in new[] { "_copyButton", "_leaveButton", "_startButton", "_openRulesButton", "_openPersonalButton" })
+        {
+            var button = Ref<Button>(lobby, field);
+            Require(button.GetComponent<CanvasGroup>() != null, "背面のボタンを無効化できません: " + field);
+        }
     }
 
     private static void CheckArray(Component owner, string field, int length)
