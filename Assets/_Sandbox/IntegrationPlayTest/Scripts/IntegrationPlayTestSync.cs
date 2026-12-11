@@ -142,7 +142,7 @@ public sealed class IntegrationPlayTestSync : MonoBehaviour
     private void ReceiveCommand(ulong senderId, FastBufferReader reader)
     {
         if (!IsAvailable || IsHost || senderId != NetworkManager.ServerClientId ||
-            !_network.IsPlaying || reader.Length != sizeof(ulong) + sizeof(byte)) return;
+            !_network.IsPlaying || reader.Length - reader.Position != sizeof(ulong) + sizeof(byte)) return;
         reader.ReadValueSafe(out ulong round);
         reader.ReadValueSafe(out byte value);
         if (round != _network.RoundId || value > 1) return;
@@ -178,7 +178,7 @@ public sealed class IntegrationPlayTestSync : MonoBehaviour
         if (!IsHost || !_network.IsPlaying || senderId == NetworkManager.ServerClientId ||
             !_manager.ConnectedClientsIds.Contains(senderId) ||
             !_network.JoinedMembers.Any(member => member.ClientId == senderId) ||
-            reader.Length != sizeof(ulong) + sizeof(byte)) return;
+            reader.Length - reader.Position != sizeof(ulong) + sizeof(byte)) return;
         reader.ReadValueSafe(out ulong round);
         reader.ReadValueSafe(out byte state);
         if (round != _network.RoundId || state > 3) return;
