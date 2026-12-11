@@ -345,7 +345,7 @@ MonoBehaviour:
         _timeLimitSeconds: 0
         _peopleMode: 0
         _requiredPeople: 1
-        _word: "\u304A\u308C\u306B"
+        _word: "\u3068\u3081\u308D"
         _speakerMode: 1
         _requiredColor: {r: 0.2, g: 0.4, b: 0.9, a: 1}
         _speakerKey: 
@@ -359,7 +359,7 @@ MonoBehaviour:
         _timeLimitSeconds: 0
         _peopleMode: 0
         _requiredPeople: 1
-        _word: "\u3059\u3079\u3066"
+        _word: "\u304B\u3044\u3058\u3087"
         _speakerMode: 1
         _requiredColor: {r: 0.9, g: 0.2, b: 0.2, a: 1}
         _speakerKey: 
@@ -373,7 +373,7 @@ MonoBehaviour:
         _timeLimitSeconds: 0
         _peopleMode: 0
         _requiredPeople: 1
-        _word: "\u307E\u304B\u305B\u308D"
+        _word: "\u3072\u3089\u3051"
         _speakerMode: 1
         _requiredColor: {r: 0.2, g: 0.4, b: 0.9, a: 1}
         _speakerKey: 

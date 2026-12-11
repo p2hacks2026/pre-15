@@ -329,7 +329,9 @@ MonoBehaviour:
         _requiredCount: 3
         _requiresContinuousInput: 1
         _timeLimitSeconds: 10
-        _word: "\u3072\u3089\u3051"
+        _peopleMode: 0
+        _requiredPeople: 1
+        _word: "\u304A\u305B"
         _speakerMode: 0
         _requiredColor: {r: 1, g: 1, b: 1, a: 1}
         _speakerKey: 

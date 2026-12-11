@@ -342,7 +342,7 @@ MonoBehaviour:
         _timeLimitSeconds: 0
         _peopleMode: 0
         _requiredPeople: 1
-        _word: "\u62BC\u305B"
+        _word: "\u304A\u305B"
         _speakerMode: 0
         _requiredColor: {r: 1, g: 1, b: 1, a: 1}
         _speakerKey: 
@@ -361,7 +361,7 @@ MonoBehaviour:
         _timeLimitSeconds: 0
         _peopleMode: 0
         _requiredPeople: 1
-        _word: "\u958B\u3051\u308D"
+        _word: "\u3072\u3089\u3051"
         _speakerMode: 0
         _requiredColor: {r: 1, g: 1, b: 1, a: 1}
         _speakerKey: 
