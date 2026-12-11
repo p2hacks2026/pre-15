@@ -9,6 +9,8 @@ using UnityEngine;
 [DefaultExecutionOrder(100)]
 public class ChaserMonster : MonoBehaviour
 {
+    private const float ScreenSpeedRatio = 0.8f;
+
     [Header("参照")]
     [Tooltip("列（空ならシーンから探す）")]
     [SerializeField] private RunnerTrain _train;
@@ -290,6 +292,52 @@ public class ChaserMonster : MonoBehaviour
         return edgeGap + entrySpeed * transition * (u - 0.5f * u * u);
     }
 
+    // 表示距離は猶予に対して単調増加するため、距離制限を猶予へ逆変換できる。
+    private float FindArrivalTimeForGap(float targetGap, float catchGap, float edgeGap, bool roundUp)
+    {
+        float low = 0f;
+        float high = MaxArrivalTime;
+        for (int i = 0; i < 24; i++)
+        {
+            float mid = (low + high) * 0.5f;
+            if (CalculateDisplayGap(mid, catchGap, edgeGap) < targetGap)
+                low = mid;
+            else
+                high = mid;
+        }
+        return roundUp ? high : low;
+    }
+
+    private void LimitScreenChase(float catchGap, float edgeGap, float previousGap)
+    {
+        // 画面外同士の移動は従来どおり。画面内へ入るフレームも制限する。
+        if (_previousArrivalTime >= ScreenArrivalTime && RemainingArrivalTime >= ScreenArrivalTime)
+            return;
+
+        float maxSpeed = Mathf.Max(0f, _train.Speed) * ScreenSpeedRatio;
+        float desiredGap = CalculateDisplayGap(RemainingArrivalTime, catchGap, edgeGap);
+        float minimumGap = previousGap - maxSpeed * _stepDeltaTime;
+        if (_stepTrainSpeed > 0f)
+        {
+            // 画面端までの間は走行速度との差だけ離れる。
+            // 画面外に出た後は従来の等速追跡に戻る。
+            minimumGap = Mathf.Min(edgeGap,
+                previousGap + (_stepTrainSpeed - maxSpeed) * _stepDeltaTime);
+        }
+
+        if (desiredGap < minimumGap)
+        {
+            RemainingArrivalTime = FindArrivalTimeForGap(minimumGap, catchGap, edgeGap, true);
+        }
+        else if (_stepTrainSpeed > 0f)
+        {
+            // 猶予の増加が急すぎて化け物が後退することも防ぐ。
+            float maximumGap = previousGap + _stepTrainSpeed * _stepDeltaTime;
+            if (desiredGap > maximumGap)
+                RemainingArrivalTime = FindArrivalTimeForGap(maximumGap, catchGap, edgeGap, false);
+        }
+    }
+
     private void ApplyPosition()
     {
         if (_train == null || _train.Order.Count == 0) return;
@@ -298,12 +346,17 @@ public class ChaserMonster : MonoBehaviour
         UpdateModelBounds();
         float catchGap = CalculateCatchGap();
         float edgeGap = CalculateScreenEdgeGap();
-        Gap = CalculateDisplayGap(RemainingArrivalTime, catchGap, edgeGap);
         if (_hasPendingChaseStep && _stepDeltaTime > 0f)
         {
             // 画面幅変更による位置調整を歩行速度に含めない。
             float previousGap = CalculateDisplayGap(_previousArrivalTime, catchGap, edgeGap);
+            LimitScreenChase(catchGap, edgeGap, previousGap);
+            Gap = CalculateDisplayGap(RemainingArrivalTime, catchGap, edgeGap);
             CurrentSpeed = Mathf.Max(0f, _stepTrainSpeed - (Gap - previousGap) / _stepDeltaTime);
+        }
+        else
+        {
+            Gap = CalculateDisplayGap(RemainingArrivalTime, catchGap, edgeGap);
         }
         transform.position = tail.transform.position + BackDirection * Gap;
     }
