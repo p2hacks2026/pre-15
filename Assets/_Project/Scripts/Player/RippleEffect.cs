@@ -41,7 +41,10 @@ public sealed class RippleEffect : MonoBehaviour
     [SerializeField] private Vector2 _lineWidth = new Vector2(0.06f, 0.14f);
 
     [Header("色")]
-    [Tooltip("強さ(0〜1)に応じた色。左が境目(薄灰)、右が声量100%(赤)")]
+    [Tooltip("オンなら波紋の色をキャラの担当色にする(声量は大きさ・数・速さ・濃さで表す)。RunnerIdentity がないときは下のGradientを使う")]
+    [SerializeField] private bool _useIdentityColor = true;
+
+    [Tooltip("担当色を使わないときの色。強さ(0〜1)に応じて、左が境目(薄灰)、右が声量100%(赤)")]
     [SerializeField] private Gradient _colorByIntensity = CreateDefaultGradient();
 
     [Tooltip("広がるにつれて、強さに足して熱い色へ寄せる量(0〜1)")]
@@ -64,6 +67,7 @@ public sealed class RippleEffect : MonoBehaviour
     }
 
     private Ripple[] _ripples;
+    private RunnerIdentity _identity;
     private float _intensity;
     private bool _isOn;
     private float _lastSetTime;
@@ -98,6 +102,7 @@ public sealed class RippleEffect : MonoBehaviour
 
     private void Awake()
     {
+        TryGetComponent(out _identity);
         BuildPool();
     }
 
@@ -191,8 +196,10 @@ public sealed class RippleEffect : MonoBehaviour
         float eased = 1f - (1f - progress) * (1f - progress);
         float radius = Mathf.Lerp(_startRadius, ripple.MaxRadius, eased);
         float alpha = (1f - progress) * (0.55f + 0.4f * ripple.Intensity);
-        Color color = _colorByIntensity.Evaluate(Mathf.Clamp01(ripple.Intensity + _colorShift * progress));
-        color.a *= alpha;
+        Color color = _useIdentityColor && _identity != null
+            ? _identity.Color
+            : _colorByIntensity.Evaluate(Mathf.Clamp01(ripple.Intensity + _colorShift * progress));
+        color.a = alpha;
 
         LineRenderer line = ripple.Line;
         line.startColor = color;
