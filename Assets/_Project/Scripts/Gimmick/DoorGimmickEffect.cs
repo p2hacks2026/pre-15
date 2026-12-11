@@ -38,6 +38,7 @@ public class DoorGimmickEffect : GimmickEffect
     private GimmickProgressCondition _progress;
     private Gimmick _gimmick;
     private bool _isOpened;
+    private bool _usesScreenLabel;
 
     private void Awake()
     {
@@ -49,6 +50,18 @@ public class DoorGimmickEffect : GimmickEffect
         _initialColliderStates = new bool[_colliders.Length];
         for (int i = 0; i < _colliders.Length; i++) _initialColliderStates[i] = _colliders[i].enabled;
         _gimmick = GetComponent<Gimmick>();
+        // 生成先のステージを優先し、別の検証シーンの設定に依存しない。
+        var stage = GetComponentInParent<StageGenerator>();
+        if (stage == null) stage = FindAnyObjectByType<StageGenerator>();
+        var network = FindAnyObjectByType<RunnerNetworkSync>();
+        var sequence = GetComponent<GimmickSequenceView>();
+        if (stage != null && stage.UsesSectionLayout &&
+            stage.gameObject.scene == gameObject.scene &&
+            (_label != null || sequence != null))
+        {
+            if (sequence == null) sequence = gameObject.AddComponent<GimmickSequenceView>();
+            _usesScreenLabel = sequence.ConfigureScreenLabel(_label, stage, network);
+        }
         if (_gimmick != null && _gimmick.HasConditionTree &&
             (GimmickSequenceView.ContainsRole(_gimmick.GetConditionNodes()) ||
              GimmickSequenceView.ContainsDecay(_gimmick.GetConditionNodes()) ||
@@ -95,7 +108,7 @@ public class DoorGimmickEffect : GimmickEffect
         if (_progress != null)
         {
             int current = _isOpened ? _progress.Required : _progress.Current;
-            string count = "現在 " + current + "/" + _progress.Required;
+            string count = (_usesScreenLabel ? "" : "現在 ") + current + "/" + _progress.Required;
             text = text.Length > 0 ? text + "\n" + count : count;
         }
 
@@ -107,6 +120,7 @@ public class DoorGimmickEffect : GimmickEffect
     // 声量条件の判定結果を、扉の文字に出す(判定する端末だけ)。
     private void OnVolumeJudged(float percent, VolumeJudge judge)
     {
+        if (_usesScreenLabel) return;
         _volumeText = "いま " + percent.ToString("F0") + "%(境目 " +
             (_volume.LastThresholdPercent ?? 0f).ToString("F0") + "%)";
         _volumeColor = judge == VolumeJudge.Ok ? new Color(0.3f, 0.9f, 0.4f)
@@ -117,6 +131,7 @@ public class DoorGimmickEffect : GimmickEffect
 
     private void OnTreeSpeechEvaluated(GimmickContext context, bool accepted)
     {
+        if (_usesScreenLabel) return;
         var speech = _gimmick.LastEvaluatedVolumeCondition;
         if (speech == null) return;
         bool isTooLoud = speech.Volume == VolumeRequirement.Normal &&
@@ -158,7 +173,7 @@ public class DoorGimmickEffect : GimmickEffect
                 {
                     int current = i < progress.Count ? progress[i].Current : 0;
                     if (_isOpened && node.RequiredCount > 0) current = node.RequiredCount;
-                    text += (nodes.Count == 1 ? "\n現在 " : " ") + current + "/" +
+                    text += (nodes.Count == 1 ? (_usesScreenLabel ? "\n" : "\n現在 ") : " ") + current + "/" +
                         (node.RequiredCount == 0 ? "∞" : node.RequiredCount.ToString());
                 }
                 if (node.HasPeopleCondition)
@@ -187,7 +202,8 @@ public class DoorGimmickEffect : GimmickEffect
     {
         int required = node.RequiredPeople(_gimmick.ParticipantCount);
         int spoken = _isOpened ? required : Mathf.Min(progress.SpeakerCount, required);
-        return (node.PeopleMode == PeopleRequirement.All ? "全員 " : "") + "発話済み " + spoken + "/" + required + "人";
+        return (node.PeopleMode == PeopleRequirement.All ? "全員 " : "") +
+            (_usesScreenLabel ? "" : "発話済み ") + spoken + "/" + required + "人";
     }
 
     private static string DescribeVolume(VolumeCondition volume) => DescribeVolume(volume.Requirement);
