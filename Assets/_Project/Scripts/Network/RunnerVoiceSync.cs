@@ -54,6 +54,21 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     // ORの最後の発話を含む進捗を、突破通知と同じスナップショットで送る。
     private readonly List<(int id, GimmickNodeProgress progress)> _finalProgress = new();
 
+#if UNITY_EDITOR
+    // 統合検証シーンのみ、ホストから受けた入力許可を反映する。
+    private bool _isDebugMicrophoneEnabled;
+    private bool IsIntegrationTest => _stage != null &&
+        _stage.gameObject.scene.path == "Assets/_Sandbox/IntegrationPlayTest/IntegrationPlayTest.unity";
+
+    public void SetDebugMicrophoneEnabled(bool enabled)
+    {
+        if (!IsIntegrationTest || _isDebugMicrophoneEnabled == enabled) return;
+        _isDebugMicrophoneEnabled = enabled;
+        if (_voiceInput != null && _isListening)
+            _voiceInput.SetNetworkListening(enabled);
+    }
+#endif
+
     public ulong OpenedObstacleMask => _resolvedGimmickMask;
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
     public bool IsRecognizerReady => _voiceInput != null && _voiceInput.IsRecognizerReady;
@@ -346,7 +361,12 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         {
             _isWarmedUp = false;
             _voiceInput.Heard += HandleHeard;
-            _voiceInput.SetNetworkListening(true);
+#if UNITY_EDITOR
+            if (IsIntegrationTest)
+                _voiceInput.SetNetworkListening(_isDebugMicrophoneEnabled);
+            else
+#endif
+                _voiceInput.SetNetworkListening(true);
         }
         else
         {
@@ -373,6 +393,9 @@ public sealed class RunnerVoiceSync : MonoBehaviour
 
     private void HandleHeard(VoiceHeard heard)
     {
+#if UNITY_EDITOR
+        if (IsIntegrationTest && !_isDebugMicrophoneEnabled) return;
+#endif
         if (!VoskKeywordRecognizer.IsLatencyMeasurementEnabled)
         {
             SubmitLocalUtterance(heard.Text, heard.Passion);
