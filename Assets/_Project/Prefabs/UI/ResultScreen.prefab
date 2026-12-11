@@ -389,10 +389,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6d4a485860624d845ab2fef75d6743f6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ResultScreen
+  _gameFlow: {fileID: 0}
   _panel: {fileID: 6120988822936708623}
   _resultText: {fileID: 3723734594190492225}
   _restartButton: {fileID: 1206453829755983887}
   _titleButton: {fileID: 5360337005523033441}
+  _offlineHint: {fileID: 0}
   _onlineControls: {fileID: 8490161330442235501}
   _leaveButton: {fileID: 5695602267958015216}
   _statusText: {fileID: 5303163423769685835}
