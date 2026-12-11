@@ -349,6 +349,21 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         gimmick.ApplyRemotePresentation(item.Phase, item.NodeId);
     }
 
+    /// <summary>配置判定に使う、指定担当色の現在の登録名。</summary>
+    public string GetPlayerName(int colorSlot)
+    {
+        if (_network == null || _leaderSwitch == null ||
+            !_leaderSwitch.TryGetColorEntry(colorSlot, out _, out string callWord)) return string.Empty;
+        foreach (var member in _network.JoinedMembers)
+        {
+            if (!string.Equals(Normalize(member.CallWord.ToString()), Normalize(callWord), StringComparison.Ordinal))
+                continue;
+            string name = member.PlayerName.ToString();
+            return SpeechVocabularyRegistry.IsPlayerName(name) ? name : string.Empty;
+        }
+        return string.Empty;
+    }
+
     public SpeechVocabularyRegistry Vocabulary => _vocabulary;
 
     public System.Threading.Tasks.Task<bool> CanRegisterWordAsync(string word) =>
