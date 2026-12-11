@@ -492,7 +492,14 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         Debug.Log("[発話同期] 話者: " + speaker.name + " / #" + sequence + " / " + word + " (" + (passion * 100f).ToString("F0") + "%)", this);
 
         // 一つの発話を二つの操作に使わない。呼びかけを優先し、残りは停止中の障害物へ渡す。
-        if (_leaderSwitch.IsCallWord(word)) return _leaderSwitch.TrySwitchTo(word, speaker);
+        if (_leaderSwitch.IsCallWord(word))
+        {
+            if (_network.RuleSettings.CallMode == LeaderCallMode.NameOnly &&
+                !_leaderSwitch.IsNameCallWord(word))
+                return false;
+
+            return _leaderSwitch.TrySwitchTo(word, speaker);
+        }
         Gimmick gimmick = _slots.Select(slot => slot.Gimmick)
             .FirstOrDefault(item => item != null && item.IsWaiting && !item.IsResolved);
         if (gimmick == null)
