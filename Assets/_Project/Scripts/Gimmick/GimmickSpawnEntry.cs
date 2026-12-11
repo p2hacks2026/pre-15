@@ -12,6 +12,8 @@ public class GimmickSpawnEntry
     [SerializeField] private Gimmick _prefab;
     [Tooltip("出現の重み（大きいほど出やすい。0なら出ない）")]
     [SerializeField, Min(0f)] private float _weight = 1f;
+    [Tooltip("ギミックの難易度（1〜10）")]
+    [SerializeField, Range(1, 10)] private int _difficulty = 1;
     [Tooltip("1回のプレイでの最大数（0は無制限）")]
     [SerializeField, Min(0)] private int _maxCount;
     [Tooltip("言葉の候補。空ならプレハブの WordCondition の言葉をそのまま使う")]
@@ -29,6 +31,7 @@ public class GimmickSpawnEntry
     public string Name => _name;
     public Gimmick Prefab => _prefab;
     public float Weight => _weight;
+    public int Difficulty => _difficulty;
     public int MaxCount => _maxCount;
     public bool UsePlayerColor => _usePlayerColor;
 
@@ -190,6 +193,8 @@ public class GimmickSpawnEntry
     /// <summary>設定が使えるか確認する。</summary>
     public bool Validate(out string error)
     {
+        if (_difficulty < 1 || _difficulty > 10 || float.IsNaN(_weight) || float.IsInfinity(_weight) || _weight < 0f)
+        { error = "「" + _name + "」の難易度または基本出現重みが不正です"; return false; }
         if (_prefab == null)
         {
             error = "「" + _name + "」のプレハブが空です";

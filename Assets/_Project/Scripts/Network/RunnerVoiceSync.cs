@@ -221,12 +221,16 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         TryGeneratePlan(colorSlots, GameRuleSettings.DefaultSectionCount, roundId, out plan, out error);
 
     public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, int sectionCount, ulong roundId,
+        out GimmickPlacementPlan plan, out string error) =>
+        TryGeneratePlan(colorSlots, sectionCount, GameDifficulty.Normal, roundId, out plan, out error);
+
+    public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, int sectionCount, GameDifficulty difficulty, ulong roundId,
         out GimmickPlacementPlan plan, out string error)
     {
         plan = null;
         error = "ランダム配置が設定されていません";
         return _isConfigured && _spawner != null &&
-            _spawner.TryGeneratePlan(colorSlots, FixedPositions, sectionCount, roundId, out plan, out error);
+            _spawner.TryGeneratePlan(colorSlots, FixedPositions, sectionCount, difficulty, roundId, out plan, out error);
     }
 
 #if UNITY_EDITOR

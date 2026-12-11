@@ -78,6 +78,13 @@ public static class GimmickPlacementGenerator
             colorSlots == null || colorSlots.Count < 2 || colorSlots.Count > 4 ||
             layout.SectionCount > MaxGimmicks || rules.Entries.Count == 0 || rules.Entries.Count > 256 ||
             !(rules.MinSpacing > 0f) || float.IsInfinity(rules.MinSpacing)) return false;
+        if (rules.DifficultyProfile != null &&
+            (!rules.DifficultyProfile.Validate(out error) || float.IsNaN(rules.ProgressStart) ||
+             float.IsInfinity(rules.ProgressStart) || rules.ProgressStart >= layout.ExitTrackPosition))
+        {
+            error = error ?? "難易度計算の開始位置が不正です";
+            return false;
+        }
         if (layout.SectionLength < rules.MinSpacing ||
             layout.Positions[0] < rules.SectionStart || layout.Positions[layout.SectionCount - 1] > rules.SectionEnd)
         {
@@ -87,7 +94,7 @@ public static class GimmickPlacementGenerator
         foreach (GimmickEntryRule entry in rules.Entries)
         {
             if (float.IsNaN(entry.Weight) || float.IsInfinity(entry.Weight) || entry.Weight < 0f ||
-                entry.MaxCount < 0 || entry.WordCount < 0 || entry.WordCount > 128 ||
+                entry.MaxCount < 0 || entry.WordCount < 0 || entry.WordCount > 128 || entry.Difficulty < 1 || entry.Difficulty > 10 ||
                 float.IsNaN(entry.StopDistance) || float.IsInfinity(entry.StopDistance) || entry.StopDistance < 0f)
                 return false;
             if (entry.Weight <= 0f) continue;
@@ -102,10 +109,15 @@ public static class GimmickPlacementGenerator
         var items = new GimmickPlacement[layout.SectionCount];
         for (int i = 0; i < items.Length; i++)
         {
-            int entryIndex = ChooseEntry(rules, entryCounts, random);
+            float currentDifficulty = rules.DifficultyProfile == null ? 0f :
+                GimmickDifficultyCalculator.CalculateDifficulty(rules.DifficultyProfile,
+                    GimmickDifficultyCalculator.CalculateProgress(layout.Positions[i], rules.ProgressStart, layout.ExitTrackPosition));
+            int entryIndex = rules.DifficultyProfile == null ? ChooseEntry(rules, entryCounts, random) :
+                ChooseDifficultyEntry(rules, entryCounts, random, currentDifficulty);
             if (entryIndex < 0)
             {
-                error = "出現可能なギミックの最大数が不足しています";
+                error = "区間 " + (i + 1) + " の出現可能なギミックが不足しています" +
+                    (rules.DifficultyProfile == null ? "" : "（難易度 " + currentDifficulty.ToString("F2") + "）");
                 return false;
             }
             entryCounts[entryIndex]++;
@@ -300,6 +312,30 @@ public static class GimmickPlacementGenerator
             if (pick < 0f) return i;
         }
 
+        return last;
+    }
+
+    private static int ChooseDifficultyEntry(GimmickPlacementRules rules, int[] counts, GimmickRandom random, float difficulty)
+    {
+        double total = 0d;
+        var weights = new double[rules.Entries.Count];
+        for (int i = 0; i < weights.Length; i++)
+        {
+            GimmickEntryRule entry = rules.Entries[i];
+            if (!IsAvailable(entry, counts[i])) continue;
+            weights[i] = GimmickDifficultyCalculator.CalculateWeight(entry.Weight, entry.Difficulty, difficulty);
+            total += weights[i];
+        }
+        if (total <= 0d) return -1;
+        double pick = random.Value() * total;
+        int last = -1;
+        for (int i = 0; i < weights.Length; i++)
+        {
+            if (weights[i] <= 0d) continue;
+            last = i;
+            pick -= weights[i];
+            if (pick < 0d) return i;
+        }
         return last;
     }
 

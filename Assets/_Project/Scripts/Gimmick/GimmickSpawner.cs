@@ -72,7 +72,11 @@ public class GimmickSpawner : MonoBehaviour
         TryGeneratePlan(colorSlots, fixedGimmicks, GameRuleSettings.DefaultSectionCount, roundId, out plan, out error);
 
     public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, IReadOnlyList<(int id, float position)> fixedGimmicks,
-        int sectionCount, ulong roundId, out GimmickPlacementPlan plan, out string error)
+        int sectionCount, ulong roundId, out GimmickPlacementPlan plan, out string error) =>
+        TryGeneratePlan(colorSlots, fixedGimmicks, sectionCount, GameDifficulty.Normal, roundId, out plan, out error);
+
+    public bool TryGeneratePlan(IReadOnlyList<int> colorSlots, IReadOnlyList<(int id, float position)> fixedGimmicks,
+        int sectionCount, GameDifficulty difficulty, ulong roundId, out GimmickPlacementPlan plan, out string error)
     {
         plan = null;
         if (_settings == null || _stage == null)
@@ -115,7 +119,10 @@ public class GimmickSpawner : MonoBehaviour
         {
             if (sectionCount < GameRuleSettings.MinSectionCount || sectionCount > GameRuleSettings.MaxSectionCount)
             { error = "区間数が範囲外です"; return false; }
-            isGenerated = TryGenerateSectionPlan(rules, colorSlots, fixedGimmicks, sectionCount, seed, roundId, out plan, out error);
+            var profile = _settings.GetDifficultyProfile(difficulty);
+            if (profile == null) { error = "難易度設定がありません"; return false; }
+            if (!profile.Validate(out error)) return false;
+            isGenerated = TryGenerateSectionPlan(rules, colorSlots, fixedGimmicks, sectionCount, seed, roundId, out plan, out error, profile);
         }
         else
             isGenerated = GimmickPlacementGenerator.TryGenerate(rules, colorSlots, fixedGimmicks, seed, roundId,
@@ -123,6 +130,21 @@ public class GimmickSpawner : MonoBehaviour
         if (isGenerated)
         {
             Debug.Log("[ランダム配置] 抽選しました: シード " + seed + " / " + plan.Items.Count + " 個", this);
+#if UNITY_EDITOR
+            if (plan.Layout != null)
+            {
+                var details = new List<string>();
+                var profile = _settings.GetDifficultyProfile(difficulty);
+                foreach (var item in plan.Items)
+                {
+                    var entry = _settings.Entries[item.EntryIndex];
+                    float progress = GimmickDifficultyCalculator.CalculateProgress(item.TrackPosition, _stage.LeaderStart, plan.Layout.ExitTrackPosition);
+                    float current = GimmickDifficultyCalculator.CalculateDifficulty(profile, progress);
+                    details.Add($"{item.Id + 1}: {entry.Name} (難易度 {entry.Difficulty} / {current:F2})");
+                }
+                Debug.Log("[#188] " + difficulty + " / " + string.Join(" | ", details), this);
+            }
+#endif
         }
 
         return isGenerated;
@@ -130,7 +152,7 @@ public class GimmickSpawner : MonoBehaviour
 
     private bool TryGenerateSectionPlan(GimmickPlacementRules original, IReadOnlyList<int> colorSlots,
         IReadOnlyList<(int id, float position)> fixedGimmicks, int sectionCount, int seed, ulong roundId,
-        out GimmickPlacementPlan plan, out string error)
+        out GimmickPlacementPlan plan, out string error, GimmickDifficultyProfile profile = null)
     {
         plan = null;
         if (fixedGimmicks.Count != 0)
@@ -140,7 +162,7 @@ public class GimmickSpawner : MonoBehaviour
             !_stage.ValidateLayout(layout, out error)) return false;
 
         var rules = new GimmickPlacementRules(original.Entries, sectionCount, sectionCount,
-            _stage.LeaderStart + _settings.SectionMinSpacing * 0.5f, layout.ExitTrackPosition, _settings.SectionMinSpacing);
+            _stage.LeaderStart + _settings.SectionMinSpacing * 0.5f, layout.ExitTrackPosition, _settings.SectionMinSpacing, profile, _stage.LeaderStart);
         foreach (GimmickEntryRule entry in rules.Entries)
         {
             if (entry.Weight <= 0f) continue;
