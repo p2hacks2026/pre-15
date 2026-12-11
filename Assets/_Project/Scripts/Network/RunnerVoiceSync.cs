@@ -59,6 +59,18 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public byte LocalLoudLevel => _loudDetector != null
         ? RunnerLoudMessage.Encode(_loudDetector.IsLoud, _loudDetector.Intensity) : (byte)0;
 
+    /// <summary>白い波紋と大声を区別した演出専用の声量。発話判定には使わない。</summary>
+    public byte LocalVoiceLevel
+    {
+        get
+        {
+            byte loud = LocalLoudLevel;
+            if (loud != 0) return loud;
+            return _loudDetector != null && _loudDetector.IsNormalVoice
+                ? RunnerLoudMessage.EncodeNormal(_loudDetector.NormalIntensity) : (byte)0;
+        }
+    }
+
     public ulong OpenedObstacleMask => _resolvedGimmickMask;
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
     public bool IsRecognizerReady => _voiceInput != null && _voiceInput.IsRecognizerReady;

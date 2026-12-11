@@ -7,11 +7,11 @@ using UnityEngine;
 /// <summary>大声の強さの共有。ゲスト→ホスト→他のゲストの順に、変化と定期通知だけを送る。</summary>
 public sealed partial class RunnerNetworkSync
 {
-    private const string LoudRequestMessage = "RunnerSync.LoudRequest.v1";
-    private const string LoudStateMessage = "RunnerSync.LoudState.v1";
+    private const string LoudRequestMessage = "RunnerSync.LoudRequest.v2";
+    private const string LoudStateMessage = "RunnerSync.LoudState.v2";
     private const float LoudMinInterval = 0.1f;
     private const float LoudHeartbeat = 0.25f;
-    private const int LoudMinDelta = 6;
+    private const int LoudMinDelta = 3;
     private const float LoudStaleSeconds = 0.8f;
 
     private bool _isLoudRequestRegistered;
@@ -75,11 +75,13 @@ public sealed partial class RunnerNetworkSync
             return;
         }
 
-        byte level = _voiceSync.LocalLoudLevel;
+        byte level = _voiceSync.LocalVoiceLevel;
         float now = Time.unscaledTime;
         float elapsed = now - _lastLoudSendTime;
-        bool zeroChanged = (level == 0) != (_lastSentLoud == 0);
-        bool changed = zeroChanged || System.Math.Abs(level - _lastSentLoud) >= LoudMinDelta;
+        // 強さの差が小さくても、無発声・通常発声・大声の切り替えは共有する。
+        bool stateChanged = (level == 0) != (_lastSentLoud == 0) ||
+            RunnerLoudMessage.IsLoud(level) != RunnerLoudMessage.IsLoud(_lastSentLoud);
+        bool changed = stateChanged || System.Math.Abs(level - _lastSentLoud) >= LoudMinDelta;
         bool send = (changed && elapsed >= LoudMinInterval) || (level != 0 && elapsed >= LoudHeartbeat);
         if (!send) return;
         if (level == 0 && _lastSentLoud == 0) return;
@@ -156,12 +158,12 @@ public sealed partial class RunnerNetworkSync
     private void ApplyLoud(ulong clientId, byte level)
     {
         if (!_localMembers.TryGetValue(clientId, out RunnerMember member) || member == null) return;
-        // レベル1も大声判定。波紋の強度や表示コンポーネントの有無に依存させない。
-        if (level != 0) _lastLoudTimeByClient[clientId] = Time.unscaledTime;
+        // 白い波紋は共鳴に含めない。境目の大声（強さ0）も数える。
+        if (RunnerLoudMessage.IsLoud(level)) _lastLoudTimeByClient[clientId] = Time.unscaledTime;
         else _lastLoudTimeByClient.Remove(clientId);
 
         if (member.TryGetComponent(out RippleEffect ripple))
-            ripple.SetIntensity(RunnerLoudMessage.Decode(level), level != 0);
+            ripple.SetIntensity(RunnerLoudMessage.Decode(level), level != 0, RunnerLoudMessage.IsNormal(level));
     }
 
     /// <summary>全員の大声表示と、送信の記録を消す。</summary>
