@@ -21,6 +21,9 @@ public class StageGenerator : MonoBehaviour
     [Tooltip("先頭の何m後ろまで残すか")]
     [SerializeField, Min(0f)] private float _keepBehind = 20f;
 
+    [Tooltip("開始地点より後ろに追加する見た目専用のパネル数（ゲーム距離には含まない）")]
+    [SerializeField, Min(0)] private int _rearVisualPanelCount;
+
     private readonly Dictionary<int, GameObject> _panels = new Dictionary<int, GameObject>();
     private float _originX;
     // 列の先頭が、ステージの親の原点から見て何m先に立っているか（開始時のX差）
@@ -78,11 +81,14 @@ public class StageGenerator : MonoBehaviour
         rootPosition.x = _originX - distance;
         _stageRoot.position = rootPosition;
 
-        for (int i = 0; i < _sequence.Count; i++)
+        // 負の番号は開始地点より後方の背景専用。通常パネルの番号・全長は変えない。
+        int rearCount = _sequence.Count > 0 ? Mathf.Max(0, _rearVisualPanelCount) : 0;
+        for (int i = -rearCount; i < _sequence.Count; i++)
         {
             float start = i * _panelLength;
             float end = start + _panelLength;
-            bool isVisible = start < leaderTrack + _spawnAhead && end > leaderTrack - _keepBehind;
+            float keepBehind = i < 0 ? Mathf.Max(_keepBehind, rearCount * _panelLength) : _keepBehind;
+            bool isVisible = start < leaderTrack + _spawnAhead && end > leaderTrack - keepBehind;
             bool exists = _panels.TryGetValue(i, out GameObject panel);
 
             if (isVisible && !exists)
@@ -99,7 +105,7 @@ public class StageGenerator : MonoBehaviour
 
     private void Spawn(int index, float start)
     {
-        GameObject prefab = _sequence[index];
+        GameObject prefab = _sequence[Mathf.Max(0, index)];
         if (prefab == null)
         {
             Debug.LogWarning("[ステージ] パネルのプレハブが空です: " + index + "番目", this);
@@ -110,6 +116,14 @@ public class StageGenerator : MonoBehaviour
         GameObject panel = Instantiate(prefab, _stageRoot);
         panel.transform.localPosition = new Vector3(start, 0f, 0f);
         panel.transform.localRotation = Quaternion.identity;
+        if (index < 0)
+        {
+            panel.name = "RearVisualPanel_" + (-index);
+            foreach (Collider collider in panel.GetComponentsInChildren<Collider>(true))
+                collider.enabled = false;
+            foreach (Collider2D collider in panel.GetComponentsInChildren<Collider2D>(true))
+                collider.enabled = false;
+        }
         _panels[index] = panel;
     }
 }
