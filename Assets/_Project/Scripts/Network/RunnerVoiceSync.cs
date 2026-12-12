@@ -47,6 +47,33 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     private ulong _validGimmickMask;
     private ulong _resolvedGimmickMask;
     private ulong _lastLocalSequence;
+
+    // 認識直後とホスト確定後を同じ発話番号で管理する。
+    public RunnerVoiceFeedback LocalFeedback { get; private set; }
+    public string LocalFeedbackWord { get; private set; }
+    public float LocalFeedbackAt { get; private set; }
+    public ulong LocalFeedbackClientId { get; private set; }
+    public event Action<RunnerVoiceFeedback> FeedbackReceived;
+
+    internal void ApplyVoiceFeedback(RunnerVoiceFeedback feedback)
+    {
+        if (_network == null || !_network.IsPlaying || _network.IsEnding ||
+            feedback.RoundId != _network.RoundId || feedback.Sequence != _lastLocalSequence ||
+            LocalFeedback.Sequence != feedback.Sequence || LocalFeedback.RoundId != feedback.RoundId ||
+            LocalFeedbackClientId != _network.LocalClientId ||
+            LocalFeedback.Result != RunnerVoiceFeedback.Kind.Recognized) return;
+        LocalFeedback = feedback;
+        LocalFeedbackAt = Time.unscaledTime;
+        FeedbackReceived?.Invoke(feedback);
+    }
+
+    private void ClearVoiceFeedback()
+    {
+        LocalFeedback = default;
+        LocalFeedbackWord = null;
+        LocalFeedbackAt = 0f;
+        LocalFeedbackClientId = 0;
+    }
     private ulong _presentationSequence;
     private ulong _lastRemotePresentationSequence;
     private readonly Dictionary<int, List<RunnerGimmickPresentationEvent>> _pendingPresentation = new();
@@ -473,13 +500,25 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             _network.IsEnding || _lastLocalSequence == ulong.MaxValue ||
             !RunnerVoiceRequest.IsValid(_lastLocalSequence + 1, word, passion)) return false;
         _lastLocalSequence++;
+        if (_network.IsPlaying)
+        {
+            LocalFeedback = new RunnerVoiceFeedback(_network.RoundId, _lastLocalSequence, -1, RunnerVoiceFeedback.Kind.Recognized);
+            LocalFeedbackWord = word;
+            LocalFeedbackAt = Time.unscaledTime;
+            LocalFeedbackClientId = _network.LocalClientId;
+        }
         Debug.Log("[発話同期] 発話 #" + _lastLocalSequence + ": " + word + " (" + (passion * 100f).ToString("F0") + "%)", this);
         return _network.SendVoiceRequest(_lastLocalSequence, word, passion);
     }
 
     /// <summary>送信元IDから特定された話者だけを受け取る。重複は判定前に除外する。</summary>
-    public bool ProcessRequest(ulong clientId, ulong sequence, string word, float passion, RunnerMember speaker)
+    public bool ProcessRequest(ulong clientId, ulong sequence, string word, float passion, RunnerMember speaker) =>
+        ProcessRequest(clientId, sequence, word, passion, speaker, out _);
+
+    internal bool ProcessRequest(ulong clientId, ulong sequence, string word, float passion, RunnerMember speaker,
+        out RunnerVoiceFeedback feedback)
     {
+        feedback = default;
         using var profile = VoskKeywordRecognizer.IsLatencyMeasurementEnabled ? ActionJudge.Auto() : default;
         if (!_isConfigured || _network == null || !_network.IsHost || !_network.CanAcceptVoiceInput || _network.IsEnding ||
             !_train.HasLocalAuthority || !_network.TryGetMember(clientId, out RunnerMember actualSpeaker) ||
@@ -500,20 +539,33 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         {
             if (_network.RuleSettings.CallMode == LeaderCallMode.NameOnly &&
                 !_leaderSwitch.IsNameCallWord(word))
+            {
+                feedback = new RunnerVoiceFeedback(_network.RoundId, sequence, -1, RunnerVoiceFeedback.Kind.Rejected);
                 return false;
+            }
 
-            return _leaderSwitch.TrySwitchTo(word, speaker);
+            bool switched = _leaderSwitch.TrySwitchTo(word, speaker);
+            feedback = new RunnerVoiceFeedback(_network.RoundId, sequence, -1,
+                switched ? RunnerVoiceFeedback.Kind.Accepted : RunnerVoiceFeedback.Kind.Rejected);
+            return switched;
         }
         Gimmick gimmick = _slots.Select(slot => slot.Gimmick)
             .FirstOrDefault(item => item != null && item.IsWaiting && !item.IsResolved);
         if (gimmick == null)
         {
             Debug.Log("[発話同期] 無効な呼びかけ、または判定待ちのギミックがありません: " + word, this);
+            // 走行中の会話を失敗扱いしない。
+            feedback = new RunnerVoiceFeedback(_network.RoundId, sequence, -1, RunnerVoiceFeedback.Kind.NoTarget);
             return false;
         }
         int progressVersion = gimmick.ProgressVersion;
-        if (!gimmick.TryResolve(new GimmickContext(word, speaker, _leaderSwitch, RunnerVoiceRequest.ClampPassion(passion),
-                _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f)))
+        float threshold = _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f;
+        bool resolved = gimmick.TryResolve(new GimmickContext(word, speaker, _leaderSwitch,
+            RunnerVoiceRequest.ClampPassion(passion), threshold), out bool accepted, out string reason);
+        var result = resolved ? RunnerVoiceFeedback.Kind.Completed : accepted ? RunnerVoiceFeedback.Kind.Accepted :
+            RunnerVoiceFeedback.ClassifyFailure(reason, passion * 100f >= threshold);
+        feedback = new RunnerVoiceFeedback(_network.RoundId, sequence, gimmick.GimmickId, result);
+        if (!resolved)
         {
             // 回数条件などで進捗だけが動いたときも、状態を全端末へ送る。
             return gimmick.ProgressVersion != progressVersion;
@@ -682,6 +734,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         UpdateListening(false);
         _lastSequenceByClient.Clear();
         _lastLocalSequence = 0;
+        ClearVoiceFeedback();
         _presentationSequence = 0;
         _lastRemotePresentationSequence = 0;
         _pendingPresentation.Clear();
