@@ -410,6 +410,7 @@ public class GimmickSpawner : MonoBehaviour
         if (item.ColorSlot >= 0 && _leaderSwitch.TryGetColorEntry(item.ColorSlot, out Color color, out _))
             colorOverride = color;
         entry.ApplyOverrides(instance, item.WordIndex, colorOverride);
+        _voiceSync.PrepareGimmickForRoster(instance);
 
         // ステージ直下へ移すとAwakeが走る。位置は道上の位置から決まる。
         instance.transform.SetParent(_stage.StageRoot, false);

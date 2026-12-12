@@ -70,6 +70,10 @@ public class ChaserMonster : MonoBehaviour
     private float _previousArrivalTime;
     private float _stepTrainSpeed;
     private float _stepDeltaTime;
+    private int _lastRosterCount;
+    private Vector3 _rosterTransitionFrom;
+    private float _rosterTransitionStart = -1f;
+    private const float RosterTransitionSeconds = 0.6f;
 
     /// <summary>追いついた瞬間に1回だけ呼ばれる。</summary>
     public event Action Caught;
@@ -333,6 +337,11 @@ public class ChaserMonster : MonoBehaviour
         if (_train == null || _train.Order.Count == 0) return;
         RunnerMember tail = _train.Order[_train.Order.Count - 1];
         if (tail == null) return;
+        int count = _train.Order.Count;
+        if (_lastRosterCount > count && count >= 2 && !_stopped && !HasCaught &&
+            _gameFlow != null && _gameFlow.CurrentState == GameState.Playing)
+            PreservePositionAfterRosterChange(transform.position);
+        _lastRosterCount = count;
         UpdateModelBounds();
         float catchGap = CalculateCatchGap();
         float edgeGap = CalculateScreenEdgeGap();
@@ -348,7 +357,21 @@ public class ChaserMonster : MonoBehaviour
         {
             Gap = CalculateDisplayGap(RemainingArrivalTime, catchGap, edgeGap);
         }
-        transform.position = tail.transform.position + BackDirection * Gap;
+        Vector3 target = tail.transform.position + BackDirection * Gap;
+        if (_rosterTransitionStart >= 0f && !HasCaught && !_stopped)
+        {
+            float t = Mathf.Clamp01((Time.time - _rosterTransitionStart) / RosterTransitionSeconds);
+            // 捕獲猶予は変更せず、隊列短縮による表示位置の飛びだけを滑らかにする。
+            transform.position = Vector3.Lerp(_rosterTransitionFrom, target, Mathf.SmoothStep(0f, 1f, t));
+            if (t >= 1f) _rosterTransitionStart = -1f;
+        }
+        else transform.position = target;
+    }
+
+    internal void PreservePositionAfterRosterChange(Vector3 previousPosition)
+    {
+        _rosterTransitionFrom = previousPosition;
+        _rosterTransitionStart = Time.time;
     }
 
     public void SetPresentationPose(Vector3 position, Quaternion rotation)
@@ -413,6 +436,8 @@ public class ChaserMonster : MonoBehaviour
         CurrentSpeed = 0f;
         ElapsedTime = 0f;
         _hasPendingChaseStep = false;
+        _lastRosterCount = 0;
+        _rosterTransitionStart = -1f;
         HasCaught = false;
         _stopped = false;
         _nextLogTime = 0f;

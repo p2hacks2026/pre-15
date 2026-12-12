@@ -414,6 +414,25 @@ public class Gimmick : MonoBehaviour
         Resolved?.Invoke(this);
     }
 
+    /// <summary>退出で条件が変わった時だけ進捗を初期化する。停止要求と突破状態は維持する。</summary>
+    internal void ResetProgressForRosterChange()
+    {
+        if (_state.IsResolved) return;
+        _presentationProgress.Clear();
+        if (HasConditionTree)
+        {
+            Evaluator.Reset();
+            if (_state.IsWaiting && _train != null && _train.HasLocalAuthority)
+                Evaluator.BeginTiming(Time.time);
+        }
+        else if (Progress != null) Progress.ResetProgress();
+        // 達成演出を再発行せず、条件表示と進捗だけを更新する。
+        foreach (GimmickNodeProgress item in GetNodeProgress())
+            _presentationProgress[item.NodeId] = item;
+        ProgressVersion++;
+        ProgressChanged?.Invoke();
+    }
+
     /// <summary>通信ルーム終了時だけギミックを初期状態へ戻す。</summary>
     public void ResetNetworkState()
     {
