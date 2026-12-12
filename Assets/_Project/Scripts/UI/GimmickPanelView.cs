@@ -25,6 +25,18 @@ public sealed class GimmickPanelView : MonoBehaviour
     [SerializeField] private Vector2 _waitingMin = new Vector2(0.32f, 0.58f);
     [SerializeField] private Vector2 _waitingMax = new Vector2(0.68f, 0.84f);
     [SerializeField, Min(0f)] private float _completedSeconds = 0.85f;
+    [Header("条件達成リアクション")]
+    [SerializeField, Min(1f)] private float _reactionScale = 1.3f;
+    [SerializeField, Min(0f)] private float _reactionAngle = 15f;
+    [SerializeField, Min(0f)] private float _reactionSeconds = 0.6f;
+    [SerializeField, Min(1f)] private float _completeReactionScale = 1.5f;
+    [SerializeField, Min(0f)] private float _completeReactionAngle = 20f;
+    [SerializeField, Min(0f)] private float _completeReactionSeconds = 0.75f;
+    private readonly UiIconReaction _reaction = new();
+    private bool _hasIndicatorSnapshot;
+    private GimmickSpeechCondition _indicatorLeaf;
+    private int _previousCount;
+    private int _previousPeople;
     private Gimmick _current;
     private float _completeUntil;
     private bool _isComplete;
@@ -66,21 +78,27 @@ public sealed class GimmickPanelView : MonoBehaviour
             Clear();
             return;
         }
+        _reaction.Tick(Time.unscaledDeltaTime);
         if (_isComplete && Time.unscaledTime >= _completeUntil) Clear();
         if (!_isComplete && _current == null) Clear();
         if (_hasVolume && !_isComplete) RefreshVolume();
         // 順序・分岐の手順と残り時間は、毎フレーム同期済みの進捗から更新する。
-        if (_extras != null && _current != null && !_isComplete) _extras.Tick(_current, DescribeColor);
+        if (_extras != null && _current != null && !_isComplete)
+        {
+            _extras.ConfigureReaction(_reactionScale, _reactionAngle, _reactionSeconds);
+            _extras.Tick(_current, DescribeColor);
+        }
     }
 
     public void Show(Gimmick gimmick, string conditionText, bool isWaiting)
     {
-        if (gimmick == null || _panel == null || gimmick.IsResolved) return;
+        if (!isActiveAndEnabled || gimmick == null || _panel == null || gimmick.IsResolved) return;
         if (_network == null) _network = FindAnyObjectByType<RunnerNetworkSync>();
         if (_network == null || !_network.IsPlaying) return;
         if (_round != _network.RoundId) { Clear(); _round = _network.RoundId; }
         if (_isComplete && Time.unscaledTime < _completeUntil) return;
         _isComplete = false;
+        if (_current != gimmick) ResetIndicatorHistory();
         _current = gimmick;
         Place(isWaiting);
         _panel.gameObject.SetActive(true);
@@ -90,7 +108,7 @@ public sealed class GimmickPanelView : MonoBehaviour
 
     public void ShowCompleted(Gimmick gimmick)
     {
-        if (_current != gimmick || gimmick == null || _panel == null || _isComplete) return;
+        if (!isActiveAndEnabled || _current != gimmick || gimmick == null || _panel == null || _isComplete) return;
         if (_network == null || !_network.IsPlaying) return;
         _isComplete = true;
         if (_extras != null) _extras.Hide();
@@ -100,7 +118,12 @@ public sealed class GimmickPanelView : MonoBehaviour
         RefreshCondition(gimmick, "", true);
         if (_conditionText != null) _conditionText.gameObject.SetActive(false);
         if (_stateText != null) _stateText.gameObject.SetActive(false);
-        if (_check != null) _check.gameObject.SetActive(true);
+        if (_check != null)
+        {
+            _check.gameObject.SetActive(true);
+            _reaction.Play(_check.rectTransform, _completeReactionScale, _completeReactionAngle,
+                Mathf.Min(_completeReactionSeconds, _completedSeconds));
+        }
         if (_progressText != null && string.IsNullOrEmpty(_progressText.text))
         {
             _progressText.text = "突破成功";
@@ -113,8 +136,19 @@ public sealed class GimmickPanelView : MonoBehaviour
         if (_current == gimmick && !_isComplete) Clear();
     }
 
+    private void OnDisable() => Clear();
+
+    private void ResetIndicatorHistory()
+    {
+        _reaction.ResetAll();
+        _hasIndicatorSnapshot = false;
+        _indicatorLeaf = null;
+        _previousCount = _previousPeople = 0;
+    }
+
     private void Clear()
     {
+        ResetIndicatorHistory();
         _current = null;
         _isComplete = false;
         _hasVolume = false;
@@ -137,10 +171,12 @@ public sealed class GimmickPanelView : MonoBehaviour
         string word = fallback ?? "";
         Color? speakerColor = null;
         bool simple = false;
+        GimmickSpeechCondition leaf = null;
         // 複合条件では、いま必要な発話条件を大きく表示し、全体の手順は下の表示に任せる(#158)。
         if (GimmickConditionExtras.FindCurrentLeaf(gimmick, out var speech, out var state, out _))
         {
             simple = true;
+            leaf = speech;
             required = speech.RequiredCount;
             current = state.Current;
             people = speech.HasPeopleCondition ? speech.RequiredPeople(gimmick.ParticipantCount) : 0;
@@ -201,10 +237,18 @@ public sealed class GimmickPanelView : MonoBehaviour
         if (_peopleFrame != null) _peopleFrame.gameObject.SetActive(hasPeople);
         if (_countFrame != null) _countFrame.gameObject.SetActive(showCountMarks);
         if (_exclamation != null) _exclamation.gameObject.SetActive(showCountMarks);
-        SetIndicators(_people, hasPeople ? people : 0, spoken);
-        SetIndicators(_countMarks, showCountMarks ? required : 0, current);
+        // 初回表示・別条件への切り替えはスナップショットとして扱う。
+        // 人数アイコンは既存の人数表示であり、プレイヤー固有の担当色とは区別する。
+        bool sameLeaf = _hasIndicatorSnapshot && ReferenceEquals(_indicatorLeaf, leaf);
+        if (!sameLeaf) _reaction.ResetAll();
+        SetIndicators(_people, hasPeople ? people : 0, spoken, _previousPeople, sameLeaf);
+        SetIndicators(_countMarks, showCountMarks ? required : 0, current, _previousCount, sameLeaf);
+        _indicatorLeaf = leaf;
+        _hasIndicatorSnapshot = true;
+        _previousPeople = spoken;
+        _previousCount = current;
         // 旧来の下側の回数バーは使用せず、右下の装飾はそのまま残す。
-        SetIndicators(_segments, 0, 0);
+        SetIndicators(_segments, 0, 0, 0, false);
         float left = _hasVolume ? 0.25f : 0.12f;
         float right = 0.88f;
         if (_conditionText != null)
@@ -276,7 +320,7 @@ public sealed class GimmickPanelView : MonoBehaviour
         rect.offsetMin = rect.offsetMax = Vector2.zero;
     }
 
-    private static void SetIndicators(Image[] icons, int required, int current)
+    private void SetIndicators(Image[] icons, int required, int current, int previous, bool animate)
     {
         if (icons == null) return;
         int visible = Mathf.Min(Mathf.Max(0, required), icons.Length);
@@ -284,8 +328,14 @@ public sealed class GimmickPanelView : MonoBehaviour
         {
             var icon = icons[i];
             if (icon == null) continue;
-            icon.gameObject.SetActive(i < visible);
-            icon.color = i < Mathf.Max(0, current) ? Complete : Pending;
+            bool wasVisible = icon.gameObject.activeSelf;
+            bool isVisible = i < visible;
+            bool isDone = i < Mathf.Max(0, current);
+            if (!isVisible || !isDone) _reaction.Stop(icon.rectTransform);
+            icon.gameObject.SetActive(isVisible);
+            icon.color = isDone ? Complete : Pending;
+            if (animate && wasVisible && isVisible && isDone && i >= Mathf.Max(0, previous))
+                _reaction.Play(icon.rectTransform, _reactionScale, _reactionAngle, _reactionSeconds);
         }
     }
 }
