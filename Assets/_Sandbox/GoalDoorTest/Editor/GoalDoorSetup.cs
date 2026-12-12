@@ -15,7 +15,8 @@ public sealed class GoalDoorSetup : EditorWindow
     private const string SandboxPrefab = SandboxFolder + "/GoalDoor.prefab";
     private const string ProductionPrefab = "Assets/_Project/Prefabs/Stage/GoalDoor.prefab";
     private const string ModelPath = "Assets/_Project/Art/Models/Door_01.fbx";
-    private const string FontPath = "Assets/_ThirdParty/Fonts/NotoSansJP/NotoSansJP-Regular SDF.asset";
+    private const string EffectsPath = "Assets/_Project/Art/VFX/";
+    [SerializeField, Min(0.1f)] private float _doorScale = 2f;
 
     [MenuItem("Tools/Pre15/#242 Goal Door Setup")]
     private static void ShowWindow() => GetWindow<GoalDoorSetup>("#242 Goal Door");
@@ -23,7 +24,8 @@ public sealed class GoalDoorSetup : EditorWindow
     private void OnGUI()
     {
         EditorGUILayout.LabelField("ゴール扉 / #242", EditorStyles.boldLabel);
-        EditorGUILayout.HelpBox("Sandboxで設定・動作確認後、本番へ適用してください。既存のPrefabは上書きしません。", MessageType.Info);
+        EditorGUILayout.HelpBox("Sandboxで設定・動作確認後、本番へ適用してください。ゴール用Prefabのみ更新します。", MessageType.Info);
+        _doorScale = Mathf.Max(0.1f, EditorGUILayout.FloatField("扉の倍率", _doorScale));
         using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
         {
             if (GUILayout.Button("1. Create Sandbox")) Run(CreateSandbox);
@@ -47,11 +49,13 @@ public sealed class GoalDoorSetup : EditorWindow
         EditorSceneManager.OpenScene(SandboxScene, OpenSceneMode.Single);
     }
 
-    private static void ApplyToSandbox() => Apply(SandboxScene, SandboxPrefab, false);
+    private void ApplyToSandbox() => Apply(SandboxScene, SandboxPrefab, false, _doorScale);
     private static void ApplyToProduction()
     {
         if (!EditorUtility.DisplayDialog("#242", "Sandboxで動作確認済みですか？ 本番シーンの編集担当と調整してください。", "適用", "キャンセル")) return;
-        Apply(ProductionScene, ProductionPrefab, true);
+        var sandbox = AssetDatabase.LoadAssetAtPath<GameObject>(SandboxPrefab);
+        if (sandbox == null) throw new InvalidOperationException("検証用Prefabがありません。");
+        Apply(ProductionScene, ProductionPrefab, true, sandbox.transform.localScale.x);
     }
 
     private static T FindUnique<T>(Scene scene) where T : Component
@@ -61,12 +65,15 @@ public sealed class GoalDoorSetup : EditorWindow
         return found[0];
     }
 
-    private static void Apply(string scenePath, string prefabPath, bool production)
+    private static void Apply(string scenePath, string prefabPath, bool production, float scale)
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
         var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
         var stage = FindUnique<StageGenerator>(scene);
         var exit = FindUnique<ExitPoint>(scene);
+        var train = FindUnique<RunnerTrain>(scene);
+        var leader = FindUnique<LeaderSwitch>(scene);
+        FindUnique<GimmickPanelView>(scene);
         var existing = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<GoalDoorView>(true)).ToArray();
         if (existing.Length > 1) throw new InvalidOperationException("ゴール扉が複数存在します。");
 
@@ -80,9 +87,13 @@ public sealed class GoalDoorSetup : EditorWindow
             }
             else CreatePrefab(prefabPath);
         }
+        UpdatePrefab(prefabPath, scale);
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
         if (prefab == null || prefab.GetComponent<GoalDoorView>() == null)
             throw new InvalidOperationException("ゴール用Prefabが不正です。");
+        // Prefab再保存後にシーン側の参照を取得し直す。
+        existing = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<GoalDoorView>(true)).ToArray();
+        if (existing.Length > 1) throw new InvalidOperationException("ゴール扉が複数存在します。");
         GoalDoorView view;
         if (existing.Length == 1)
         {
@@ -100,7 +111,28 @@ public sealed class GoalDoorSetup : EditorWindow
             Undo.SetTransformParent(view.transform, stage.StageRoot, "Parent Goal Door");
         // 実行時にStageGeneratorが正しい開始位置と出口距離からXを再計算する。
         view.SetTrackPosition(exit.Distance);
+        view.transform.localScale = prefab.transform.localScale;
         PrefabUtility.RecordPrefabInstancePropertyModifications(view.transform);
+
+        var gimmick = view.GetComponent<Gimmick>();
+        if (gimmick == null) throw new InvalidOperationException("ゴール用ギミックがありません。");
+        gimmick.Setup(train, leader, null, 63, exit.Distance);
+        EditorUtility.SetDirty(gimmick);
+        PrefabUtility.RecordPrefabInstancePropertyModifications(gimmick);
+        var viewData = new SerializedObject(view);
+        viewData.FindProperty("_gimmick").objectReferenceValue = gimmick;
+        viewData.FindProperty("_train").objectReferenceValue = train;
+        viewData.FindProperty("_leaderSwitch").objectReferenceValue = leader;
+        viewData.FindProperty("_stage").objectReferenceValue = stage;
+        viewData.ApplyModifiedProperties();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(view);
+
+        var oldLabel = viewData.FindProperty("_label").objectReferenceValue as TMP_Text;
+        if (oldLabel != null)
+        {
+            oldLabel.gameObject.SetActive(false);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(oldLabel.gameObject);
+        }
 
         var serialized = new SerializedObject(exit);
         serialized.FindProperty("_goalDoor").objectReferenceValue = view;
@@ -116,9 +148,8 @@ public sealed class GoalDoorSetup : EditorWindow
     {
         var model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
         var clip = AssetDatabase.LoadAllAssetsAtPath(ModelPath).OfType<AnimationClip>().SingleOrDefault(c => c.name == "Door_Open");
-        var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
-        if (model == null || clip == null || font == null)
-            throw new InvalidOperationException("扉モデル・Door_Open・日本語フォントの参照が不足しています。");
+        if (model == null || clip == null)
+            throw new InvalidOperationException("扉モデル・Door_Openの参照が不足しています。");
 
         var root = new GameObject("GoalDoor");
         try
@@ -140,26 +171,61 @@ public sealed class GoalDoorSetup : EditorWindow
             foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
             modelRoot.position += new Vector3(-bounds.center.x, -bounds.min.y, -bounds.center.z);
 
-            var labelObject = new GameObject("GoalPrompt");
-            labelObject.transform.SetParent(root.transform, false);
-            labelObject.transform.localPosition = new Vector3(0f, bounds.size.y + 0.55f, 0f);
-            var label = labelObject.AddComponent<TextMeshPro>();
-            label.font = font;
-            label.fontSize = 5f;
-            label.alignment = TextAlignmentOptions.Center;
-            label.color = Color.white;
-            label.rectTransform.sizeDelta = new Vector2(7f, 2f);
-            label.text = "全員で大声！\nらすと！\n0 / 4";
-
             var view = root.AddComponent<GoalDoorView>();
             var serialized = new SerializedObject(view);
             serialized.FindProperty("_animator").objectReferenceValue = animator;
             serialized.FindProperty("_openClip").objectReferenceValue = clip;
-            serialized.FindProperty("_label").objectReferenceValue = label;
             serialized.ApplyModifiedPropertiesWithoutUndo();
             if (PrefabUtility.SaveAsPrefabAsset(root, path) == null)
                 throw new InvalidOperationException("ゴール扉Prefabを保存できません。");
         }
         finally { DestroyImmediate(root); }
     }
+
+    private static void UpdatePrefab(string path, float scale)
+    {
+        var progress = AssetDatabase.LoadAssetAtPath<GameObject>(EffectsPath + "VFX_GimmickProgress.prefab");
+        var condition = AssetDatabase.LoadAssetAtPath<GameObject>(EffectsPath + "VFX_GimmickConditionComplete.prefab");
+        var complete = AssetDatabase.LoadAssetAtPath<GameObject>(EffectsPath + "VFX_GimmickComplete.prefab");
+        if (progress == null || condition == null || complete == null)
+            throw new InvalidOperationException("既存のギミック達成演出が見つかりません。");
+
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var view = root.GetComponent<GoalDoorView>();
+            if (view == null) throw new InvalidOperationException("ゴール扉Prefabが不正です。");
+            root.transform.localScale = Vector3.one * scale;
+            var gimmick = root.GetComponent<Gimmick>();
+            if (gimmick == null) gimmick = root.AddComponent<Gimmick>();
+            var speech = new GimmickSpeechCondition();
+            speech.ConfigureSpeech(ExitPoint.GoalWord + "！", GimmickSpeechCondition.SpeakerMode.Any,
+                Color.white, "", VolumeRequirement.Loud, GimmickSpeechCondition.PositionMode.Any);
+            speech.ConfigureProgress(1, false, 0f);
+            speech.ConfigurePeople(PeopleRequirement.All, 1);
+            gimmick.SetConditionRoot(speech);
+            var gimmickData = new SerializedObject(gimmick);
+            gimmickData.FindProperty("_stopDistance").floatValue = 2f;
+            gimmickData.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(gimmick);
+
+            var effect = root.GetComponent<GimmickPresentationEffect>();
+            if (effect == null) effect = root.AddComponent<GimmickPresentationEffect>();
+            var effectData = new SerializedObject(effect);
+            effectData.FindProperty("_onProgressChanged").FindPropertyRelative("_effectPrefab").objectReferenceValue = progress;
+            effectData.FindProperty("_onConditionCompleted").FindPropertyRelative("_effectPrefab").objectReferenceValue = condition;
+            effectData.FindProperty("_onResolved").FindPropertyRelative("_effectPrefab").objectReferenceValue = complete;
+            effectData.ApplyModifiedPropertiesWithoutUndo();
+
+            var viewData = new SerializedObject(view);
+            viewData.FindProperty("_gimmick").objectReferenceValue = gimmick;
+            var oldLabel = viewData.FindProperty("_label").objectReferenceValue as TMP_Text;
+            if (oldLabel != null) oldLabel.gameObject.SetActive(false);
+            viewData.ApplyModifiedPropertiesWithoutUndo();
+            if (PrefabUtility.SaveAsPrefabAsset(root, path) == null)
+                throw new InvalidOperationException("ゴール扉Prefabを更新できません。");
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+    }
+
 }

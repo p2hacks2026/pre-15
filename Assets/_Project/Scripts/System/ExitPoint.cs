@@ -22,10 +22,11 @@ public class ExitPoint : MonoBehaviour
     [SerializeField] private GoalDoorView _goalDoor;
     [SerializeField, Min(0f)] private float _goalStopDistance = 2f;
 
-    private readonly HashSet<ulong> _goalSpeakers = new();
+    private readonly Dictionary<ulong, GimmickContext> _goalSpeakers = new();
     private float _openingElapsed;
     public DoorPhase GoalDoorState { get; private set; }
     public int GoalVoiceCount => GoalDoorState == DoorPhase.WaitingVoice ? _goalSpeakers.Count : 0;
+    public int GoalVoiceMask => GoalDoorState == DoorPhase.WaitingVoice && _goalDoor != null ? _goalDoor.SpokenMask : 0;
     public bool HasGoalDoor => _goalDoor != null;
 
     private float? _originalDistance;
@@ -96,17 +97,32 @@ public class ExitPoint : MonoBehaviour
         if (_goalDoor != null) _goalDoor.SetTrackPosition(leaderStart + _distance);
     }
 
-    /// <summary>ホストの現在の参加者で発話済み人数を更新する。</summary>
+    /// <summary>退出した話者を除外し、残っている話者の受理済み発話を共通条件に戻す。</summary>
     public void RefreshGoalParticipants(IReadOnlyCollection<ulong> participants)
     {
         if (!HasGoalDoor || GoalDoorState != DoorPhase.WaitingVoice ||
             !_isNetworkControlled || !_hasHostSimulation || participants == null) return;
 
-        _goalSpeakers.RemoveWhere(id => !ContainsParticipant(participants, id));
-        if (participants.Count > 0 && _goalSpeakers.Count == participants.Count)
+        List<ulong> departed = null;
+        foreach (ulong id in _goalSpeakers.Keys)
         {
-            _openingElapsed = 0f;
-            GoalDoorState = DoorPhase.Opening;
+            if (ContainsParticipant(participants, id)) continue;
+            if (departed == null) departed = new List<ulong>();
+            departed.Add(id);
+        }
+        // 未発話の参加者が退出して残り全員が発話済みになった場合も、共通条件で再判定する。
+        if (departed == null && (participants.Count == 0 || _goalSpeakers.Count != participants.Count)) return;
+        if (departed != null)
+            foreach (ulong id in departed) _goalSpeakers.Remove(id);
+        _goalDoor.ResetCondition();
+        if (!_goalDoor.BeginWaiting()) return;
+        foreach (GimmickContext accepted in _goalSpeakers.Values)
+        {
+            if (_goalDoor.TryResolve(accepted, out _, out _))
+            {
+                BeginOpening();
+                return;
+            }
         }
         RefreshDoorView(participants.Count);
     }
@@ -118,28 +134,48 @@ public class ExitPoint : MonoBehaviour
         return false;
     }
 
-    /// <summary>認証済みの参加者ごとに大声の発話を一度だけ受理する。</summary>
-    public RunnerVoiceFeedback.Kind TryAcceptGoalWord(ulong clientId, string word, float passion,
-        float loudThresholdPercent, IReadOnlyCollection<ulong> participants)
+    /// <summary>認証済み話者を既存の発話条件へ渡し、全員の成立時だけ開放を開始する。</summary>
+    public RunnerVoiceFeedback.Kind TryAcceptGoalWord(ulong clientId, GimmickContext context,
+        IReadOnlyCollection<ulong> participants)
     {
         if (!HasGoalDoor || !_hasHostSimulation || GoalDoorState != DoorPhase.WaitingVoice ||
             _gameFlow == null || _gameFlow.CurrentState != GameState.Playing ||
             participants == null || !ContainsParticipant(participants, clientId))
             return RunnerVoiceFeedback.Kind.NoTarget;
-        if (!string.Equals(SpeechVocabularyRegistry.Normalize(word), GoalWord, StringComparison.Ordinal))
-            return RunnerVoiceFeedback.Kind.WrongWord;
-        if (passion * 100f < loudThresholdPercent) return RunnerVoiceFeedback.Kind.TooQuiet;
-        if (!_goalSpeakers.Add(clientId)) return RunnerVoiceFeedback.Kind.AlreadySpoken;
 
         RefreshGoalParticipants(participants);
-        return GoalDoorState == DoorPhase.Opening ? RunnerVoiceFeedback.Kind.Completed : RunnerVoiceFeedback.Kind.Accepted;
+        if (GoalDoorState != DoorPhase.WaitingVoice) return RunnerVoiceFeedback.Kind.NoTarget;
+        // 共通の条件で言葉・声量を判定したうえで、同じ話者の再受理を防ぐ。
+        if (_goalSpeakers.ContainsKey(clientId))
+        {
+            if (!_goalDoor.Matches(context, out string duplicateReason))
+                return RunnerVoiceFeedback.ClassifyFailure(duplicateReason,
+                    context.Passion * 100f >= context.LoudThresholdPercent);
+            return RunnerVoiceFeedback.Kind.AlreadySpoken;
+        }
+        bool resolved = _goalDoor.TryResolve(context, out bool accepted, out string reason);
+        if (!accepted)
+            return RunnerVoiceFeedback.ClassifyFailure(reason,
+                context.Passion * 100f >= context.LoudThresholdPercent);
+
+        _goalSpeakers.Add(clientId, context);
+        if (resolved) BeginOpening();
+        else RefreshDoorView(participants.Count);
+        return resolved ? RunnerVoiceFeedback.Kind.Completed : RunnerVoiceFeedback.Kind.Accepted;
     }
 
-    public void ApplyRemoteDoorState(byte state, int spoken, int participants)
+    private void BeginOpening()
+    {
+        _openingElapsed = 0f;
+        GoalDoorState = DoorPhase.Opening;
+        RefreshDoorView();
+    }
+
+    public void ApplyRemoteDoorState(byte state, int spoken, int participants, int spokenMask)
     {
         if (!HasGoalDoor || !_isNetworkControlled || _hasHostSimulation || state > (byte)DoorPhase.Open) return;
         GoalDoorState = (DoorPhase)state;
-        _goalDoor.ApplyState(state, spoken, participants);
+        _goalDoor.ApplyRemoteState(state, spoken, participants, spokenMask);
     }
 
     public void ResetDoorState()
@@ -169,7 +205,14 @@ public class ExitPoint : MonoBehaviour
             if (GoalDoorState == DoorPhase.Closed &&
                 _train.DistanceTravelled >= Mathf.Max(0f, _distance - _goalStopDistance))
             {
+                // 共通ギミックとは別の停止要求を維持し、開放アニメーション終了まで走行を再開させない。
                 _train.Stop(this);
+                if (!_goalDoor.BeginWaiting())
+                {
+                    Debug.LogError("[脱出] ゴール扉のギミック設定を確認してください。", this);
+                    enabled = false;
+                    return;
+                }
                 GoalDoorState = DoorPhase.WaitingVoice;
                 RefreshDoorView();
             }

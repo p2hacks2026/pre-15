@@ -14,6 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VoiceSettings
   _modelFolderName: vosk-model-small-ja-0.22
   _voiceThresholdDbfs: -45
-  _endSilenceSeconds: 0.3
+  _endSilenceSeconds: 0.2
   _normalVoiceDbfs: -28
   _shoutVoiceDbfs: -14
+  _loudThresholdPercent: 75
+  _maxGimmickIntervalSeconds: 2

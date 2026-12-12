@@ -8,7 +8,27 @@ public sealed class GoalDoorView : MonoBehaviour
 {
     [SerializeField] private Animator _animator;
     [SerializeField] private AnimationClip _openClip;
+    // 旧Prefabからの移行用。ワールド上の文字は表示しない。
     [SerializeField] private TMP_Text _label;
+    [SerializeField] private Gimmick _gimmick;
+    [SerializeField] private RunnerTrain _train;
+    [SerializeField] private LeaderSwitch _leaderSwitch;
+    [SerializeField] private StageGenerator _stage;
+
+    private RunnerNetworkSync _network;
+    private RunnerVoiceSync _voiceSync;
+    private GimmickPanelView _panel;
+    private bool _isCompletionPending;
+    private int _remoteSpoken;
+    public int SpokenMask
+    {
+        get
+        {
+            if (_gimmick == null) return 0;
+            var progress = _gimmick.GetNodeProgress();
+            return progress.Count > 0 ? progress[0].SpokenMask : 0;
+        }
+    }
 
     private PlayableGraph _graph;
     private AnimationClipPlayable _playable;
@@ -19,6 +39,7 @@ public sealed class GoalDoorView : MonoBehaviour
 
     private void Awake()
     {
+        if (_gimmick == null) _gimmick = GetComponent<Gimmick>();
         EnsureGraph();
         ResetView();
     }
@@ -50,6 +71,31 @@ public sealed class GoalDoorView : MonoBehaviour
         Vector3 position = transform.localPosition;
         position.x = trackPosition;
         transform.localPosition = position;
+        if (_gimmick != null && _train != null && _leaderSwitch != null &&
+            !Mathf.Approximately(_gimmick.TrackPosition, trackPosition))
+            _gimmick.Setup(_train, _leaderSwitch, null, _gimmick.GimmickId, trackPosition);
+    }
+
+    public bool BeginWaiting() => _gimmick != null && (_gimmick.IsWaiting ||
+        _gimmick.TryWaitAtTrackPosition(_gimmick.TrackPosition - _gimmick.StopDistance));
+
+    public bool Matches(GimmickContext context, out string reason)
+    {
+        reason = null;
+        return _gimmick != null && _gimmick.ConditionRoot is GimmickSpeechCondition speech &&
+            speech.Matches(context, _gimmick.EvaluationContext, out reason);
+    }
+
+    public bool TryResolve(GimmickContext context, out bool accepted, out string reason)
+    {
+        accepted = false;
+        reason = null;
+        return _gimmick != null && _gimmick.TryResolve(context, out accepted, out reason);
+    }
+
+    public void ResetCondition()
+    {
+        if (_gimmick != null) _gimmick.ResetNetworkState();
     }
 
     public void ApplyState(byte state, int spoken, int participants)
@@ -58,29 +104,54 @@ public sealed class GoalDoorView : MonoBehaviour
         var next = (ExitPoint.DoorPhase)state;
         if (!_isInitialized || _state != next)
         {
+            var previous = _state;
             _isInitialized = true;
             _state = next;
             _elapsed = next == ExitPoint.DoorPhase.Open ? OpenDuration : 0f;
             Sample(_elapsed);
+            if (next == ExitPoint.DoorPhase.Opening ||
+                (next == ExitPoint.DoorPhase.Open && previous == ExitPoint.DoorPhase.WaitingVoice))
+                _isCompletionPending = true;
         }
-        if (_label != null)
-        {
-            bool waiting = next == ExitPoint.DoorPhase.WaitingVoice;
-            _label.gameObject.SetActive(waiting);
-            if (waiting)
-                _label.text = "全員で大声！\n" + ExitPoint.GoalWord + "！" +
-                    (participants > 0 ? "\n" + spoken + " / " + participants : "");
-        }
+        if (_label != null) _label.gameObject.SetActive(false);
     }
 
-    public void SetKeyword(string word)
+    /// <summary>ゲスト側は共通ギミックの進捗表示にホストの人数・担当色を反映する。</summary>
+    public void ApplyRemoteState(byte state, int spoken, int participants, int spokenMask)
     {
-        if (_label != null) _label.text = word;
+        if (_gimmick == null || state > (byte)ExitPoint.DoorPhase.Open) return;
+        var next = (ExitPoint.DoorPhase)state;
+        if (next == ExitPoint.DoorPhase.WaitingVoice)
+        {
+            _gimmick.ApplyRemoteProgress(new[] { new GimmickNodeProgress(0, spoken > 0 ? 1 : 0,
+                spoken > 0, false, 0f, spoken, spokenMask) });
+            if (spoken > _remoteSpoken)
+                _gimmick.ApplyRemotePresentation(GimmickPresentationPhase.ProgressChanged);
+            _remoteSpoken = spoken;
+        }
+        else if ((byte)next >= (byte)ExitPoint.DoorPhase.Opening && !_gimmick.IsResolved)
+        {
+            int allMask = 0;
+            if (_train != null)
+                foreach (RunnerMember member in _train.Members)
+                {
+                    int index = _gimmick.GetColorIndex(member);
+                    if (index >= 0) allMask |= 1 << index;
+                }
+            _gimmick.ApplyRemoteProgress(new[] { new GimmickNodeProgress(0, 1, false, true, 0f, participants, allMask) });
+            _gimmick.ApplyRemotePresentation(GimmickPresentationPhase.ConditionCompleted, 0);
+            _gimmick.ApplyRemoteResolved();
+        }
+        ApplyState(state, spoken, participants);
     }
 
     public void ResetView()
     {
+        if (_panel != null && _gimmick != null) _panel.Hide(_gimmick);
+        ResetCondition();
         _isInitialized = false;
+        _isCompletionPending = false;
+        _remoteSpoken = 0;
         ApplyState((byte)ExitPoint.DoorPhase.Closed, 0, 0);
     }
 
@@ -91,8 +162,62 @@ public sealed class GoalDoorView : MonoBehaviour
             _elapsed = Mathf.Min(OpenDuration, _elapsed + Time.deltaTime);
             Sample(_elapsed);
         }
-        if (_label != null && _label.gameObject.activeSelf && Camera.main != null)
-            _label.transform.rotation = Camera.main.transform.rotation;
+        UpdatePanel();
+    }
+
+    private void UpdatePanel()
+    {
+        if (_gimmick == null || _stage == null) return;
+        if (_network == null) _network = FindAnyObjectByType<RunnerNetworkSync>();
+        if (_network == null) return;
+        if (_voiceSync == null) _voiceSync = _network.GetComponent<RunnerVoiceSync>();
+        if (_panel == null) _panel = FindAnyObjectByType<GimmickPanelView>();
+        if (_panel == null || _panel.gameObject.scene != gameObject.scene) return;
+        if (!_network.IsPlaying || _network.IsEnding)
+        {
+            _isCompletionPending = false;
+            _panel.Hide(_gimmick);
+            return;
+        }
+        if (_isCompletionPending)
+        {
+            _isCompletionPending = false;
+            _panel.ShowCompleted(_gimmick);
+        }
+        if ((byte)_state >= (byte)ExitPoint.DoorPhase.Opening)
+        {
+            _panel.Hide(_gimmick);
+            return;
+        }
+        bool waiting = _state == ExitPoint.DoorPhase.WaitingVoice;
+        if (waiting || IsNearestVisibleDoor())
+            _panel.Show(_gimmick, ExitPoint.GoalWord + "！", waiting);
+        else _panel.Hide(_gimmick);
+    }
+
+    private bool IsNearestVisibleDoor()
+    {
+        float distance = _gimmick.TrackPosition - _stage.LeaderTrackPosition;
+        if (distance < -0.05f) return false;
+        if (distance > Mathf.Max(12f, _gimmick.StopDistance + 4f))
+        {
+            Camera camera = Camera.main;
+            if (camera == null) return false;
+            Vector3 viewport = camera.WorldToViewportPoint(transform.position);
+            if (viewport.z <= 0f || viewport.x < 0f || viewport.x > 1f ||
+                viewport.y < 0f || viewport.y > 1f) return false;
+        }
+        // ゴールより手前に未突破の通常ギミックがあれば、そちらの表示を優先する。
+        if (_voiceSync != null)
+            foreach (Gimmick other in _voiceSync.Gimmicks)
+                if (other != null && !other.IsResolved && other.TrackPosition < _gimmick.TrackPosition &&
+                    other.TrackPosition >= _stage.LeaderTrackPosition - 0.05f) return false;
+        return true;
+    }
+
+    private void OnDisable()
+    {
+        if (_panel != null && _gimmick != null) _panel.Hide(_gimmick);
     }
 
     private void OnDestroy()
