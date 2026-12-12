@@ -74,7 +74,7 @@ public sealed class GimmickConditionInspector : Editor
         int id = index++;
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
-            EditorGUILayout.LabelField("条件 " + id + " / " + (value is GimmickSequenceCondition ? "順序 (Sequence)" : value is GimmickOrCondition ? "グループ (OR)" : value is GimmickParallelCondition ? "並行条件" : value is GimmickConditionGroup ? "グループ (AND)" : value is GimmickRoleCondition ? "役割募集条件" : value is GimmickDecayCondition ? "進捗減少条件" : value is GimmickTimingCondition ? "タイミング条件" : value is GimmickSimultaneousCondition ? "同時発話条件" : "発話条件"),
+            EditorGUILayout.LabelField("条件 " + id + " / " + GetConditionTypeLabel(value),
                 EditorStyles.boldLabel);
             if (value is GimmickRoleCondition)
             {
@@ -191,4 +191,17 @@ public sealed class GimmickConditionInspector : Editor
         serializedObject.ApplyModifiedProperties();
         GUIUtility.ExitGUI();
     }
+
+    private static string GetConditionTypeLabel(object value) => value switch
+    {
+        GimmickSequenceCondition => "順序 (Sequence)",
+        GimmickOrCondition => "グループ (OR)",
+        GimmickParallelCondition => "並行条件",
+        GimmickConditionGroup => "グループ (AND)",
+        GimmickRoleCondition => "役割募集条件",
+        GimmickDecayCondition => "進捗減少条件",
+        GimmickTimingCondition => "タイミング条件",
+        GimmickSimultaneousCondition => "同時発話条件",
+        _ => "発話条件"
+    };
 }

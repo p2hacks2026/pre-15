@@ -114,7 +114,7 @@ public class ResultScreen : MonoBehaviour
     {
         if (_presentationGroup != null) return true;
         if (_panel == null || !(_panel.transform is RectTransform panelRect)) return false;
-        Transform matte = panelRect.Find("UI206OuterMatte");
+        Transform matte = panelRect.Find("OuterMatte") ?? panelRect.Find("UI206OuterMatte");
         if (matte == null) return false;
         var children = new System.Collections.Generic.List<RectTransform>();
         for (int i = 0; i < panelRect.childCount; i++)

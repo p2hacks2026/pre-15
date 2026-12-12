@@ -432,7 +432,7 @@ public sealed class GameEndPresentation : MonoBehaviour
         GameAudioDirector.Current?.PlayAttackSound(_resultState == GameState.Cleared);
         if (_chaserAnimation == null || !_chaserAnimation.TryPlayAttack())
         {
-            Debug.LogWarning("[#163] Attackを再生できないため、暗転へ進みます。", this);
+            Debug.LogWarning("[ゲーム終了演出] Attackを再生できないため、暗転へ進みます。", this);
             Enter(PresentationPhase.FadeOut);
             return;
         }

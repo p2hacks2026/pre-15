@@ -203,7 +203,9 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         _shownRules = settings;
         bool isRandom = settings.Mode == GameMode.Random;
         SetRuleButton(_modeButton, isRandom ? "モード：ランダム" : "モード：エンドレス", canEdit);
-        SetRuleButton(_difficultyButton, "難易度：" + (settings.Difficulty == GameDifficulty.Easy ? "簡単" : settings.Difficulty == GameDifficulty.Normal ? "普通" : "難しい"), canEdit && isRandom);
+        string difficulty = settings.Difficulty == GameDifficulty.Easy ? "簡単" :
+            settings.Difficulty == GameDifficulty.Normal ? "普通" : "難しい";
+        SetRuleButton(_difficultyButton, "難易度：" + difficulty, canEdit && isRandom);
         SetRuleButton(_callModeButton, "呼びかけ：" + (settings.CallMode == LeaderCallMode.ColorAndName ? "色・名前の両方" : "名前のみ"), canEdit);
         if (_sectionText != null) _sectionText.text = $"区間数：{settings.SectionCount}";
         if (_sectionSlider != null)
@@ -303,7 +305,7 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         // Overlay Canvasでは同じCanvas内のHierarchy順が描画順になる。
         // Play中ならPrefabインスタンスの既存子要素も並べ替えられる。
         modal.transform.SetAsLastSibling();
-        var scrim = modal.transform.Find("UI206ModalScrim");
+        var scrim = modal.transform.Find("ModalScrim") ?? modal.transform.Find("UI206ModalScrim");
         var card = modal.transform.Find("Card");
         if (scrim != null) scrim.SetAsFirstSibling();
         if (card != null) card.SetSiblingIndex(scrim != null ? 1 : 0);

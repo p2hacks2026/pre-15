@@ -194,8 +194,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             gimmick.CollectRecognitionWords(gimmickWords);
             foreach (string word in gimmickWords)
             {
-                if (!RunnerVoiceRequest.IsValid(1, word) || Normalize(word).Length == 0 ||
-                    calls.Contains(Normalize(word))) return false;
+                if (!RunnerVoiceRequest.IsValid(1, word) || SpeechText.Normalize(word).Length == 0 ||
+                    calls.Contains(SpeechText.Normalize(word))) return false;
                 words.Add(word);
             }
         }
@@ -214,8 +214,8 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             _spawner.CollectRecognitionWords(poolWords);
             foreach (string word in poolWords)
             {
-                if (!RunnerVoiceRequest.IsValid(1, word) || Normalize(word).Length == 0 ||
-                    calls.Contains(Normalize(word)))
+                if (!RunnerVoiceRequest.IsValid(1, word) || SpeechText.Normalize(word).Length == 0 ||
+                    calls.Contains(SpeechText.Normalize(word)))
                 {
                     Debug.LogWarning("[発話同期] ランダム配置の言葉が使えません: " + word, this);
                     return false;
@@ -243,7 +243,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         {
             words.Add(GameStartCondition.Word);
             // ゴール専用語を名前・通常ギミックと競合させない。
-            if (words.Any(word => Normalize(word) == ExitPoint.GoalWord)) return false;
+            if (words.Any(word => SpeechText.Normalize(word) == ExitPoint.GoalWord)) return false;
             words.Add(ExitPoint.GoalWord);
         }
         foreach (string word in words)
@@ -454,7 +454,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             !_leaderSwitch.TryGetColorEntry(colorSlot, out _, out string callWord)) return string.Empty;
         foreach (var member in _network.JoinedMembers)
         {
-            if (!string.Equals(Normalize(member.CallWord.ToString()), Normalize(callWord), StringComparison.Ordinal))
+            if (!string.Equals(SpeechText.Normalize(member.CallWord.ToString()), SpeechText.Normalize(callWord), StringComparison.Ordinal))
                 continue;
             string name = member.PlayerName.ToString();
             return SpeechVocabularyRegistry.IsPlayerName(name) ? name : string.Empty;
@@ -483,13 +483,12 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     private static bool AddCallWord(string word, HashSet<string> calls, List<string> words)
     {
         if (!RunnerVoiceRequest.IsValid(1, word) || Encoding.UTF8.GetByteCount(word) > 61) return false;
-        string normalized = Normalize(word);
+        string normalized = SpeechText.Normalize(word);
         if (normalized.Length == 0 || !calls.Add(normalized)) return false;
         words.Add(word);
         return true;
     }
 
-    private static string Normalize(string word) => new string((word ?? "").Where(c => !char.IsWhiteSpace(c) && c != '！' && c != '!').ToArray());
     private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
     private static bool SameColor(Color a, Color b) =>
         Mathf.Abs(a.r - b.r) < 0.01f && Mathf.Abs(a.g - b.g) < 0.01f && Mathf.Abs(a.b - b.b) < 0.01f;

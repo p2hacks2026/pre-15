@@ -22,7 +22,10 @@ public sealed class GimmickRoleCondition : GimmickSpeechCondition
     {
         if (!base.Matches(context, shared, out reason)) return false;
         if (!shared.CanAssignRole(Role, context.Speaker, MaxMembers))
-        { reason = "登録済み、または役割の募集が終了しています"; return false; }
+        {
+            reason = "登録済み、または役割の募集が終了しています";
+            return false;
+        }
         return true;
     }
 
@@ -35,7 +38,10 @@ public sealed class GimmickRoleCondition : GimmickSpeechCondition
         if (!base.Validate(out error)) return false;
         if (Role.Length == 0 || MaxMembers < 1 || MaxMembers > MaxPeople ||
             RequiredCount != 1 || HasPeopleCondition)
-        { error = "役割名・募集人数、または募集条件の回数設定が不正です"; return false; }
+        {
+            error = "役割名・募集人数、または募集条件の回数設定が不正です";
+            return false;
+        }
         return true;
     }
 
@@ -59,17 +65,29 @@ public sealed class GimmickRoleCondition : GimmickSpeechCondition
             if (speech.Speaker == SpeakerMode.Role || speech.Speaker == SpeakerMode.ExceptRole)
             {
                 if (!known.TryGetValue(speech.SpeakerKey.Trim(), out int assigned))
-                { error = "先に確定する役割がありません: " + speech.SpeakerKey; return false; }
+                {
+                    error = "先に確定する役割がありません: " + speech.SpeakerKey;
+                    return false;
+                }
                 available = speech.Speaker == SpeakerMode.Role ? assigned : participants - assigned;
                 if (available < speech.RequiredPeople(participants))
-                { error = "役割「" + speech.SpeakerKey + "」の発話可能人数が不足しています"; return false; }
+                {
+                    error = "役割「" + speech.SpeakerKey + "」の発話可能人数が不足しています";
+                    return false;
+                }
             }
             if (node is GimmickRoleCondition role)
             {
                 if (!declared.Add(role.Role))
-                { error = "役割の募集条件が重複しています: " + role.Role; return false; }
+                {
+                    error = "役割の募集条件が重複しています: " + role.Role;
+                    return false;
+                }
                 if (role.MaxMembers > available)
-                { error = "役割「" + role.Role + "」の募集人数を満たせません"; return false; }
+                {
+                    error = "役割「" + role.Role + "」の募集人数を満たせません";
+                    return false;
+                }
                 known.Add(role.Role, role.MaxMembers);
             }
             return true;

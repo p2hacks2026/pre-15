@@ -9,8 +9,7 @@ public sealed class SpeechVocabularyRegistry
     private readonly HashSet<string> _keywords = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, string> _names = new();
 
-    public static string Normalize(string word) =>
-        new string((word ?? "").Where(c => !char.IsWhiteSpace(c) && c != '！' && c != '!').ToArray());
+    public static string Normalize(string word) => SpeechText.Normalize(word);
 
     public static bool IsPlayerName(string name) =>
         !string.IsNullOrEmpty(name) && name.Length <= MaxPlayerNameLength &&
@@ -26,10 +25,21 @@ public sealed class SpeechVocabularyRegistry
 
     public bool CanSetPlayerName(ulong clientId, string name, out string error)
     {
-        if (!IsPlayerName(name)) { error = "名前はひらがな1～4文字で入力してください。"; return false; }
-        if (_keywords.Contains(name)) { error = "既存のキーワードと重複しています。"; return false; }
+        if (!IsPlayerName(name))
+        {
+            error = "名前はひらがな1～4文字で入力してください。";
+            return false;
+        }
+        if (_keywords.Contains(name))
+        {
+            error = "既存のキーワードと重複しています。";
+            return false;
+        }
         if (_names.Any(pair => pair.Key != clientId && pair.Value == name))
-        { error = "他の参加者が使用している名前です。"; return false; }
+        {
+            error = "他の参加者が使用している名前です。";
+            return false;
+        }
         error = "";
         return true;
     }
