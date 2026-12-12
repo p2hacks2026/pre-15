@@ -20,6 +20,9 @@ public class ResultScreen : MonoBehaviour
     [SerializeField] private Sprite _successSprite;
     [SerializeField] private Sprite _failureSprite;
     private OnlineRoomUI _online;
+    private CanvasGroup _presentationGroup;
+    private RectTransform _presentationContent;
+    private Vector3 _presentationBaseScale = Vector3.one;
 
     private void Start()
     {
@@ -103,6 +106,54 @@ public class ResultScreen : MonoBehaviour
             _styledResultText.text = cleared ? "脱出成功" : "脱出失敗";
             _styledResultText.color = cleared ? new Color(0.45f, 0.95f, 0.92f) : new Color(1f, 0.37f, 0.43f);
         }
+    }
+
+    // 下地とカードの座標系を維持したまま、プレイ中だけアニメーション用の親を作る。
+    // 既存Prefabのレイアウト・ボタン・画像参照を変更しない。
+    private bool EnsurePresentationContent()
+    {
+        if (_presentationGroup != null) return true;
+        if (_panel == null || !(_panel.transform is RectTransform panelRect)) return false;
+        Transform matte = panelRect.Find("UI206OuterMatte");
+        if (matte == null) return false;
+        var children = new System.Collections.Generic.List<RectTransform>();
+        for (int i = 0; i < panelRect.childCount; i++)
+        {
+            Transform child = panelRect.GetChild(i);
+            if (child != matte && child is RectTransform rect) children.Add(rect);
+        }
+        var content = new GameObject("PresentationContent", typeof(RectTransform), typeof(CanvasGroup));
+        content.layer = _panel.layer;
+        _presentationContent = content.GetComponent<RectTransform>();
+        _presentationContent.SetParent(panelRect, false);
+        _presentationContent.anchorMin = Vector2.zero;
+        _presentationContent.anchorMax = Vector2.one;
+        _presentationContent.pivot = panelRect.pivot;
+        _presentationContent.offsetMin = Vector2.zero;
+        _presentationContent.offsetMax = Vector2.zero;
+        _presentationContent.localScale = Vector3.one;
+        _presentationBaseScale = _presentationContent.localScale;
+        foreach (RectTransform child in children) child.SetParent(_presentationContent, false);
+        _presentationGroup = content.GetComponent<CanvasGroup>();
+        return true;
+    }
+
+    public void SetPresentation(float panelAlpha, float panelScale, bool canInteract)
+    {
+        if (!EnsurePresentationContent()) return;
+        _presentationGroup.alpha = Mathf.Clamp01(panelAlpha);
+        _presentationGroup.interactable = canInteract;
+        _presentationGroup.blocksRaycasts = canInteract;
+        _presentationContent.localScale = _presentationBaseScale * Mathf.Max(0.01f, panelScale);
+    }
+
+    public void ResetPresentation()
+    {
+        if (_presentationGroup == null) return;
+        _presentationGroup.alpha = 1f;
+        _presentationGroup.interactable = true;
+        _presentationGroup.blocksRaycasts = true;
+        _presentationContent.localScale = _presentationBaseScale;
     }
 
     private void SetPanelActive(bool isActive)

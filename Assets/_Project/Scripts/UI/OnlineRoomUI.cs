@@ -13,6 +13,10 @@ public sealed class OnlineRoomUI : MonoBehaviour
     [SerializeField] private RoomWaitingScreen _waiting;
     [SerializeField] private ResultScreen _result;
     [SerializeField] private SettingsScreen _settings;
+    [SerializeField] private GameEndPresentation _endPresentation;
+
+    private bool IsResultOperationAllowed => _endPresentation == null ||
+        !_endPresentation.isActiveAndEnabled || _endPresentation.IsCompleted;
 
     private bool _isConfigured;
     private bool _isOperationRunning;
@@ -107,7 +111,8 @@ public sealed class OnlineRoomUI : MonoBehaviour
 
     public void RestartGame()
     {
-        if (!_isConfigured || IsBusy || !HasLiveRoom || !_network.CanRestart) return;
+        if (!_isConfigured || IsBusy || !HasLiveRoom || !_network.CanRestart ||
+            !IsResultOperationAllowed) return;
         _ = RunOperationAsync(() =>
         {
             if (!_game.TryRestart())
@@ -118,8 +123,8 @@ public sealed class OnlineRoomUI : MonoBehaviour
 
     public Task ReturnToTitleAsync()
     {
-        if (!_isConfigured || IsBusy || !HasLiveRoom || !_network.CanRestart)
-            return Task.CompletedTask;
+        if (!_isConfigured || IsBusy || !HasLiveRoom || !_network.CanRestart ||
+            !IsResultOperationAllowed) return Task.CompletedTask;
         return RunOperationAsync(async () =>
         {
             if (!await _game.TryReturnToTitleAsync() && this != null)
@@ -201,10 +206,28 @@ public sealed class OnlineRoomUI : MonoBehaviour
             RefreshRunMotion();
         }
 
-        _result.RefreshOnline(isFinished,
-            _game.State == RunnerGameSync.Phase.Cleared ? GameState.Cleared : GameState.Failed,
-            hasLiveRoom && _network.IsHost, !IsBusy && _network.CanRestart, CanLeave, status);
+        RefreshEndResult(hasLiveRoom, isFinished, hasLiveRoom && _network.IsHost, status);
     }
+    private void RefreshEndResult(bool isActive, bool isFinished, bool isHost, string status)
+    {
+        bool hasPresentation = _endPresentation != null && _endPresentation.isActiveAndEnabled;
+        if (hasPresentation) _endPresentation.Refresh(isActive, _game.RoundId, _game.State);
+        bool showResult = isActive && isFinished &&
+            (!hasPresentation || _endPresentation.IsResultVisible);
+        bool canInteract = !hasPresentation || _endPresentation.IsCompleted;
+        // 表示するフレームの前に透明度を設定し、リザルトの一瞬の表示を防ぐ。
+        if (hasPresentation && showResult)
+            _result.SetPresentation(_endPresentation.PanelAlpha, _endPresentation.PanelScale, canInteract);
+        _result.RefreshOnline(showResult,
+            _game.State == RunnerGameSync.Phase.Cleared ? GameState.Cleared : GameState.Failed,
+            isHost, canInteract && !IsBusy && _network.CanRestart, canInteract && CanLeave, status);
+    }
+
+    private void OnDisable()
+    {
+        if (_endPresentation != null) _endPresentation.ResetPresentation();
+    }
+
 #if UNITY_EDITOR
     // ソロのロビーと結果表示にも既存の画面を使う。タイトルからRelayへ接続させない。
     private void RefreshSoloScreens()
@@ -224,9 +247,7 @@ public sealed class OnlineRoomUI : MonoBehaviour
             RefreshRuleSettings();
             RefreshRunMotion();
         }
-        _result.RefreshOnline(isFinished,
-            _game.State == RunnerGameSync.Phase.Cleared ? GameState.Cleared : GameState.Failed,
-            true, !IsBusy && _network.CanRestart, CanLeave, status);
+        RefreshEndResult(_network.IsConnected && !_network.IsEnding, isFinished, true, status);
     }
 #endif
 }

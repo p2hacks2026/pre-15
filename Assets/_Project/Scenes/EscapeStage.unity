@@ -2043,6 +2043,7 @@ MonoBehaviour:
   _waiting: {fileID: 708391289}
   _result: {fileID: 1100994157}
   _settings: {fileID: 1582323657}
+  _endPresentation: {fileID: 1506671806}
 --- !u!1001 &578920419
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -2115,6 +2116,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c852125c223d87e4da642ae6ce6685fc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ChaserMonster
+--- !u!114 &578920421 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 2635896500294483548, guid: 478d4d76383108d449a98c069120daa7, type: 3}
+  m_PrefabInstance: {fileID: 578920419}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 786ce1b602ca02544b3ac0112532fa8d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ChaserAnimation
 --- !u!1 &648021811
 GameObject:
   m_ObjectHideFlags: 0
@@ -2810,6 +2822,8 @@ MonoBehaviour:
   _train: {fileID: 409158921}
   _goalDoor: {fileID: 951385633}
   _goalStopDistance: 2
+  _openingResumeProgress: 0.3
+  _openingPassageMargin: 0.5
 --- !u!4 &809962050
 Transform:
   m_ObjectHideFlags: 0
@@ -5139,6 +5153,75 @@ MonoBehaviour:
   m_EffectColor: {r: 0.44, g: 0.65, b: 0.72, a: 1}
   m_EffectDistance: {x: 2, y: -2}
   m_UseGraphicAlpha: 1
+--- !u!1 &1506671805
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1506671807}
+  - component: {fileID: 1506671806}
+  m_Layer: 0
+  m_Name: GameEndPresentation
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1506671806
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1506671805}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 784d41b08b4650a47824358fcf2e4426, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameEndPresentation
+  _chaser: {fileID: 578920420}
+  _chaserAnimation: {fileID: 578920421}
+  _exitPoint: {fileID: 809962049}
+  _camera: {fileID: 114702847}
+  _result: {fileID: 1100994157}
+  _playerEscapeDistance: 8
+  _playerEscapeSeconds: 1
+  _chaserVisibleApproachSeconds: 2
+  _chaserEnteredApproachSeconds: 3
+  _chaserOffscreenSpeed: 6
+  _chaserEscapeSpeedRatio: 0.35
+  _doorCloseApproachDistance: 3
+  _attackWait: 0.25
+  _fadeAtAttackProgress: 0.85
+  _attackTimeout: 8
+  _attackLookOffset: {x: 1, y: 0.2, z: 0}
+  _attackCameraOffset: {x: 1.2, y: 0.5, z: -8}
+  _successDoorGap: 1
+  _fadeSeconds: 0.2
+  _matteSeconds: 0.15
+  _failureFadeSeconds: 0.75
+  _successFadeSeconds: 0.12
+  _successScaleSeconds: 0.42
+  _successStartScale: 0.88
+  _successPeakScale: 1.055
+--- !u!4 &1506671807
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1506671805}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1565770669
 GameObject:
   m_ObjectHideFlags: 0
@@ -7197,3 +7280,4 @@ SceneRoots:
   - {fileID: 1582323656}
   - {fileID: 54906662}
   - {fileID: 1715664475}
+  - {fileID: 1506671807}
