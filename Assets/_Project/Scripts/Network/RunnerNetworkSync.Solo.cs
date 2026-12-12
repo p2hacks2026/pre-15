@@ -160,13 +160,14 @@ public sealed partial class RunnerNetworkSync
     {
         if (!_isConfigured || !_hasConnection || _isEnding) return;
         CheckSoloPauseKey();
+        TryCompleteVoiceStart();
         if (IsPlaying)
         {
             _voiceSync.TickHost(_voiceSync.LeaderTrackPosition);
             _gameSync.TickHost();
         }
         if (_hasPendingSnapshot || Time.unscaledTime >= _nextSendTime) UpdateSoloSnapshot();
-        _voiceSync.UpdateListening(IsPlaying && _soloMicrophone);
+        _voiceSync.UpdateListening(CanAcceptVoiceInput && _soloMicrophone);
         TickLoud();
     }
 
@@ -260,7 +261,7 @@ public sealed partial class RunnerNetworkSync
 
     /// <summary>実マイクと同じ発話番号・ホスト判定の入口を使う。</summary>
     public bool TrySubmitSoloUtterance(string word, float passion = 1f) =>
-        IsSoloMode && _hasConnection && IsPlaying && !_isStarting &&
+        IsSoloMode && _hasConnection && CanAcceptVoiceInput && !_isStarting &&
         _voiceSync.SubmitLocalUtterance(word, passion);
 
     public void SetSoloMicrophone(bool enabled)
@@ -269,7 +270,7 @@ public sealed partial class RunnerNetworkSync
         _soloMicrophone = enabled;
         if (_voiceSync == null) return;
         if (!enabled) _voiceSync.CancelWarmUp();
-        _voiceSync.UpdateListening(IsPlaying && enabled);
+        _voiceSync.UpdateListening(CanAcceptVoiceInput && enabled);
     }
 
     /// <summary>一時停止と再開を切り替える。開始準備中・終了後は操作しない。</summary>
