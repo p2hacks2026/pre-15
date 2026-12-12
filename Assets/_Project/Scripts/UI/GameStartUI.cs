@@ -49,12 +49,24 @@ public sealed class GameStartUI : MonoBehaviour
         SetVisible(_promptPanel, isAwaiting);
         SetVisible(_promptFrame, isAwaiting);
 
+        var members = isAwaiting ? _network.JoinedMembers : null;
+
         for (int i = 0; i < _voiceIndicators.Length; i++)
         {
-            SetVisible(
-                _voiceIndicators[i],
-                isAwaiting && i < _network.PlayerCount
-            );
+            Image indicator = _voiceIndicators[i];
+
+            bool visible = isAwaiting && i < members.Count;
+
+            SetVisible(indicator, visible);
+
+            if (!visible || indicator == null)
+                continue;
+
+            var member = members[i];
+
+            indicator.color = _network.HasSpokenStartVoice(member.ClientId)
+                ? member.Color
+                : new Color32(119, 119, 119, 255);
         }
 
         if (isAwaiting)
