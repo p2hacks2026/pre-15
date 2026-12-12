@@ -34,7 +34,11 @@ namespace Pre15.Editor
             {
                 if (AssetDatabase.LoadMainAssetAtPath(SandboxScene) != null ||
                     AssetDatabase.IsValidFolder(SandboxPrefabs))
-                    throw new InvalidOperationException("検証環境が既に存在します。既存ファイルは上書きしません。");
+                    throw new InvalidOperationException(
+                        "検証環境または作成途中のファイルが既に存在します。上書きしません。\n" +
+                        "作成失敗後に再実行する場合は、本番シーンを開き、Projectウィンドウで " +
+                        SandboxScene + " と " + SandboxPrefabs +
+                        " のうち存在する生成物のみを削除してください。Editorフォルダは残してください。");
 
                 if (!EditorUtility.DisplayDialog("UI検証環境の作成",
                     "本番シーンと5つのUI Prefabを検証用に複製します。現在のシーンは保存してください。",
@@ -42,6 +46,10 @@ namespace Pre15.Editor
                 if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
                 RequireSavedScenes();
                 RequirePrefabs(ProductionPrefabs);
+                // 元Prefabの名前検査を先に行い、失敗時に複製を残さない。
+                foreach (string name in PrefabNames)
+                    RequireUniqueSiblingNames(AssetDatabase.LoadAssetAtPath<GameObject>(
+                        PrefabPath(ProductionPrefabs, name)));
                 if (!AssetDatabase.IsValidFolder(SandboxRoot))
                     throw new InvalidOperationException("検証用フォルダが見つかりません。");
 
@@ -74,22 +82,58 @@ namespace Pre15.Editor
                     if (!instances.Any(go => PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go) == source))
                         throw new InvalidOperationException("対象Prefabのシーン内インスタンスが見つかりません: " + source);
 
-                foreach (var instance in instances) RequireUniqueSiblingNames(instance);
-                var settings = new PrefabReplacingSettings
+                // シーン側の追加オブジェクトも含め、置換前の階層・コンポーネント・参照を記録する。
+                var hierarchy = instances.SelectMany(go => go.GetComponentsInChildren<Transform>(true))
+                    .ToDictionary(t => t, t => (parent: t.parent, name: t.name, sibling: t.GetSiblingIndex()));
+                var components = instances.SelectMany(go => go.GetComponentsInChildren<Component>(true))
+                    .Where(c => c != null).ToArray();
+                var references = CaptureSceneReferences(scene);
+                var renamed = new Dictionary<GameObject, string>();
+                try
                 {
-                    objectMatchMode = ObjectMatchMode.ByHierarchy,
-                    prefabOverridesOptions = PrefabOverridesOptions.KeepAllPossibleOverrides,
-                    changeRootNameToAssetName = false
-                };
-                foreach (var instance in instances)
-                {
-                    string source = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(instance);
-                    PrefabUtility.ReplacePrefabAssetOfPrefabInstance(
-                        instance, replacements[source], settings, InteractionMode.UserAction);
-                    if (PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(instance) !=
-                        AssetDatabase.GetAssetPath(replacements[source]))
-                        throw new InvalidOperationException("参照の差し替えに失敗: " + source);
+                    // Prefab本体の同名は従来どおり中断。シーン追加の同名のみ一時的に解消する。
+                    foreach (var instance in instances)
+                    {
+                        TemporarilyRenameAddedDuplicates(instance, renamed);
+                        RequireUniqueSiblingNames(instance);
+                    }
+
+                    var settings = new PrefabReplacingSettings
+                    {
+                        objectMatchMode = ObjectMatchMode.ByHierarchy,
+                        prefabOverridesOptions = PrefabOverridesOptions.KeepAllPossibleOverrides,
+                        changeRootNameToAssetName = false
+                    };
+                    foreach (var instance in instances)
+                    {
+                        string source = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(instance);
+                        PrefabUtility.ReplacePrefabAssetOfPrefabInstance(
+                            instance, replacements[source], settings, InteractionMode.UserAction);
+                        if (PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(instance) !=
+                            AssetDatabase.GetAssetPath(replacements[source]))
+                            throw new InvalidOperationException("参照の差し替えに失敗: " + source);
+                    }
                 }
+                finally
+                {
+                    // 例外時も、残っているシーン追加オブジェクトの名前を元に戻す。
+                    foreach (var entry in renamed)
+                        if (entry.Key != null) entry.Key.name = entry.Value;
+                }
+
+                // 既存オブジェクトの消失・親子関係や参照の変化があれば保存しない。
+                foreach (var entry in hierarchy)
+                {
+                    if (entry.Key == null || entry.Key.parent != entry.Value.parent ||
+                        entry.Key.name != entry.Value.name ||
+                        entry.Key.GetSiblingIndex() != entry.Value.sibling)
+                        throw new InvalidOperationException("Prefab置換前後でUI階層が変化しました。検証シーンは保存しません: " +
+                            entry.Value.name);
+                }
+                if (components.Any(c => c == null))
+                    throw new InvalidOperationException("Prefab置換時に既存コンポーネントが失われました。検証シーンは保存しません。");
+                RequireSceneReferencesPreserved(references);
+                Debug.Log($"[UI216] シーン追加の同名オブジェクト {renamed.Count}件の名前を復元し、階層・参照を確認しました。");
 
                 // 保存後の依存関係を確認し、検証環境から本番UI Prefabを変更しないようにする。
                 SaveScene(scene);
@@ -396,6 +440,74 @@ namespace Pre15.Editor
             float x1 = points.Max(p => p.x) / Screen.width;
             float y1 = points.Max(p => p.y) / Screen.height;
             Debug.Log($"[UI216] {PathOf(rect)}: 画面比率 x={x0:F3}..{x1:F3}, y={y0:F3}..{y1:F3}", rect);
+        }
+
+        private static void TemporarilyRenameAddedDuplicates(GameObject root,
+            Dictionary<GameObject, string> renamed)
+        {
+            foreach (Transform parent in root.GetComponentsInChildren<Transform>(true))
+            {
+                var groups = parent.Cast<Transform>().GroupBy(child => child.name)
+                    .Where(group => group.Count() > 1).Select(group => group.ToArray()).ToArray();
+                foreach (var siblings in groups)
+                {
+                    // 元Prefabに対応するものが複数ある場合、名前では安全に照合できない。
+                    if (siblings.Count(child =>
+                        PrefabUtility.GetCorrespondingObjectFromSource(child.gameObject) != null) > 1)
+                        throw new InvalidOperationException("Prefab由来の同名オブジェクトがあります: " + PathOf(parent));
+                    foreach (Transform child in siblings)
+                    {
+                        GameObject go = child.gameObject;
+                        if (PrefabUtility.GetCorrespondingObjectFromSource(go) != null) continue;
+                        renamed.Add(go, go.name);
+                        // シーン内だけの一時名。元Prefabの名前や階層は変えない。
+                        go.name = "__UI216_Temporary_" + Guid.NewGuid().ToString("N");
+                    }
+                }
+            }
+        }
+
+        private static List<(Component owner, string path, UnityEngine.Object target)>
+            CaptureSceneReferences(Scene scene)
+        {
+            var references = new List<(Component owner, string path, UnityEngine.Object target)>();
+            foreach (GameObject root in scene.GetRootGameObjects())
+            foreach (Component component in root.GetComponentsInChildren<Component>(true))
+            {
+                if (component == null) continue;
+                using (var serialized = new SerializedObject(component))
+                {
+                    var property = serialized.GetIterator();
+                    while (property.NextVisible(true))
+                    {
+                        if (property.propertyType != SerializedPropertyType.ObjectReference) continue;
+                        var target = property.objectReferenceValue;
+                        // Prefabアセット自体への参照は置換で変化するため、シーン内参照だけを比較。
+                        if (target == null || EditorUtility.IsPersistent(target)) continue;
+                        if (target is GameObject || target is Component)
+                            references.Add((component, property.propertyPath, target));
+                    }
+                }
+            }
+            return references;
+        }
+
+        private static void RequireSceneReferencesPreserved(
+            List<(Component owner, string path, UnityEngine.Object target)> references)
+        {
+            foreach (var reference in references)
+            {
+                if (reference.owner == null || reference.target == null)
+                    throw new InvalidOperationException("Prefab置換でシーン内参照の対象が失われました: " + reference.path);
+                using (var serialized = new SerializedObject(reference.owner))
+                {
+                    var property = serialized.FindProperty(reference.path);
+                    if (property == null || property.propertyType != SerializedPropertyType.ObjectReference ||
+                        property.objectReferenceValue != reference.target)
+                        throw new InvalidOperationException("Prefab置換でシーン内参照が変化しました: " +
+                            PathOf(reference.owner.transform) + " / " + reference.path);
+                }
+            }
         }
 
         private static void RequireUniqueSiblingNames(GameObject root)
