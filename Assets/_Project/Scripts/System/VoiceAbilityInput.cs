@@ -29,6 +29,7 @@ public class VoiceAbilityInput : MonoBehaviour
     private float? _rangeMinOverride;
     private float? _rangeMaxOverride;
     private float? _thresholdOverride;
+    private ulong _recognitionSequence;
 
     /// <summary>発話を1回聞き取るたびに認識結果を通知する。</summary>
     public event Action<VoiceHeard> Heard;
@@ -259,9 +260,11 @@ public class VoiceAbilityInput : MonoBehaviour
             Debug.LogWarning("[音声] " + message, this);
         }
 
-        while (_recognizer != null && _recognizer.TryDequeueUtterance(out string text, out var timing))
+        while (_recognizer != null && _recognizer.TryDequeueUtterance(out string text, out var timing, out var parts))
         {
-            if (timing.Session != 0 && timing.Session == VoskKeywordRecognizer.LatencySession && timing.PublishedTicks != 0)
+            ulong recognitionId = ++_recognitionSequence;
+            bool measure = timing.Session != 0 && timing.Session == VoskKeywordRecognizer.LatencySession && timing.PublishedTicks != 0;
+            if (measure)
             {
                 long now = Stopwatch.GetTimestamp();
                 double mainMs = VoskKeywordRecognizer.Milliseconds(now - timing.PublishedTicks);
@@ -271,9 +274,10 @@ public class VoiceAbilityInput : MonoBehaviour
                     $"capture={timing.CaptureMs:F1}ms queue={timing.QueueMs:F1}ms accept={timing.AcceptMs:F1}ms " +
                     $"final={timing.FinalMs:F1}ms main={mainMs:F1}ms peakCapture={timing.PeakCaptureMs:F1}ms " +
                     $"peakQueue={timing.PeakQueueMs:F1}ms peakBlocks={timing.PeakBlocks} " +
-                    $"end={(timing.NativeEnd ? "Vosk" : "Silence")} frame={Time.unscaledDeltaTime * 1000f:F1}ms", this);
+                    $"end={(timing.NativeEnd ? "Vosk" : "Silence")} frame={Time.unscaledDeltaTime * 1000f:F1}ms " +
+                    $"recognitionId={recognitionId} splitCount={parts?.Length ?? 0}", this);
             }
-            HandleUtterance(text);
+            HandleUtterance(text, parts, recognitionId, measure);
         }
     }
 
@@ -310,21 +314,50 @@ public class VoiceAbilityInput : MonoBehaviour
         using var profile = VoskKeywordRecognizer.IsLatencyMeasurementEnabled ? CaptureAndFeed.Auto() : default;
         if (_meter == null || _recognizer == null) return;
         _meter.Feed(samples);
-        _recognizer.Feed(samples, sampleRate, channels, _microphone.LastBlockEndTicks);
+        _recognizer.Feed(samples, sampleRate, channels, _microphone.LastBlockEndTicks, _meter.CurrentDbfs);
     }
 
-    private void HandleUtterance(string text)
+    private void HandleUtterance(string text, VoskKeywordRecognizer.UtterancePart[] parts,
+        ulong recognitionId, bool measure)
     {
+        if (_meter == null || _recognizer == null) return;
         if (!_meter.TakeUtterance(out float dbfs, out float delaySeconds))
         {
-            // 声量が取れなかった（取り出しの行き違いなど）ときは、直近の音量を使う。
+            // 単発・分離不能の場合は、従来と同じ音量取得とフォールバックを使う。
             dbfs = _meter.CurrentDbfs;
             delaySeconds = 0f;
         }
 
+        if (parts == null || parts.Length < 2)
+        {
+            NotifyUtterance(RemoveWhitespace(text), dbfs, delaySeconds, recognitionId, 1, 1, measure);
+            return;
+        }
+
+        VoskKeywordRecognizer source = _recognizer;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            // 通知の途中で認識器が停止・切り替えされた場合は残りを送らない。
+            if (_recognizer != source || !_isNetworkListening) break;
+            var part = parts[i];
+            float delay = (float)Math.Max(0.0, (Stopwatch.GetTimestamp() - part.EndTicks) /
+                (double)Stopwatch.Frequency);
+            NotifyUtterance(part.Text, part.Dbfs, delay, recognitionId, i + 1, parts.Length, measure);
+        }
+    }
+
+    private void NotifyUtterance(string word, float dbfs, float delaySeconds,
+        ulong recognitionId, int partIndex, int partCount, bool measure)
+    {
         float passion = Mathf.InverseLerp(VoiceRangeMinDbfs, VoiceRangeMaxDbfs, dbfs);
-        string keyword = RemoveWhitespace(text);
-        Heard?.Invoke(new VoiceHeard(keyword, dbfs, passion, delaySeconds));
+        var heard = Heard;
+        if (heard == null) return;
+        if (measure && VoskKeywordRecognizer.IsLatencyMeasurementEnabled)
+        {
+            Debug.Log(FormattableString.Invariant(
+                $"[音声遅延] 通知 word={word} recognitionId={recognitionId} partIndex={partIndex} partCount={partCount} dbfs={dbfs:F1} passion={passion:F3} partDelay={delaySeconds * 1000f:F1}ms"), this);
+        }
+        heard.Invoke(new VoiceHeard(word, dbfs, passion, delaySeconds));
     }
 
     private static string RemoveWhitespace(string text)

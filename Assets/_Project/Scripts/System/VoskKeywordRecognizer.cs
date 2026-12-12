@@ -10,7 +10,7 @@ using Stopwatch = System.Diagnostics.Stopwatch;
 
 /// <summary>
 /// 言葉の判定（ロジック）。Vosk を、与えられた言葉だけに限定して動かし、発話の終わりごとに認識した文を返す。
-/// 声量は知らない。認識は別スレッドで行い、結果はメインスレッドで取り出す。
+/// 連続した認識語の分離時は対応する音声区間の声量も求める。認識は別スレッドで行う。
 /// </summary>
 public class VoskKeywordRecognizer
 {
@@ -42,12 +42,66 @@ public class VoskKeywordRecognizer
     private const int VoskRate = 16000;
     private const int MaxQueuedBlocks = 500;
     private const string UnknownWord = "[unk]";
+    private const int MaxSegmentSamples = 15 * VoskRate;
+    private const int MaxSplitTokens = 128;
+    private const int MaxSplitParts = 16;
 
     [Serializable]
     private class RecognitionJson
     {
         public string text;
+        public RecognitionWord[] result;
     }
+
+    [Serializable]
+    private class RecognitionWord
+    {
+        public string word;
+        public float start;
+        public float end;
+    }
+
+    internal readonly struct UtterancePart
+    {
+        public readonly string Text;
+        public readonly float Dbfs;
+        public readonly long EndTicks;
+
+        public UtterancePart(string text, float dbfs, long endTicks)
+        {
+            Text = text;
+            Dbfs = dbfs;
+            EndTicks = endTicks;
+        }
+    }
+
+    private readonly struct AudioBlock
+    {
+        public readonly long Start;
+        public readonly long End;
+        public readonly long EndTicks;
+        public readonly float Dbfs;
+        public readonly bool IsVoiced;
+
+        public AudioBlock(long start, long end, long endTicks, float dbfs, bool isVoiced)
+        {
+            Start = start;
+            End = end;
+            EndTicks = endTicks;
+            Dbfs = dbfs;
+            IsVoiced = isVoiced;
+        }
+    }
+
+    // 認識スレッド専用。Voskの時刻は入力したサンプルの通算位置に対応する。
+    // 波形そのものは保存せず、20msごとの音量と録音時刻だけを保持する。
+    private readonly HashSet<string> _recognitionWords = new HashSet<string>(StringComparer.Ordinal);
+    private readonly Queue<AudioBlock> _segmentAudio = new Queue<AudioBlock>();
+    private long _segmentStartSample;
+    private long _segmentEndSample;
+    private bool _segmentHasGap;
+    private bool _canSplitWords;
+
 
     private readonly string _modelPath;
     private readonly string[] _words;
@@ -55,9 +109,11 @@ public class VoskKeywordRecognizer
     private readonly int _endSilenceSamples;
 
     // 音声と計測値を同じキューに入れ、結果との対応を保つ。
-    private readonly BlockingCollection<(short[] Pcm, long CaptureTicks, long EnqueueTicks, int Session)> _input =
-        new BlockingCollection<(short[], long, long, int)>(new ConcurrentQueue<(short[], long, long, int)>(), MaxQueuedBlocks);
-    private readonly ConcurrentQueue<(string Text, LatencySample Timing)> _utterances = new();
+    private readonly BlockingCollection<(short[] Pcm, long CaptureTicks, long EnqueueTicks, int Session,
+        float Dbfs, bool IsVoiced, int Generation, long Sequence)> _input =
+        new BlockingCollection<(short[], long, long, int, float, bool, int, long)>(
+            new ConcurrentQueue<(short[], long, long, int, float, bool, int, long)>(), MaxQueuedBlocks);
+    private readonly ConcurrentQueue<(string Text, LatencySample Timing, UtterancePart[] Parts, int Generation)> _utterances = new();
 
     internal struct LatencySample
     {
@@ -86,7 +142,8 @@ public class VoskKeywordRecognizer
     private volatile bool _isDisposed;
     private volatile bool _isReady;
     private volatile bool _isStopped;
-    private volatile bool _isDiscardRequested;
+    private int _captureGeneration;
+    private long _inputSequence;
     private bool _hasReportedOverflow;
 
     // 入力のリサンプル状態（メインスレッドだけが使う）
@@ -138,10 +195,15 @@ public class VoskKeywordRecognizer
     /// <summary>約20ms分の波形（マイクの形式のまま）を渡す。メインスレッドから呼ぶ。</summary>
     public void Feed(float[] samples, int sampleRate, int channels)
     {
-        Feed(samples, sampleRate, channels, IsLatencyMeasurementEnabled ? Stopwatch.GetTimestamp() : 0);
+        Feed(samples, sampleRate, channels, Stopwatch.GetTimestamp());
     }
 
     internal void Feed(float[] samples, int sampleRate, int channels, long captureTicks)
+    {
+        Feed(samples, sampleRate, channels, captureTicks, float.NaN);
+    }
+
+    internal void Feed(float[] samples, int sampleRate, int channels, long captureTicks, float dbfs)
     {
         int session = LatencySession;
         bool measure = session != 0 && captureTicks != 0;
@@ -157,10 +219,15 @@ public class VoskKeywordRecognizer
             return;
         }
 
+        if (float.IsNaN(dbfs) || float.IsInfinity(dbfs)) dbfs = ToDbfs(pcm);
+        bool isVoiced = dbfs >= _voiceThresholdDbfs;
+        long sequence = ++_inputSequence;
+        int generation = Volatile.Read(ref _captureGeneration);
         bool added;
         try
         {
-            added = _input.TryAdd((pcm, measure ? captureTicks : 0, measure ? Stopwatch.GetTimestamp() : 0, measure ? session : 0));
+            added = _input.TryAdd((pcm, captureTicks, measure ? Stopwatch.GetTimestamp() : 0,
+                measure ? session : 0, dbfs, isVoiced, generation, sequence));
         }
         catch (InvalidOperationException)
         {
@@ -182,8 +249,12 @@ public class VoskKeywordRecognizer
             return;
         }
 
-        _isDiscardRequested = true;
+        // 再取得前の認識結果が遅れて届いても、新しいマイクの発話として使わない。
+        Interlocked.Increment(ref _captureGeneration);
         while (_input.TryTake(out _))
+        {
+        }
+        while (_utterances.TryDequeue(out _))
         {
         }
     }
@@ -196,10 +267,23 @@ public class VoskKeywordRecognizer
 
     internal bool TryDequeueUtterance(out string text, out LatencySample timing)
     {
-        bool found = _utterances.TryDequeue(out var result);
-        text = result.Text;
-        timing = result.Timing;
-        return found;
+        return TryDequeueUtterance(out text, out timing, out _);
+    }
+
+    internal bool TryDequeueUtterance(out string text, out LatencySample timing, out UtterancePart[] parts)
+    {
+        while (_utterances.TryDequeue(out var result))
+        {
+            if (result.Generation != Volatile.Read(ref _captureGeneration)) continue;
+            text = result.Text;
+            timing = result.Timing;
+            parts = result.Parts;
+            return true;
+        }
+        text = null;
+        timing = default;
+        parts = null;
+        return false;
     }
 
     /// <summary>警告・エラーの文を1件取り出す。</summary>
@@ -254,8 +338,20 @@ public class VoskKeywordRecognizer
                 throw new InvalidOperationException("Vosk の認識器を作れません");
             }
 
+            try
+            {
+                VoskNative.vosk_recognizer_set_words(recognizer, 1);
+                _canSplitWords = true;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                _messages.Enqueue("Voskの単語時刻取得に対応していないため、連続発話を分離しません");
+            }
+
             _isReady = true;
             long processed = 0;
+            long lastSequence = 0;
+            int generation = 0;
             long lastVoice = -1;
             long lastVoiceTicks = 0;
             double peakQueueMs = 0;
@@ -264,18 +360,26 @@ public class VoskKeywordRecognizer
             int measurementSession = 0;
             foreach (var block in _input.GetConsumingEnumerable(_cancellation.Token))
             {
+                if (block.Generation != Volatile.Read(ref _captureGeneration)) continue;
                 short[] pcm = block.Pcm;
-                if (_isDiscardRequested)
+                if (generation != block.Generation)
                 {
-                    // 認識途中の内容を確定させて捨てる（結果は使わない）。
-                    _isDiscardRequested = false;
-                    VoskNative.vosk_recognizer_final_result(recognizer);
+                    // Voskは確定済みの音声も通算時刻に含める。履歴だけを次の区間へ進める。
+                    if (processed > _segmentStartSample)
+                        VoskNative.vosk_recognizer_final_result(recognizer);
+                    generation = block.Generation;
+                    ResetSegment(processed);
+                    lastSequence = 0;
                     lastVoice = -1;
                     lastVoiceTicks = 0;
                     peakQueueMs = 0;
                     peakCaptureMs = 0;
                     peakBlocks = 0;
                 }
+
+                if (lastSequence != 0 && block.Sequence != lastSequence + 1)
+                    _segmentHasGap = true;
+                lastSequence = block.Sequence;
 
                 int session = LatencySession;
                 bool measure = session != 0 && block.Session == session;
@@ -301,7 +405,10 @@ public class VoskKeywordRecognizer
                     peakBlocks = Math.Max(peakBlocks, _input.Count + 1);
                 }
 
+                long blockStart = processed;
                 processed += pcm.Length;
+                if (_canSplitWords)
+                    RememberAudio(blockStart, processed, block.CaptureTicks, block.Dbfs, block.IsVoiced);
                 if (ToDbfs(pcm) >= _voiceThresholdDbfs)
                 {
                     lastVoice = processed;
@@ -337,7 +444,8 @@ public class VoskKeywordRecognizer
                     } : default;
                     long finalStart = measure ? Stopwatch.GetTimestamp() : 0;
                     using (measure ? FinalizeAudio.Auto() : default(ProfilerMarker.AutoScope))
-                        Publish(VoskNative.vosk_recognizer_final_result(recognizer), timing, finalStart);
+                        Publish(VoskNative.vosk_recognizer_final_result(recognizer), timing, finalStart, generation);
+                    ResetSegment(processed);
                     lastVoice = -1;
                     lastVoiceTicks = 0;
                     peakQueueMs = 0;
@@ -373,7 +481,7 @@ public class VoskKeywordRecognizer
         }
     }
 
-    private void Publish(IntPtr resultPointer, LatencySample timing, long finalStart)
+    private void Publish(IntPtr resultPointer, LatencySample timing, long finalStart, int generation)
     {
         string json = resultPointer == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(resultPointer);
         if (string.IsNullOrEmpty(json))
@@ -385,6 +493,9 @@ public class VoskKeywordRecognizer
         string text = result?.text?.Trim() ?? "";
         // 声は出たが言葉が認識されなかった場合も、言葉不問の声量条件のために未知語として届ける。
         if (text.Length == 0) text = UnknownWord;
+        UtterancePart[] parts = null;
+        if (_canSplitWords) TrySplitUtterance(result, out parts);
+        if (generation != Volatile.Read(ref _captureGeneration)) return;
         {
             if (timing.Session != 0 && timing.Session == LatencySession)
             {
@@ -395,11 +506,143 @@ public class VoskKeywordRecognizer
             {
                 timing = default;
             }
-            _utterances.Enqueue((text, timing));
+            _utterances.Enqueue((text, timing, parts, generation));
         }
     }
 
-    /// <summary>限定する言葉から Vosk の文法（JSON）を作る。モデルの語彙にない言い方は警告して外す。</summary>
+    private void ResetSegment(long processed)
+    {
+        _segmentAudio.Clear();
+        _segmentStartSample = processed;
+        _segmentEndSample = processed;
+        _segmentHasGap = false;
+    }
+
+    private void RememberAudio(long start, long end, long endTicks, float dbfs, bool isVoiced)
+    {
+        _segmentEndSample = end;
+        _segmentAudio.Enqueue(new AudioBlock(start, end, endTicks, dbfs, isVoiced));
+        // 長時間声が途切れない場合にもメモリ使用量を制限する。
+        while (_segmentAudio.Count > 0 && _segmentAudio.Peek().End <= end - MaxSegmentSamples)
+            _segmentAudio.Dequeue();
+    }
+
+    /// <summary>登録語彙による分割が一意で、全語の個別の音量を取得できた場合だけ分離する。</summary>
+    private bool TrySplitUtterance(RecognitionJson result, out UtterancePart[] parts)
+    {
+        parts = null;
+        if (_segmentHasGap || result?.result == null) return false;
+        RecognitionWord[] tokens = result.result;
+        int count = tokens.Length;
+        if (count < 2 || count > MaxSplitTokens) return false;
+
+        string fullWord = RemoveIgnoredCharacters(result.text);
+        if (fullWord.Length == 0 || _recognitionWords.Contains(fullWord)) return false;
+
+        // 日本語の単語分割に対応しつつ、Voskが返した単語境界より細かくは分けない。
+        var words = new string[count];
+        var fullText = new System.Text.StringBuilder();
+        double previousEnd = -1;
+        for (int i = 0; i < count; i++)
+        {
+            RecognitionWord token = tokens[i];
+            if (token == null || string.IsNullOrEmpty(token.word) ||
+                token.word.Contains(UnknownWord) ||
+                float.IsNaN(token.start) || float.IsInfinity(token.start) ||
+                float.IsNaN(token.end) || float.IsInfinity(token.end) ||
+                token.start < 0f || token.end <= token.start || token.start < previousEnd)
+                return false;
+
+            words[i] = RemoveIgnoredCharacters(token.word);
+            if (words[i].Length == 0) return false;
+            fullText.Append(words[i]);
+            previousEnd = token.end;
+        }
+        if (!string.Equals(fullText.ToString(), fullWord, StringComparison.Ordinal)) return false;
+
+        // 末尾から分割方法を数える。2通り以上は曖昧として扱い、推測で選ばない。
+        var ways = new int[count + 1];
+        var next = new int[count];
+        ways[count] = 1;
+        for (int start = count - 1; start >= 0; start--)
+        {
+            var candidate = new System.Text.StringBuilder();
+            for (int end = start + 1; end <= count; end++)
+            {
+                candidate.Append(words[end - 1]);
+                if (ways[end] == 0 || !_recognitionWords.Contains(candidate.ToString())) continue;
+                next[start] = end;
+                ways[start] = Math.Min(2, ways[start] + ways[end]);
+                if (ways[start] > 1) break;
+            }
+        }
+        if (ways[0] != 1) return false;
+
+        var split = new List<UtterancePart>();
+        for (int start = 0; start < count;)
+        {
+            int end = next[start];
+            if (end <= start || split.Count >= MaxSplitParts ||
+                !TryMeasureSegment(tokens[start].start, tokens[end - 1].end, out float dbfs, out long endTicks))
+                return false;
+            if (split.Count > 0 && endTicks <= split[split.Count - 1].EndTicks) return false;
+
+            var word = new System.Text.StringBuilder();
+            for (int i = start; i < end; i++) word.Append(words[i]);
+            split.Add(new UtterancePart(word.ToString(), dbfs, endTicks));
+            start = end;
+        }
+        if (split.Count < 2) return false;
+        parts = split.ToArray();
+        return true;
+    }
+
+    /// <summary>元のマイクの音量を、認識語の区間に重なる音声ブロックで重み付けしてRMSを求める。</summary>
+    private bool TryMeasureSegment(double start, double end, out float dbfs, out long endTicks)
+    {
+        dbfs = -80f;
+        endTicks = 0;
+        // Voskの時刻は推定値なので、末尾のフレーム丸めだけ最大30ms許容する。
+        double startSample = start * VoskRate;
+        double endSample = end * VoskRate;
+        if (startSample < _segmentStartSample - 2 || endSample > _segmentEndSample + VoskRate * 0.03)
+            return false;
+        long first = Math.Max(_segmentStartSample, (long)Math.Round(startSample));
+        long last = Math.Min(_segmentEndSample, (long)Math.Round(endSample));
+        if (last <= first) return false;
+
+        long coveredUntil = first;
+        long voicedSamples = 0;
+        double energy = 0;
+        foreach (AudioBlock block in _segmentAudio)
+        {
+            if (block.End <= first) continue;
+            if (block.Start >= last) break;
+            long overlapStart = Math.Max(first, block.Start);
+            long overlapEnd = Math.Min(last, block.End);
+            if (overlapStart != coveredUntil || block.EndTicks <= 0) return false;
+            long length = overlapEnd - overlapStart;
+            coveredUntil = overlapEnd;
+            if (block.IsVoiced)
+            {
+                // VoiceMeterと同じく閾値以上のブロックの音量を使う。
+                energy += Math.Pow(10.0, block.Dbfs / 10.0) * length;
+                voicedSamples += length;
+            }
+            if (coveredUntil == last)
+            {
+                endTicks = block.EndTicks -
+                    (long)((block.End - last) * (double)Stopwatch.Frequency / VoskRate);
+                break;
+            }
+        }
+
+        // 未計測、欠落、閾値を超えた音声のない語では回数を推測して増やさない。
+        if (coveredUntil != last || voicedSamples == 0 || energy <= 0 || endTicks <= 0) return false;
+        dbfs = (float)Math.Max(-80.0, 10.0 * Math.Log10(energy / voicedSamples));
+        return !float.IsNaN(dbfs) && !float.IsInfinity(dbfs);
+    }
+
     /// <summary>認識時と同じ単語分割で、指定の語彙を使えるか検証する。</summary>
     public static bool CanRecognizePhrase(IntPtr model, string word)
     {
@@ -407,6 +650,7 @@ public class VoskKeywordRecognizer
         return model != IntPtr.Zero && normalized.Length != 0 && TokenizePhrase(model, normalized) != null;
     }
 
+    /// <summary>限定する言葉から Vosk の文法（JSON）を作る。モデルの語彙にない言い方は警告して外す。</summary>
     private string BuildGrammar(IntPtr model)
     {
         if (VoskNative.vosk_model_find_word(model, UnknownWord) <= 0)
@@ -425,6 +669,7 @@ public class VoskKeywordRecognizer
                 continue;
             }
 
+            _recognitionWords.Add(normalized);
             if (!phrases.Contains(tokenized))
             {
                 phrases.Add(tokenized);
