@@ -435,6 +435,8 @@ public sealed class GameEndPresentation : MonoBehaviour
             Enter(PresentationPhase.FadeOut);
             return;
         }
+        if (_resultState == GameState.Failed)
+            GameAudioDirector.Current?.PlayCue(GameAudioDirector.AudioCue.MonsterAttack);
         Enter(PresentationPhase.Attack);
     }
 

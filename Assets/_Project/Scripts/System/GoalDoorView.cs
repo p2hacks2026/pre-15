@@ -44,6 +44,7 @@ public sealed class GoalDoorView : MonoBehaviour
     private bool _isInitialized;
     private bool _isClosingPresentation;
     private float _closingProgress;
+    private int _lastAudioSpoken;
     public float OpenDuration => _openClip != null ? Mathf.Max(0.01f, _openClip.length) : 0.5f;
 
     private void Awake()
@@ -146,8 +147,14 @@ public sealed class GoalDoorView : MonoBehaviour
             Sample(_isClosingPresentation ? OpenDuration * (1f - _closingProgress) : _elapsed);
             if (next == ExitPoint.DoorPhase.Opening ||
                 (next == ExitPoint.DoorPhase.Open && previous == ExitPoint.DoorPhase.WaitingVoice))
+            {
                 _isCompletionPending = true;
+                GameAudioDirector.Current?.PlayCue(GameAudioDirector.AudioCue.DoorOpen);
+            }
         }
+        if (next == ExitPoint.DoorPhase.WaitingVoice && spoken > _lastAudioSpoken)
+            GameAudioDirector.Current?.PlayCue(GameAudioDirector.AudioCue.GimmickCondition);
+        _lastAudioSpoken = next == ExitPoint.DoorPhase.WaitingVoice ? spoken : 0;
         if (_label != null) _label.gameObject.SetActive(false);
         RefreshExitGlow();
     }
@@ -186,6 +193,7 @@ public sealed class GoalDoorView : MonoBehaviour
     {
         if (_isClosingPresentation) return;
         _isClosingPresentation = true;
+        GameAudioDirector.Current?.PlayCue(GameAudioDirector.AudioCue.DoorClose);
         SetClosingProgress(0f);
     }
 

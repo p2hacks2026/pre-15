@@ -31,11 +31,16 @@ public class ChaserCrisisView : MonoBehaviour
     [SerializeField, Min(0.1f)] private float _fadeSpeed = 3f;
 
     [Header("音（空なら鳴らさない）")]
+    [Tooltip("注意段階で鳴らす化け物の気配")]
+    [SerializeField] private AudioClip _noticeClip;
+    [SerializeField, Range(0f, 1f)] private float _noticeVolume = .18f;
     [Tooltip("警戒以上で鳴らすループの接近音")]
     [SerializeField] private AudioClip _approachClip;
+    [UnityEngine.Serialization.FormerlySerializedAs("_volume")]
+    [SerializeField, Range(0f, 1f)] private float _approachVolume = .35f;
     [Tooltip("危険で拍動に合わせて鳴らす心拍音")]
     [SerializeField] private AudioClip _heartbeatClip;
-    [SerializeField, Range(0f, 1f)] private float _volume = 0.6f;
+    [SerializeField, Range(0f, 1f)] private float _heartbeatVolume = .25f;
 
     private Image _leftEdge;
     private Image _fullEdge;
@@ -43,6 +48,8 @@ public class ChaserCrisisView : MonoBehaviour
     private float _pulsePhase;
     private int _lastBeat = -1;
     private SoundHandle _approachHandle;
+    private SoundHandle _heartbeatHandle;
+    private AudioClip _playingApproach;
     private bool _warned;
 
     private void Awake()
@@ -61,6 +68,7 @@ public class ChaserCrisisView : MonoBehaviour
     {
         if (!FindReferences())
         {
+            Clear();
             return;
         }
 
@@ -84,12 +92,14 @@ public class ChaserCrisisView : MonoBehaviour
         else
         {
             _lastBeat = -1;
+            _heartbeatHandle?.Stop();
+            _heartbeatHandle = null;
         }
 
         // 左は最低色で固定。全縁は最低色から最大色へ変わり、危険では最大色で拍動する。
         ApplyColor(_leftEdge, _minColor, left);
         ApplyColor(_fullEdge, Color.Lerp(_minColor, _maxColor, danger), full * pulse);
-        UpdateApproachSound(full);
+        UpdateApproachSound(left, full);
     }
 
     /// <summary>猶予を 0〜3 の目標段階にする。</summary>
@@ -119,25 +129,23 @@ public class ChaserCrisisView : MonoBehaviour
     {
         if (beat == _lastBeat) return;
         _lastBeat = beat;
-        if (_heartbeatClip != null && SoundPlayer.Instance != null)
-        {
-            SoundPlayer.Instance.PlaySe(_heartbeatClip, _volume * danger);
-        }
+        if (_heartbeatClip != null && (_heartbeatHandle == null || !_heartbeatHandle.IsPlaying))
+            _heartbeatHandle = SoundPlayer.Instance.PlayTrackedSe(_heartbeatClip, null, _heartbeatVolume * danger);
     }
 
-    private void UpdateApproachSound(float full)
+    private void UpdateApproachSound(float left, float full)
     {
-        bool want = full > 0.05f && _approachClip != null && SoundPlayer.Instance != null;
-        bool playing = _approachHandle != null && _approachHandle.IsPlaying;
-        if (want && !playing)
+        // 注意音と警戒音を排他的に再生し、二重ループにしない。
+        bool alert = full > .05f && _approachClip != null;
+        AudioClip desired = alert ? _approachClip : left > .05f ? _noticeClip : null;
+        if (desired != _playingApproach || desired == null)
         {
-            _approachHandle = SoundPlayer.Instance.PlayLoopSe(_approachClip, null, _volume * full);
-        }
-        else if (!want && playing)
-        {
-            _approachHandle.Stop();
+            _approachHandle?.Stop();
             _approachHandle = null;
+            _playingApproach = desired;
         }
+        if (desired != null && (_approachHandle == null || !_approachHandle.IsPlaying))
+            _approachHandle = SoundPlayer.Instance.PlayLoopSe(desired, null, alert ? _approachVolume : _noticeVolume);
     }
 
     private void Clear()
@@ -145,6 +153,9 @@ public class ChaserCrisisView : MonoBehaviour
         _level = 0f;
         _pulsePhase = 0f;
         _lastBeat = -1;
+        _heartbeatHandle?.Stop();
+        _heartbeatHandle = null;
+        _playingApproach = null;
         if (_approachHandle != null)
         {
             _approachHandle.Stop();

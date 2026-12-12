@@ -207,6 +207,7 @@ public sealed class OnlineRoomUI : MonoBehaviour
         }
 
         RefreshEndResult(hasLiveRoom, isFinished, hasLiveRoom && _network.IsHost, status);
+        RefreshAudio(hasRoom, hasLiveRoom);
     }
     private void RefreshEndResult(bool isActive, bool isFinished, bool isHost, string status)
     {
@@ -221,6 +222,27 @@ public sealed class OnlineRoomUI : MonoBehaviour
         _result.RefreshOnline(showResult,
             _game.State == RunnerGameSync.Phase.Cleared ? GameState.Cleared : GameState.Failed,
             isHost, canInteract && !IsBusy && _network.CanRestart, canInteract && CanLeave, status);
+    }
+
+    private void RefreshAudio(bool hasRoom, bool hasLiveRoom)
+    {
+        GameAudioDirector audio = GameAudioDirector.Current;
+        if (audio == null) return;
+        audio.SetRound(hasLiveRoom ? _game.RoundId : 0UL);
+        var phase = !hasRoom ? GameAudioDirector.AudioPhase.Title : GameAudioDirector.AudioPhase.Lobby;
+        if (hasLiveRoom)
+        {
+            bool showResult = _endPresentation == null || !_endPresentation.isActiveAndEnabled || _endPresentation.IsResultVisible;
+            phase = _game.State switch
+            {
+                RunnerGameSync.Phase.AwaitingVoice => GameAudioDirector.AudioPhase.AwaitingVoice,
+                RunnerGameSync.Phase.Playing => GameAudioDirector.AudioPhase.Playing,
+                RunnerGameSync.Phase.Cleared => showResult ? GameAudioDirector.AudioPhase.Cleared : GameAudioDirector.AudioPhase.Ending,
+                RunnerGameSync.Phase.Failed => showResult ? GameAudioDirector.AudioPhase.Failed : GameAudioDirector.AudioPhase.Ending,
+                _ => GameAudioDirector.AudioPhase.Lobby
+            };
+        }
+        audio.SetPhase(phase);
     }
 
     private void OnDisable()
@@ -249,6 +271,7 @@ public sealed class OnlineRoomUI : MonoBehaviour
             RefreshRunMotion();
         }
         RefreshEndResult(_network.IsConnected && !_network.IsEnding, isFinished, true, status);
+        RefreshAudio(_network.IsConnected, _network.IsConnected && !_network.IsEnding);
     }
 #endif
 }
