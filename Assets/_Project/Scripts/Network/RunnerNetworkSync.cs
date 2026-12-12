@@ -181,11 +181,11 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     public int PlayerCount => _members.Count;
     internal IReadOnlyCollection<ulong> GoalParticipants => _members.Keys;
 
-    internal bool TryProcessGoalWord(ulong clientId, string word, float passion, float threshold,
+    internal bool TryProcessGoalWord(ulong clientId, GimmickContext context,
         out RunnerVoiceFeedback.Kind result)
     {
         result = RunnerVoiceFeedback.Kind.NoTarget;
-        return _gameSync != null && _gameSync.TryProcessGoalWord(clientId, word, passion, threshold, _members.Keys, out result);
+        return _gameSync != null && _gameSync.TryProcessGoalWord(clientId, context, _members.Keys, out result);
     }
     public int ReadyCount => IsHost ? _readyClients.Count : 0;
     public ulong LocalClientId =>
@@ -1147,7 +1147,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             _voiceSync != null ? _voiceSync.GetProgress() : null,
             _gameSync != null ? _gameSync.MonsterArrivalTime : 0f, RuleSettings, (byte)StartVoiceCount, startVoiceMask,
             _gameSync != null ? _gameSync.GoalDoorState : (byte)0,
-            _gameSync != null ? (byte)Mathf.Min(_gameSync.GoalVoiceCount, _members.Count) : (byte)0);
+            _gameSync != null ? (byte)Mathf.Min(_gameSync.GoalVoiceCount, _members.Count) : (byte)0,
+            _gameSync != null ? (byte)(_gameSync.GoalVoiceMask & _colorSlots.Values.Aggregate(0, (mask, slot) => mask | (1 << slot))) : (byte)0);
     }
 
     // 同じラウンド内の先頭交代・突破だけをログ対象とする。

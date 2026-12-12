@@ -557,8 +557,10 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         }
         Gimmick gimmick = _slots.Select(slot => slot.Gimmick)
             .FirstOrDefault(item => item != null && item.IsWaiting && !item.IsResolved);
-        if (gimmick == null && _network.TryProcessGoalWord(clientId, word, passion,
-            _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f, out var goalResult))
+        float threshold = _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f;
+        var context = new GimmickContext(word, speaker, _leaderSwitch,
+            RunnerVoiceRequest.ClampPassion(passion), threshold);
+        if (gimmick == null && _network.TryProcessGoalWord(clientId, context, out var goalResult))
         {
             feedback = new RunnerVoiceFeedback(_network.RoundId, sequence, -1, goalResult);
             return goalResult == RunnerVoiceFeedback.Kind.Accepted || goalResult == RunnerVoiceFeedback.Kind.Completed;
@@ -571,9 +573,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             return false;
         }
         int progressVersion = gimmick.ProgressVersion;
-        float threshold = _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f;
-        bool resolved = gimmick.TryResolve(new GimmickContext(word, speaker, _leaderSwitch,
-            RunnerVoiceRequest.ClampPassion(passion), threshold), out bool accepted, out string reason);
+        bool resolved = gimmick.TryResolve(context, out bool accepted, out string reason);
         var result = resolved ? RunnerVoiceFeedback.Kind.Completed : accepted ? RunnerVoiceFeedback.Kind.Accepted :
             RunnerVoiceFeedback.ClassifyFailure(reason, passion * 100f >= threshold);
         feedback = new RunnerVoiceFeedback(_network.RoundId, sequence, gimmick.GimmickId, result);
