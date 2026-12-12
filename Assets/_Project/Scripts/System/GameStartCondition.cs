@@ -8,6 +8,8 @@ public sealed class GameStartCondition
     private readonly HashSet<ulong> _spoken = new();
 
     public int Count => _spoken.Count;
+    public bool HasSpoken(ulong clientId)
+    => _spoken.Contains(clientId);
 
     public bool TryAccept(ulong clientId, string word) =>
         string.Equals(SpeechVocabularyRegistry.Normalize(word), Word, StringComparison.Ordinal) &&
