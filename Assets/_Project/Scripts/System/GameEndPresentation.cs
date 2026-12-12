@@ -9,7 +9,7 @@ public sealed class GameEndPresentation : MonoBehaviour
 {
     private enum PresentationPhase
     {
-        Idle, PlayerEscape, ClosingDoor, ChaserApproach, PrepareAttack, Attack, FadeOut,
+        Idle, SuccessEscape, PrepareAttack, Attack, FadeOut,
         ResultMatte, ResultAnimation, Completed
     }
 
@@ -26,6 +26,10 @@ public sealed class GameEndPresentation : MonoBehaviour
     [SerializeField, Min(0.01f)] private float _chaserVisibleApproachSeconds = 2f;
     [SerializeField, Min(0.01f)] private float _chaserEnteredApproachSeconds = 3f;
     [SerializeField, Min(0.01f)] private float _chaserOffscreenSpeed = 6f;
+    [Tooltip("プレイヤーが退避中の画面内の怪物の相対速度")]
+    [SerializeField, Range(0.05f, 1f)] private float _chaserEscapeSpeedRatio = 0.35f;
+    [Tooltip("怪物が攻撃位置までこの距離に近づいたら閉鎖を開始する（m）")]
+    [SerializeField, Min(0f)] private float _doorCloseApproachDistance = 3f;
 
     [Header("攻撃とカメラ")]
     [SerializeField, Min(0f)] private float _attackWait = 0.25f;
@@ -59,6 +63,14 @@ public sealed class GameEndPresentation : MonoBehaviour
     private readonly List<RunnerMember> _escapingMembers = new List<RunnerMember>();
     private readonly Plane[] _approachFrustum = new Plane[6];
     private float _escapeWorldDistance;
+    private float _escapeElapsed;
+    private bool _isPlayerEscapeComplete;
+    private bool _isChaserApproachComplete;
+    private bool _hasVisibleApproachStarted;
+    private float _approachSlowSeconds;
+    private bool _hasDoorClosingStarted;
+    private bool _isDoorClosed;
+    private float _closingElapsed;
     private Vector3 _approachOrigin;
     private Quaternion _approachRotation;
     private float _approachDistance;
@@ -99,7 +111,12 @@ public sealed class GameEndPresentation : MonoBehaviour
         if (_camera != null)
             _camera.SetPresentationPose(_camera.transform.position, _camera.transform.rotation);
         _closingDoor = result == GameState.Cleared && _exitPoint != null ? _exitPoint.GoalDoor : null;
-        if (_closingDoor != null) BeginPlayerEscape();
+        if (_closingDoor != null)
+        {
+            BeginPlayerEscape();
+            BeginChaserApproach();
+            Enter(PresentationPhase.SuccessEscape);
+        }
         else PrepareAttack();
     }
 
@@ -116,9 +133,7 @@ public sealed class GameEndPresentation : MonoBehaviour
         _elapsed += deltaTime;
         switch (_phase)
         {
-            case PresentationPhase.PlayerEscape: UpdatePlayerEscape(deltaTime); break;
-            case PresentationPhase.ClosingDoor: UpdateDoorClosing(deltaTime); break;
-            case PresentationPhase.ChaserApproach: UpdateChaserApproach(deltaTime); break;
+            case PresentationPhase.SuccessEscape: UpdateSuccessPresentation(deltaTime); break;
             case PresentationPhase.PrepareAttack: UpdatePrepareAttack(); break;
             case PresentationPhase.Attack: UpdateAttack(deltaTime); break;
             case PresentationPhase.FadeOut: UpdateFade(deltaTime); break;
@@ -129,12 +144,28 @@ public sealed class GameEndPresentation : MonoBehaviour
         }
     }
 
+    private void UpdateSuccessPresentation(float deltaTime)
+    {
+        // 怪物の接近とプレイヤーの退避を同じフレームで進める。
+        // 画面進入時の退避残り時間を正しく取るため、先に怪物を更新する。
+        if (!_isChaserApproachComplete) UpdateChaserApproach(deltaTime);
+        if (!_isPlayerEscapeComplete) UpdatePlayerEscape(deltaTime);
+
+        if (_closingDoor == null) _isDoorClosed = true;
+        else if (!_hasDoorClosingStarted && CanBeginDoorClosing()) BeginDoorClosing();
+        else if (_hasDoorClosingStarted && !_isDoorClosed) UpdateDoorClosing(deltaTime);
+
+        // 到着だけ、閉鎖だけでは攻撃に移らない。
+        if (_isPlayerEscapeComplete && _isChaserApproachComplete && _isDoorClosed)
+            PrepareAttack();
+    }
+
     private void BeginPlayerEscape()
     {
         RunnerTrain train = FindAnyObjectByType<RunnerTrain>();
         if (train == null || train.gameObject.scene != gameObject.scene)
         {
-            BeginDoorClosing();
+            _isPlayerEscapeComplete = true;
             return;
         }
 
@@ -150,7 +181,7 @@ public sealed class GameEndPresentation : MonoBehaviour
         }
         if (_escapingMembers.Count == 0)
         {
-            BeginDoorClosing();
+            _isPlayerEscapeComplete = true;
             return;
         }
         float doorX = _closingDoor.transform.position.x;
@@ -163,12 +194,14 @@ public sealed class GameEndPresentation : MonoBehaviour
             RunnerAnimation animation = member.GetComponent<RunnerAnimation>();
             if (animation != null) animation.SetPresentationRunning(true);
         }
-        Enter(PresentationPhase.PlayerEscape);
+        _escapeElapsed = 0f;
     }
 
     private void UpdatePlayerEscape(float deltaTime)
     {
-        float progress = Mathf.Clamp01(_elapsed / Mathf.Max(0.01f, _playerEscapeSeconds));
+        float duration = Mathf.Max(0.01f, _playerEscapeSeconds);
+        _escapeElapsed = Mathf.Min(duration, _escapeElapsed + Mathf.Max(0f, deltaTime));
+        float progress = Mathf.Clamp01(_escapeElapsed / duration);
         foreach (RunnerMember member in _escapingMembers)
         {
             if (member == null || !member.gameObject.activeInHierarchy) continue;
@@ -184,22 +217,36 @@ public sealed class GameEndPresentation : MonoBehaviour
                 if (animation != null) animation.SetPresentationRunning(false);
             }
         }
-        if (progress >= 1f) BeginDoorClosing();
+        if (progress >= 1f) _isPlayerEscapeComplete = true;
+    }
+
+    private bool CanBeginDoorClosing()
+    {
+        if (!_isPlayerEscapeComplete || _closingDoor == null) return false;
+        if (_isChaserApproachComplete) return true;
+        // 距離が近づくか、閉鎖時間以内に到着する段階から扉を閉じる。
+        float remaining = Mathf.Max(0f, _approachDistance - _approachTravelled);
+        if (remaining <= Mathf.Max(0f, _doorCloseApproachDistance)) return true;
+        return _hasVisibleApproachStarted &&
+            _approachVisibleDuration - _approachVisibleElapsed <= _closingDoor.OpenDuration;
     }
 
     private void BeginDoorClosing()
     {
-        if (_closingDoor == null) { PrepareAttack(); return; }
+        if (_closingDoor == null) { _isDoorClosed = true; return; }
+        _hasDoorClosingStarted = true;
+        _closingElapsed = 0f;
         _closingDoor.BeginClosing();
-        Enter(PresentationPhase.ClosingDoor);
     }
 
     private void UpdateDoorClosing(float deltaTime)
     {
-        if (_closingDoor == null) { PrepareAttack(); return; }
-        float progress = Mathf.Clamp01(_elapsed / Mathf.Max(0.01f, _closingDoor.OpenDuration));
+        if (_closingDoor == null) { _isDoorClosed = true; return; }
+        float duration = Mathf.Max(0.01f, _closingDoor.OpenDuration);
+        _closingElapsed = Mathf.Min(duration, _closingElapsed + Mathf.Max(0f, deltaTime));
+        float progress = Mathf.Clamp01(_closingElapsed / duration);
         _closingDoor.SetClosingProgress(progress);
-        if (progress >= 1f) BeginChaserApproach();
+        if (progress >= 1f) _isDoorClosed = true;
     }
 
     private static Bounds GetModelBounds(GameObject model, Bounds fallback)
@@ -225,7 +272,7 @@ public sealed class GameEndPresentation : MonoBehaviour
     {
         if (_chaser == null || _closingDoor == null)
         {
-            PrepareAttack();
+            _isChaserApproachComplete = true;
             return;
         }
         _approachOrigin = _chaser.transform.position;
@@ -235,28 +282,30 @@ public sealed class GameEndPresentation : MonoBehaviour
         _approachDistance = Mathf.Max(0f, doorX - Mathf.Max(0f, _successDoorGap) - bounds.max.x);
         if (_approachDistance <= 0.001f)
         {
-            PrepareAttack();
+            _isChaserApproachComplete = true;
             return;
         }
 
         _approachTravelled = 0f;
         _approachVisibleElapsed = 0f;
         _approachEntryDistance = 0f;
-        _approachVisibleDuration = Mathf.Max(0.01f, _chaserVisibleApproachSeconds);
+        // 画面内から始まる場合は退避中も緩やかに進み、退避後に約2秒で到着する。
+        float escapeSeconds = _isPlayerEscapeComplete ? 0f : Mathf.Max(0.01f, _playerEscapeSeconds);
+        _approachVisibleDuration = Mathf.Max(0.01f, _chaserVisibleApproachSeconds) + escapeSeconds;
         Camera view = _camera != null ? _camera.GetComponent<Camera>() : null;
         if (view != null)
         {
             GeometryUtility.CalculateFrustumPlanes(view, _approachFrustum);
             if (!GeometryUtility.TestPlanesAABB(_approachFrustum, bounds))
             {
+                // 画面外からは、進入後の約3秒に退避中の減速も含める。
                 _approachVisibleDuration = Mathf.Max(0.01f, _chaserEnteredApproachSeconds);
                 if (TryGetEntryDistance(bounds, out float entry) && entry < _approachDistance)
                     _approachEntryDistance = entry;
             }
         }
 
-        // 位置を変更せず、画面外区間と画面内区間を連続した移動として開始する。
-        Enter(PresentationPhase.ChaserApproach);
+        // 現在位置を維持したまま、次のフレームから連続して移動する。
     }
 
     private bool TryGetEntryDistance(Bounds bounds, out float entry)
@@ -290,7 +339,7 @@ public sealed class GameEndPresentation : MonoBehaviour
         if (_chaser == null)
         {
             if (_chaserAnimation != null) _chaserAnimation.ClearPresentationWalkSpeed();
-            PrepareAttack();
+            _isChaserApproachComplete = true;
             return;
         }
 
@@ -307,8 +356,18 @@ public sealed class GameEndPresentation : MonoBehaviour
         }
         if (_approachTravelled >= _approachEntryDistance)
         {
+            if (!_hasVisibleApproachStarted)
+            {
+                _hasVisibleApproachStarted = true;
+                // 画面外から進入するフレームの端数も考慮し、進入時点の退避残り時間を記録する。
+                float untilEntry = Mathf.Max(0f, deltaTime - remainingTime);
+                _approachSlowSeconds = _isPlayerEscapeComplete ? 0f : Mathf.Clamp(
+                    Mathf.Max(0.01f, _playerEscapeSeconds) - _escapeElapsed - untilEntry,
+                    0f, _approachVisibleDuration);
+            }
             _approachVisibleElapsed = Mathf.Min(_approachVisibleDuration, _approachVisibleElapsed + remainingTime);
-            float t = Mathf.Clamp01(_approachVisibleElapsed / _approachVisibleDuration);
+            float weightedDuration = Mathf.Max(0.0001f, WeightedApproachTime(_approachVisibleDuration));
+            float t = Mathf.Clamp01(WeightedApproachTime(_approachVisibleElapsed) / weightedDuration);
             // 終盤15%で減速する。指定の到着時間は維持する。
             const float brake = 0.15f;
             float progress = t <= 1f - brake ? t :
@@ -327,7 +386,19 @@ public sealed class GameEndPresentation : MonoBehaviour
         }
         if (!arrived) return;
         if (_chaserAnimation != null) _chaserAnimation.ClearPresentationWalkSpeed();
-        PrepareAttack();
+        _isChaserApproachComplete = true;
+    }
+
+    // 退避中の速度を落とした分を後半に配分する。実時間での到着目標は維持する。
+    // 退避終了直前は速度を滑らかにつなぎ、接近の途中で停止しないようにする。
+    private float WeightedApproachTime(float seconds)
+    {
+        float slow = _approachSlowSeconds;
+        if (slow <= 0f) return seconds;
+        float ramp = Mathf.Min(0.25f, slow);
+        float rampElapsed = Mathf.Clamp(seconds - (slow - ramp), 0f, ramp);
+        float deficit = Mathf.Min(seconds, slow) - rampElapsed * rampElapsed / (2f * ramp);
+        return seconds - (1f - Mathf.Clamp(_chaserEscapeSpeedRatio, 0.05f, 1f)) * deficit;
     }
 
     private void PrepareAttack()
@@ -448,6 +519,14 @@ public sealed class GameEndPresentation : MonoBehaviour
         }
         _escapingMembers.Clear();
         _escapeWorldDistance = 0f;
+        _escapeElapsed = 0f;
+        _isPlayerEscapeComplete = false;
+        _isChaserApproachComplete = false;
+        _hasVisibleApproachStarted = false;
+        _approachSlowSeconds = 0f;
+        _hasDoorClosingStarted = false;
+        _isDoorClosed = false;
+        _closingElapsed = 0f;
         _approachDistance = 0f;
         _approachEntryDistance = 0f;
         _approachTravelled = 0f;

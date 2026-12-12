@@ -24,11 +24,13 @@ public sealed class GameEndPresentationSetup : EditorWindow
     {
         "_playerEscapeDistance", "_playerEscapeSeconds", "_chaserVisibleApproachSeconds",
         "_chaserEnteredApproachSeconds", "_chaserOffscreenSpeed",
+        "_chaserEscapeSpeedRatio", "_doorCloseApproachDistance",
         "_attackWait", "_fadeAtAttackProgress", "_attackTimeout", "_successDoorGap",
         "_fadeSeconds", "_matteSeconds", "_failureFadeSeconds", "_successFadeSeconds",
         "_successScaleSeconds", "_successStartScale", "_successPeakScale"
     };
     private static readonly string[] VectorSettings = { "_attackLookOffset", "_attackCameraOffset" };
+    private static readonly string[] ExitSettings = { "_openingResumeProgress", "_openingPassageMargin" };
     private static AnimationClip _selectedAttackClip;
     private static bool _forceSeparateAttackModel;
 
@@ -113,6 +115,7 @@ public sealed class GameEndPresentationSetup : EditorWindow
 
         var floats = new Dictionary<string, float>();
         var vectors = new Dictionary<string, Vector3>();
+        var exitFloats = new Dictionary<string, float>();
         AnimationClip clip;
         float attackSpeed;
         bool useSeparate;
@@ -122,6 +125,8 @@ public sealed class GameEndPresentationSetup : EditorWindow
             var presentation = new SerializedObject(FindOne<GameEndPresentation>(sandbox));
             foreach (string name in FloatSettings) floats[name] = Property(presentation, name).floatValue;
             foreach (string name in VectorSettings) vectors[name] = Property(presentation, name).vector3Value;
+            var exit = new SerializedObject(FindOne<ExitPoint>(sandbox));
+            foreach (string name in ExitSettings) exitFloats[name] = Property(exit, name).floatValue;
             var animation = new SerializedObject(FindOne<ChaserAnimation>(sandbox));
             clip = Property(animation, "_attackClip").objectReferenceValue as AnimationClip;
             attackSpeed = Property(animation, "_attackPlaybackSpeed").floatValue;
@@ -164,6 +169,9 @@ public sealed class GameEndPresentationSetup : EditorWindow
         foreach (var entry in floats) Property(data, entry.Key).floatValue = entry.Value;
         foreach (var entry in vectors) Property(data, entry.Key).vector3Value = entry.Value;
         data.ApplyModifiedProperties();
+        var exitData = new SerializedObject(FindOne<ExitPoint>(production));
+        foreach (var entry in exitFloats) Property(exitData, entry.Key).floatValue = entry.Value;
+        exitData.ApplyModifiedProperties();
         SaveScene(production);
         ValidateScene(production);
         Debug.Log("[#163] 本番に適用しました。EscapeStageで動作を再確認してください。");

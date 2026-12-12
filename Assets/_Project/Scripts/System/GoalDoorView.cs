@@ -142,7 +142,8 @@ public sealed class GoalDoorView : MonoBehaviour
             _isInitialized = true;
             _state = next;
             _elapsed = next == ExitPoint.DoorPhase.Open ? OpenDuration : 0f;
-            Sample(_elapsed);
+            // 閉鎖中の見た目を同期された開放状態で上書きしない。
+            Sample(_isClosingPresentation ? OpenDuration * (1f - _closingProgress) : _elapsed);
             if (next == ExitPoint.DoorPhase.Opening ||
                 (next == ExitPoint.DoorPhase.Open && previous == ExitPoint.DoorPhase.WaitingVoice))
                 _isCompletionPending = true;
@@ -183,6 +184,7 @@ public sealed class GoalDoorView : MonoBehaviour
     /// <summary>勝敗確定後の見た目だけを閉じる。同期済みの開放状態は変更しない。</summary>
     public void BeginClosing()
     {
+        if (_isClosingPresentation) return;
         _isClosingPresentation = true;
         SetClosingProgress(0f);
     }
