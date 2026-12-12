@@ -17,6 +17,7 @@ GameObject:
   - component: {fileID: 5988984221505486507}
   - component: {fileID: 1402770554118131225}
   - component: {fileID: 4114747984133521747}
+  - component: {fileID: 4784470066665232854}
   m_Layer: 0
   m_Name: Gimmick_Laser_224_29_ColorCommand_24
   m_TagString: Untagged
@@ -254,6 +255,64 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GimmickSequenceView
   _label: {fileID: 2202302924902144902}
+--- !u!114 &4784470066665232854
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 751038112284534740}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e1f03ab80f53c3544904e700b841aef8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GimmickPresentationEffect
+  _onWaiting:
+    _animator: {fileID: 0}
+    _trigger: 
+    _effectPrefab: {fileID: 0}
+    _effectTarget: {fileID: 0}
+    _soundClip: {fileID: 0}
+    _volume: 1
+    _isSpatial: 0
+    _isLoopSound: 0
+  _onProgressChanged:
+    _animator: {fileID: 0}
+    _trigger: 
+    _effectPrefab: {fileID: 8518514536812013523, guid: 80972370f35e64449876bb4b9b213534, type: 3}
+    _effectTarget: {fileID: 0}
+    _soundClip: {fileID: 0}
+    _volume: 1
+    _isSpatial: 0
+    _isLoopSound: 0
+  _onConditionCompleted:
+    _animator: {fileID: 0}
+    _trigger: 
+    _effectPrefab: {fileID: 9153588622629271969, guid: 50cd4885b64c1e644be7f3d25b3e4f8a, type: 3}
+    _effectTarget: {fileID: 0}
+    _soundClip: {fileID: 0}
+    _volume: 1
+    _isSpatial: 0
+    _isLoopSound: 0
+  _conditionNodeId: -1
+  _onResolved:
+    _animator: {fileID: 0}
+    _trigger: 
+    _effectPrefab: {fileID: 6761817746090363753, guid: 02d401b15df8d27429ddb43511b45c61, type: 3}
+    _effectTarget: {fileID: 0}
+    _soundClip: {fileID: 0}
+    _volume: 1
+    _isSpatial: 0
+    _isLoopSound: 0
+  _onReset:
+    _animator: {fileID: 0}
+    _trigger: 
+    _effectPrefab: {fileID: 0}
+    _effectTarget: {fileID: 0}
+    _soundClip: {fileID: 0}
+    _volume: 1
+    _isSpatial: 0
+    _isLoopSound: 0
 --- !u!1 &3527015998129540188
 GameObject:
   m_ObjectHideFlags: 0
