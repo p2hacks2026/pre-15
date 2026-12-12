@@ -36,6 +36,7 @@ public sealed class GimmickPanelView : MonoBehaviour
     private Image[] _countMarks;
     private Transform _peopleFrame;
     private Transform _countFrame;
+    private GimmickConditionExtras _extras;
     private static readonly Color Complete = Color.white;
     private static readonly Color Pending = new Color(0.28f, 0.30f, 0.33f);
 
@@ -45,6 +46,7 @@ public sealed class GimmickPanelView : MonoBehaviour
         {
             _peopleFrame = _panel.Find("LeftConditionFrame");
             _countFrame = _panel.Find("RightConditionFrame");
+            _extras = GimmickConditionExtras.Create(_panel, _conditionText);
             _panel.gameObject.SetActive(false);
         }
         // 既存の右上の！画像を回数表示として利用する。透明な親Imageは除外する。
@@ -67,6 +69,8 @@ public sealed class GimmickPanelView : MonoBehaviour
         if (_isComplete && Time.unscaledTime >= _completeUntil) Clear();
         if (!_isComplete && _current == null) Clear();
         if (_hasVolume && !_isComplete) RefreshVolume();
+        // 順序・分岐の手順と残り時間は、毎フレーム同期済みの進捗から更新する。
+        if (_extras != null && _current != null && !_isComplete) _extras.Tick(_current, DescribeColor);
     }
 
     public void Show(Gimmick gimmick, string conditionText, bool isWaiting)
@@ -89,6 +93,7 @@ public sealed class GimmickPanelView : MonoBehaviour
         if (_current != gimmick || gimmick == null || _panel == null || _isComplete) return;
         if (_network == null || !_network.IsPlaying) return;
         _isComplete = true;
+        if (_extras != null) _extras.Hide();
         _completeUntil = Time.unscaledTime + _completedSeconds;
         Place(true);
         // 最後に計測した声量を残す。成功を理由に声量を100%へ書き換えない。
@@ -113,6 +118,7 @@ public sealed class GimmickPanelView : MonoBehaviour
         _current = null;
         _isComplete = false;
         _hasVolume = false;
+        if (_extras != null) _extras.Hide();
         if (_panel != null && _panel.gameObject.activeSelf) _panel.gameObject.SetActive(false);
     }
 
@@ -131,14 +137,20 @@ public sealed class GimmickPanelView : MonoBehaviour
         string word = fallback ?? "";
         Color? speakerColor = null;
         bool simple = false;
-        if (gimmick.ConditionRoot is GimmickSpeechCondition speech && gimmick.GetConditionNodes().Count == 1)
+        // 複合条件では、いま必要な発話条件を大きく表示し、全体の手順は下の表示に任せる(#158)。
+        if (GimmickConditionExtras.FindCurrentLeaf(gimmick, out var speech, out var state, out _))
         {
             simple = true;
-            var progress = gimmick.GetNodeProgress();
-            var state = progress.Count > 0 ? progress[0] : default;
             required = speech.RequiredCount;
             current = state.Current;
             people = speech.HasPeopleCondition ? speech.RequiredPeople(gimmick.ParticipantCount) : 0;
+            if (speech is GimmickRoleCondition role)
+            {
+                people = role.MaxMembers > 1 ? role.MaxMembers : 0;
+                detail.Add(role.Role);
+            }
+            // 減少条件の達成度は、下の時間バーに「達成度」として出す。
+            if (speech is GimmickDecayCondition) required = 1;
             spoken = state.SpeakerCount;
             volume = speech.Volume;
             word = speech.Word.Length > 0 ? speech.Word : "発話";
@@ -146,6 +158,9 @@ public sealed class GimmickPanelView : MonoBehaviour
             {
                 speakerColor = speech.RequiredColor;
                 detail.Add(DescribeColor(speech.RequiredColor));
+                if (_extras != null && _extras.LocalColor.HasValue &&
+                    GimmickSpeechCondition.SameColor(speech.RequiredColor, _extras.LocalColor.Value))
+                    detail.Add("あなた");
             }
             else if (speech.Speaker != GimmickSpeechCondition.SpeakerMode.Any)
                 detail.Add(speech.SpeakerKey + (speech.Speaker == GimmickSpeechCondition.SpeakerMode.ExceptRole ? "以外" : ""));
@@ -174,7 +189,6 @@ public sealed class GimmickPanelView : MonoBehaviour
             }
         }
 
-        // 複合条件の詳細は既存テキストを維持する（#158で別途改善）。
         if (volume == VolumeRequirement.Loud) detail.Add("大声のみ");
         if (volume == VolumeRequirement.Normal) detail.Add("普通の声のみ");
         _hasVolume = volume != VolumeRequirement.Any;
