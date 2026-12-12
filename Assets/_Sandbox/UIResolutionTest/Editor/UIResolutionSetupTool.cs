@@ -25,8 +25,7 @@ namespace Pre15.Editor
         // 1920×1080の領域内で、左端の距離と右端のゴール表示を含めて中央に収める。
         private static readonly Vector2 ProgressTrackMin = new Vector2(390f / 1920f, 0.855f);
         private static readonly Vector2 ProgressTrackMax = new Vector2(1420f / 1920f, 0.88f);
-        private static readonly Vector2 ProgressBackgroundMin = new Vector2(0.15f, 0.76f);
-        private static readonly Vector2 ProgressBackgroundMax = new Vector2(0.85f, 0.985f);
+        private const string TeamMarkerPath = "Assets/_Project/Art/Sprites/UI/HUD/HUDTeamMarker.png";
         private static readonly Vector2 ApproachMin = new Vector2(0.57f, 0.555f);
         private static readonly Vector2 ApproachMax = new Vector2(0.87f, 0.765f);
         private static readonly Vector2 WaitingMin = new Vector2(0.32f, 0.505f);
@@ -364,22 +363,20 @@ namespace Pre15.Editor
             {
                 var track = progress.FindProperty("_track")?.objectReferenceValue as RectTransform;
                 var spriteProperty = progress.FindProperty("_teamPositionSprite");
-                var exclamation = gimmick.FindProperty("_exclamation")?.objectReferenceValue as Image;
                 var safeArea = track != null ? track.parent as RectTransform : null;
                 var background = safeArea != null
-                    ? safeArea.Find("TopReadability") as RectTransform : null;
-                Sprite mark = exclamation != null
-                    ? exclamation.GetComponentsInChildren<Image>(true)
-                        .Where(image => image != exclamation && image.sprite != null)
-                        .Select(image => image.sprite).FirstOrDefault()
-                    : null;
+                    ? safeArea.Find("TopReadability")?.GetComponent<Image>() : null;
+                // ギミックパネルの回数用画像ではなく、進行バー専用の素材を指定する。
+                Sprite mark = AssetDatabase.LoadAllAssetsAtPath(TeamMarkerPath)
+                    .OfType<Sprite>().SingleOrDefault();
                 if (track == null || safeArea == null || background == null || spriteProperty == null || mark == null)
-                    throw new InvalidOperationException("HUDの既存参照または！素材が不足しています: " + PathOf(view.transform));
+                    throw new InvalidOperationException("HUDの既存参照またはHUDTeamMarker素材が不足しています: " + PathOf(view.transform));
 
                 int changed = 0;
                 changed += SetHudSafeArea(safeArea, apply);
                 changed += SetHudRect(track, ProgressTrackMin, ProgressTrackMax, apply);
-                changed += SetHudRect(background, ProgressBackgroundMin, ProgressBackgroundMax, apply);
+                // 上部の背景画像だけを非表示にする。既存GameObjectや参照は削除しない。
+                changed += HideProgressBackground(background, apply);
                 if (spriteProperty.objectReferenceValue != mark)
                 {
                     changed++;
@@ -401,6 +398,20 @@ namespace Pre15.Editor
                     Debug.Log($"[UI216] HUDの余白・列マーカー・ギミック位置を変更: {changed}件", view);
                 return changed;
             }
+        }
+
+        private static int HideProgressBackground(Image background, bool apply)
+        {
+            if (!background.enabled) return 0;
+            if (apply)
+            {
+                Undo.RecordObject(background, "UI216 Hide Progress Background");
+                background.enabled = false;
+                EditorUtility.SetDirty(background);
+                if (PrefabUtility.IsPartOfPrefabInstance(background))
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(background);
+            }
+            return 1;
         }
 
         private static int SetHudSafeArea(RectTransform area, bool apply)
