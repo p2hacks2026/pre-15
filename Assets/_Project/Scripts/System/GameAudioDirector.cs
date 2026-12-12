@@ -22,7 +22,6 @@ public sealed class GameAudioDirector : MonoBehaviour
     [Header("参照")]
     [SerializeField] private RunnerNetworkSync _network;
     [SerializeField] private RunnerTrain _train;
-    [SerializeField] private ChaserMonster _chaser;
 
     [Header("BGM")]
     [SerializeField] private Cue _title = new Cue(.35f);
@@ -39,20 +38,19 @@ public sealed class GameAudioDirector : MonoBehaviour
     [SerializeField] private Cue _gimmickComplete = new Cue(.45f);
     [SerializeField] private Cue _passion = new Cue(.35f);
 
-    [Header("走行・環境")]
-    [SerializeField] private Cue _footstep = new Cue(.12f);
-    [SerializeField] private Cue _monsterFootstep = new Cue(.18f);
+    [Header("環境・パッション")]
     [SerializeField] private Cue _ambience = new Cue(.1f);
-    [SerializeField, Min(.1f)] private float _footstepInterval = .38f;
-    [SerializeField, Min(.1f)] private float _monsterFootstepInterval = .7f;
     [SerializeField, Min(.1f)] private float _passionInterval = 1.5f;
 
     [Header("終了演出")]
     [SerializeField] private Cue _doorOpen = new Cue(.5f);
     [SerializeField] private Cue _doorClose = new Cue(.5f);
     [SerializeField] private Cue _monsterAttack = new Cue(.5f);
+    [Tooltip("成功時のみ、攻撃音を再生する割合。1回目の衝撃音の終了位置に合わせる")]
+    [SerializeField, Range(.05f, 1f)] private float _successAttackFraction = .5f;
     [SerializeField] private Cue _clear = new Cue(.5f);
-    [SerializeField] private Cue _fail = new Cue(.5f);
+
+    public bool IsAttackSoundPlaying => _attackHandle != null && _attackHandle.IsPlaying;
 
     public static GameAudioDirector Current { get; private set; }
     private SoundPlayer _player;
@@ -62,18 +60,15 @@ public sealed class GameAudioDirector : MonoBehaviour
     private SoundHandle _ambienceHandle;
     private SoundHandle _resultHandle;
     private SoundHandle _feedbackHandle;
-    private SoundHandle _footstepHandle;
-    private SoundHandle _monsterFootstepHandle;
+    private SoundHandle _attackHandle;
+    private float _attackStopAt = float.PositiveInfinity;
     private AudioPhase _phase;
     private bool _hasPhase;
-    private bool _hasResultCuePlayed;
     private ulong _round;
     private RunnerMember _leader;
     private int _memberCount;
     private int _startCount;
     private int _loudCount;
-    private float _nextFootstep;
-    private float _nextMonsterFootstep;
     private float _nextPassion;
     private float _nextUiClick;
     private float _nextAmbienceAttempt;
@@ -94,7 +89,6 @@ public sealed class GameAudioDirector : MonoBehaviour
         _player = SoundPlayer.Instance;
         if (_network == null) _network = FindAnyObjectByType<RunnerNetworkSync>();
         if (_train == null) _train = FindAnyObjectByType<RunnerTrain>();
-        if (_chaser == null) _chaser = FindAnyObjectByType<ChaserMonster>();
         _voice = _network != null ? _network.GetComponent<RunnerVoiceSync>() : null;
         if (_voice != null) _voice.FeedbackReceived += OnVoiceFeedback;
         foreach (GameObject root in gameObject.scene.GetRootGameObjects())
@@ -119,18 +113,15 @@ public sealed class GameAudioDirector : MonoBehaviour
         if (_hasPhase && _phase == phase) return;
         bool hadPhase = _hasPhase;
         AudioPhase previous = _phase;
-        bool keepEndingSounds = hadPhase && previous == AudioPhase.Ending &&
-            (phase == AudioPhase.Cleared || phase == AudioPhase.Failed);
-        if (!keepEndingSounds) ResetRoundAudio();
+        ResetRoundAudio();
         _phase = phase;
         _hasPhase = true;
         if (phase == AudioPhase.Playing && hadPhase && previous == AudioPhase.AwaitingVoice)
             PlayCue(AudioCue.Start);
         if (phase == AudioPhase.Cleared || phase == AudioPhase.Failed)
         {
-            // 攻撃・閉鎖の音がまだ鳴っている場合は結果音と重ねない。
-            _resultHandle = null;
-            _hasResultCuePlayed = false;
+            // 結果画面への移行と同じフレームで成功音を鳴らす。失敗音は使用しない。
+            _resultHandle = phase == AudioPhase.Cleared ? PlaySound(_clear) : null;
         }
         SetAmbienceActive(phase == AudioPhase.Playing);
         RefreshMusic();
@@ -139,6 +130,8 @@ public sealed class GameAudioDirector : MonoBehaviour
     private void Update()
     {
         if (!_hasPhase) return;
+        if (IsAttackSoundPlaying && Time.unscaledTime >= _attackStopAt)
+            StopAttackSound();
         _sounds.RemoveAll(sound => sound == null || !sound.IsPlaying);
         if (_phase == AudioPhase.AwaitingVoice && _network != null)
         {
@@ -150,14 +143,7 @@ public sealed class GameAudioDirector : MonoBehaviour
         {
             TickLeader();
             TickPassion();
-            TickFootsteps();
             SetAmbienceActive(true);
-        }
-        if ((_phase == AudioPhase.Cleared || _phase == AudioPhase.Failed) &&
-            !_hasResultCuePlayed && _sounds.Count == 0)
-        {
-            _hasResultCuePlayed = true;
-            _resultHandle = PlaySound(_phase == AudioPhase.Cleared ? _clear : _fail);
         }
         // ミュート解除後も既存SoundPlayerでBGMを再開する。同一クリップは再起動しない。
         RefreshMusic();
@@ -189,8 +175,7 @@ public sealed class GameAudioDirector : MonoBehaviour
             AudioPhase.Title => _title,
             AudioPhase.Lobby => _lobby,
             AudioPhase.Playing => _escape,
-            AudioPhase.Cleared or AudioPhase.Failed => _hasResultCuePlayed &&
-                (_resultHandle == null || !_resultHandle.IsPlaying) ?
+            AudioPhase.Cleared or AudioPhase.Failed => (_resultHandle == null || !_resultHandle.IsPlaying) ?
                 (_result.Clip != null ? _result : _lobby) : null,
             _ => null
         };
@@ -206,10 +191,12 @@ public sealed class GameAudioDirector : MonoBehaviour
         bool awaiting = _phase == AudioPhase.AwaitingVoice;
         bool ending = _phase == AudioPhase.Ending;
         if (cue != AudioCue.UiClick && !playing && !awaiting && !ending) return;
-        if (cue == AudioCue.MonsterAttack || cue == AudioCue.DoorClose)
+        if (cue == AudioCue.MonsterAttack)
         {
-            if (!ending && !playing) return;
+            PlayAttackSound(false);
+            return;
         }
+        if (cue == AudioCue.DoorClose && !ending && !playing) return;
         Cue settings = FindCue(cue);
         if (settings == null || settings.Clip == null || settings.Volume <= 0f) return;
         if (cue == AudioCue.DoorOpen)
@@ -254,9 +241,26 @@ public sealed class GameAudioDirector : MonoBehaviour
         AudioCue.DoorClose => _doorClose,
         AudioCue.MonsterAttack => _monsterAttack,
         AudioCue.Clear => _clear,
-        AudioCue.Fail => _fail,
         _ => null
     };
+
+    /// <summary>成功時は指定割合で停止し、失敗時は音源を最後まで再生する。</summary>
+    public void PlayAttackSound(bool isSuccess)
+    {
+        if (!_hasPhase || (_phase != AudioPhase.Ending && _phase != AudioPhase.Playing)) return;
+        StopAttackSound();
+        _attackHandle = PlaySound(_monsterAttack);
+        if (isSuccess && IsAttackSoundPlaying && _monsterAttack.Clip != null)
+            _attackStopAt = Time.unscaledTime + _monsterAttack.Clip.length *
+                Mathf.Clamp(_successAttackFraction, .05f, 1f);
+    }
+
+    private void StopAttackSound()
+    {
+        _attackHandle?.Stop();
+        _attackHandle = null;
+        _attackStopAt = float.PositiveInfinity;
+    }
 
     private SoundHandle PlaySound(Cue cue)
     {
@@ -303,26 +307,6 @@ public sealed class GameAudioDirector : MonoBehaviour
         _loudCount = count;
     }
 
-    private void TickFootsteps()
-    {
-        float now = Time.unscaledTime;
-        // 隊列全体で一つの足音を共有して、4人分の過剰な重複を防ぐ。
-        if (_train != null && _train.Order.Count > 0 && !_train.IsStopped &&
-            !_train.IsAtEnd && _train.Speed > 0f && now >= _nextFootstep &&
-            (_footstepHandle == null || !_footstepHandle.IsPlaying))
-        {
-            _footstepHandle = PlaySound(_footstep);
-            _nextFootstep = now + Mathf.Max(.1f, _footstepInterval);
-        }
-        if (_chaser != null && !_chaser.HasCaught && !_chaser.IsOutsideScreen &&
-            _chaser.CurrentSpeed > .01f && now >= _nextMonsterFootstep &&
-            (_monsterFootstepHandle == null || !_monsterFootstepHandle.IsPlaying))
-        {
-            _monsterFootstepHandle = PlaySound(_monsterFootstep);
-            _nextMonsterFootstep = now + Mathf.Max(.1f, _monsterFootstepInterval);
-        }
-    }
-
     public void SetAmbienceActive(bool active)
     {
         if (!active)
@@ -344,13 +328,13 @@ public sealed class GameAudioDirector : MonoBehaviour
         foreach (SoundHandle sound in _sounds) sound?.Stop();
         _sounds.Clear();
         _pendingFeedback = null;
-        _feedbackHandle = _resultHandle = _footstepHandle = _monsterFootstepHandle = null;
-        _hasResultCuePlayed = false;
+        _feedbackHandle = _resultHandle = null;
+        StopAttackSound();
         _lastFeedbackAt = -10f;
         _lastFeedbackPriority = 0;
         _leader = null;
         _memberCount = _startCount = _loudCount = 0;
-        _nextFootstep = _nextMonsterFootstep = _nextPassion = _nextAmbienceAttempt = 0f;
+        _nextPassion = _nextAmbienceAttempt = 0f;
     }
 
     private void OnDisable()

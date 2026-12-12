@@ -40,7 +40,7 @@ public class ChaserCrisisView : MonoBehaviour
     [SerializeField, Range(0f, 1f)] private float _approachVolume = .35f;
     [Tooltip("危険で拍動に合わせて鳴らす心拍音")]
     [SerializeField] private AudioClip _heartbeatClip;
-    [SerializeField, Range(0f, 1f)] private float _heartbeatVolume = .25f;
+    [SerializeField, Range(0f, 1f)] private float _heartbeatVolume = .45f;
 
     private Image _leftEdge;
     private Image _fullEdge;

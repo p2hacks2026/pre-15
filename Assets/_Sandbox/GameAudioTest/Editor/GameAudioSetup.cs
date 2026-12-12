@@ -34,8 +34,7 @@ public sealed class GameAudioSetup : EditorWindow
     private bool _isScanned;
     private bool _overwriteExisting;
     private bool _isSoloSandbox = true;
-    private float _footstepInterval = .38f;
-    private float _monsterFootstepInterval = .7f;
+    private float _successAttackFraction = .5f;
     private float _passionInterval = 1.5f;
 
     [MenuItem("Tools/P2hacks/#160 Game Audio")]
@@ -55,17 +54,18 @@ public sealed class GameAudioSetup : EditorWindow
             new Entry("SE", "se_criteria", "SE_GimmickCondition_01", "_gimmickCondition", 0.4f),
             new Entry("SE", "se_gimmick", "SE_GimmickComplete_01", "_gimmickComplete", 0.45f),
             new Entry("SE", "se_passion", "SE_Passion_01", "_passion", 0.35f),
-            new Entry("SE", "SE_Footstep_01", "SE_Footstep_01", "_footstep", 0.12f),
-            new Entry("SE", "SE_MonsterFootstep_01", "SE_MonsterFootstep_01", "_monsterFootstep", 0.18f),
+            // 足音は使用しないが素材自体は保持する。
+            new Entry("SE", "SE_Footstep_01", "SE_Footstep_01", null),
+            new Entry("SE", "SE_MonsterFootstep_01", "SE_MonsterFootstep_01", null),
             new Entry("SE", "SE_LabAmbience_01", "SE_LabAmbience_01", "_ambience", 0.1f),
             new Entry("SE", "SE_MonsterNear_01", "SE_MonsterNear_01", "_noticeClip", 0.18f),
             new Entry("SE", "run_critical_no_laser", "SE_MonsterApproach_01", "_approachClip", 0.35f),
-            new Entry("SE", "se_heartbeat", "SE_Heartbeat_01", "_heartbeatClip", 0.25f),
+            new Entry("SE", "se_heartbeat", "SE_Heartbeat_01", "_heartbeatClip", 0.45f),
             new Entry("SE", "se_open_door", "SE_DoorOpen_01", "_doorOpen", 0.5f),
             new Entry("SE", "se_close_door", "SE_DoorClose_01", "_doorClose", 0.5f),
             new Entry("SE", "se_monster_attack", "SE_MonsterAttack_01", "_monsterAttack", 0.5f),
             new Entry("SE", "se_gameclear", "SE_Clear_01", "_clear", 0.5f),
-            new Entry("SE", "se_gameover", "SE_Fail_01", "_fail", 0.5f),
+            new Entry("SE", "se_gameover", "SE_Fail_01", null),
             // 同用途の旧素材は予備として保持し、二重に再生しない。
             new Entry("SE", "game_over", "SE_Fail_02", null),
             new Entry("BGM", "BGM_Result_01", "BGM_Result_01", "_result", 0.2f)
@@ -90,8 +90,7 @@ public sealed class GameAudioSetup : EditorWindow
             EditorGUILayout.EndScrollView();
             _overwriteExisting = EditorGUILayout.ToggleLeft("既存の素材・音量設定を上書きする", _overwriteExisting);
             _isSoloSandbox = EditorGUILayout.ToggleLeft("SandboxをSolo Modeにする", _isSoloSandbox);
-            _footstepInterval = EditorGUILayout.Slider("足音間隔", _footstepInterval, .1f, 2f);
-            _monsterFootstepInterval = EditorGUILayout.Slider("敵足音間隔", _monsterFootstepInterval, .1f, 3f);
+            _successAttackFraction = EditorGUILayout.Slider("成功時の攻撃音の再生割合", _successAttackFraction, .05f, 1f);
             _passionInterval = EditorGUILayout.Slider("パッション最小間隔", _passionInterval, .1f, 5f);
             if (GUILayout.Button("Read Sandbox Settings")) Run(ReadSandboxSettings);
             if (GUILayout.Button("Rename / Import Audio Assets")) Run(RenameAndImport);
@@ -191,8 +190,7 @@ public sealed class GameAudioSetup : EditorWindow
             entry.Clip = (AudioClip)ClipProperty(entry, audio, danger).objectReferenceValue;
             entry.Volume = VolumeProperty(entry, audio, danger).floatValue;
         }
-        _footstepInterval = audio.FindProperty("_footstepInterval").floatValue;
-        _monsterFootstepInterval = audio.FindProperty("_monsterFootstepInterval").floatValue;
+        _successAttackFraction = audio.FindProperty("_successAttackFraction").floatValue;
         _passionInterval = audio.FindProperty("_passionInterval").floatValue;
         _overwriteExisting = true;
         Repaint();
@@ -234,7 +232,6 @@ public sealed class GameAudioSetup : EditorWindow
     {
         RunnerNetworkSync network = RequireOne<RunnerNetworkSync>(scene);
         RunnerTrain train = RequireOne<RunnerTrain>(scene);
-        ChaserMonster chaser = RequireOne<ChaserMonster>(scene);
         ChaserCrisisView crisis = RequireOne<ChaserCrisisView>(scene);
         GameAudioDirector[] directors = Components<GameAudioDirector>(scene);
         if (directors.Length > 1) throw new InvalidOperationException("音響管理が重複しています。");
@@ -256,7 +253,6 @@ public sealed class GameAudioSetup : EditorWindow
             var danger = new SerializedObject(crisis);
             audio.FindProperty("_network").objectReferenceValue = network;
             audio.FindProperty("_train").objectReferenceValue = train;
-            audio.FindProperty("_chaser").objectReferenceValue = chaser;
             foreach (Entry entry in _entries)
             {
                 if (entry.Field == null) continue;
@@ -264,18 +260,19 @@ public sealed class GameAudioSetup : EditorWindow
                 SerializedProperty volume = VolumeProperty(entry, audio, danger);
                 if (property == null || volume == null)
                     throw new InvalidOperationException("設定項目がありません: " + entry.Field);
-                if (!_overwriteExisting && property.objectReferenceValue != null) continue;
+                if (!_overwriteExisting && property.objectReferenceValue != null)
+                {
+                    // 旧初期値だけ更新し、作業者が別途調整した音量は保持する。
+                    if (entry.Field == "_heartbeatClip" && Mathf.Approximately(volume.floatValue, .25f))
+                        volume.floatValue = .45f;
+                    continue;
+                }
                 property.objectReferenceValue = entry.Clip;
                 volume.floatValue = entry.Volume;
             }
-            // 初回設定時だけ、専用足音がなければ既存の足音を小さく再利用する。
-            SerializedProperty monsterFootstep = audio.FindProperty("_monsterFootstep._clip");
-            if (directors.Length == 0 && !_overwriteExisting && monsterFootstep.objectReferenceValue == null)
-                monsterFootstep.objectReferenceValue = audio.FindProperty("_footstep._clip").objectReferenceValue;
             if (directors.Length == 0 || _overwriteExisting)
             {
-                audio.FindProperty("_footstepInterval").floatValue = _footstepInterval;
-                audio.FindProperty("_monsterFootstepInterval").floatValue = _monsterFootstepInterval;
+                audio.FindProperty("_successAttackFraction").floatValue = _successAttackFraction;
                 audio.FindProperty("_passionInterval").floatValue = _passionInterval;
             }
             if (scene.path == Sandbox)

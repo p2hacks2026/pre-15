@@ -429,14 +429,13 @@ public sealed class GameEndPresentation : MonoBehaviour
                 Quaternion.Slerp(_rotationStart, _rotationTarget, blend));
         }
         if (progress < 1f) return;
+        GameAudioDirector.Current?.PlayAttackSound(_resultState == GameState.Cleared);
         if (_chaserAnimation == null || !_chaserAnimation.TryPlayAttack())
         {
             Debug.LogWarning("[#163] Attackを再生できないため、暗転へ進みます。", this);
             Enter(PresentationPhase.FadeOut);
             return;
         }
-        if (_resultState == GameState.Failed)
-            GameAudioDirector.Current?.PlayCue(GameAudioDirector.AudioCue.MonsterAttack);
         Enter(PresentationPhase.Attack);
     }
 
@@ -453,6 +452,8 @@ public sealed class GameEndPresentation : MonoBehaviour
         SetFade(Mathf.SmoothStep(0f, 1f, progress));
         // 完全に黒いフレームを残してから既存の下地へ切り替える。
         if (progress < 1f || _elapsed < Mathf.Max(0.01f, _fadeSeconds) + 0.05f) return;
+        // 攻撃モーションの暗転タイミングは変えず、必要なら暗転したまま音の終了を待つ。
+        if (GameAudioDirector.Current != null && GameAudioDirector.Current.IsAttackSoundPlaying) return;
         // 次のUI更新で既存下地を表示する。パネルは透明のまま。
         Enter(PresentationPhase.ResultMatte);
         SetFade(0f);
