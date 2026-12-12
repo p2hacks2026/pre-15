@@ -142,6 +142,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RunnerAnimation
   _animator: {fileID: 8565976270783905572}
+  _baseRunClip: {fileID: -8618651093844536687, guid: a96fde9b2da0f0744ad3805f9f331ec8, type: 2}
+  _runMotions:
+  - {fileID: -5999865033162940167, guid: 155817ce1dc0fec42b23008b28dabbc4, type: 3}
+  - {fileID: -2397883904546000415, guid: 155817ce1dc0fec42b23008b28dabbc4, type: 3}
+  - {fileID: 4786441536744820371, guid: 155817ce1dc0fec42b23008b28dabbc4, type: 3}
+  - {fileID: 1200726883442559783, guid: 155817ce1dc0fec42b23008b28dabbc4, type: 3}
 --- !u!1 &1491607091793399882
 GameObject:
   m_ObjectHideFlags: 0
