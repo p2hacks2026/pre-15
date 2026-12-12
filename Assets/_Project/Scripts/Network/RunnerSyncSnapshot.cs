@@ -8,7 +8,7 @@ using UnityEngine;
 /// <summary>列の全状態。配列の順序が先頭からの並び順を表す。</summary>
 public sealed class RunnerSyncSnapshot
 {
-    private const byte FormatVersion = 11;
+    private const byte FormatVersion = 12;
     // 最大32条件の残り時間・回数色と4人分の名前を収容する。
     public const int BufferSize = 1400;
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
@@ -20,6 +20,7 @@ public sealed class RunnerSyncSnapshot
         public Color Color;
         public FixedString64Bytes PlayerName;
         public FixedString64Bytes CallWord;
+        public byte RunMotion;
     }
 
     public GameRuleSettings RuleSettings { get; }
@@ -111,6 +112,7 @@ public sealed class RunnerSyncSnapshot
             writer.WriteValueSafe(member.Color.a);
             WriteString(ref writer, member.PlayerName);
             WriteString(ref writer, member.CallWord);
+            writer.WriteValueSafe(member.RunMotion);
         }
     }
 
@@ -225,13 +227,14 @@ public sealed class RunnerSyncSnapshot
                 reader.ReadValueSafe(out float a);
                 if (!TryReadString(ref reader, out FixedString64Bytes name) ||
                     !TryReadString(ref reader, out FixedString64Bytes word)) return false;
-                if (joinNumber < 1 || !ids.Add(clientId) || !numbers.Add(joinNumber) ||
+                reader.ReadValueSafe(out byte runMotion);
+                if (runMotion >= UserSettingsStore.RunMotionCount || joinNumber < 1 || !ids.Add(clientId) || !numbers.Add(joinNumber) ||
                     !IsColorChannel(r) || !IsColorChannel(g) || !IsColorChannel(b) || !IsColorChannel(a) ||
                     name.Length == 0 || word.Length == 0 || !names.Add(name.ToString()) || !words.Add(word.ToString())) return false;
                 members[i] = new Member
                 {
                     ClientId = clientId, JoinNumber = joinNumber,
-                    Color = new Color(r, g, b, a), PlayerName = name, CallWord = word
+                    Color = new Color(r, g, b, a), PlayerName = name, CallWord = word, RunMotion = runMotion
                 };
             }
             if (!ids.Contains(NetworkManager.ServerClientId) || reader.Position != reader.Length) return false;

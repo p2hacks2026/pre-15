@@ -9,6 +9,8 @@ public static class UserSettingsStore
     private const string VoiceRangeMinKey = "settings.voiceRangeMinDbfs";
     private const string VoiceRangeMaxKey = "settings.voiceRangeMaxDbfs";
     private const string MasterVolumeKey = "settings.masterVolume";
+    private const string RunMotionKey = "settings.runMotion";
+    public const int RunMotionCount = 4;
 
     /// <summary>保存した「声として拾い始める音量（dBFS）」。なければ defaultValue。</summary>
     public static float LoadVoiceThresholdDbfs(float defaultValue)
@@ -35,6 +37,21 @@ public static class UserSettingsStore
     {
         PlayerPrefs.SetFloat(VoiceRangeMinKey, min);
         PlayerPrefs.SetFloat(VoiceRangeMaxKey, max);
+        PlayerPrefs.Save();
+    }
+
+    /// <summary>走行モーションの選択番号（0〜3）。未設定・不正値は0。</summary>
+    public static int LoadRunMotion()
+    {
+        int index = PlayerPrefs.GetInt(RunMotionKey, 0);
+        return index >= 0 && index < RunMotionCount ? index : 0;
+    }
+
+    /// <summary>本人の走行モーションを端末に保存する。</summary>
+    public static void SaveRunMotion(int index)
+    {
+        if (index < 0 || index >= RunMotionCount) return;
+        PlayerPrefs.SetInt(RunMotionKey, index);
         PlayerPrefs.Save();
     }
 

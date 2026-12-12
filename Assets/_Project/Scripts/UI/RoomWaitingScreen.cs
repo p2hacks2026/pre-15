@@ -36,6 +36,11 @@ public sealed class RoomWaitingScreen : MonoBehaviour
     [SerializeField] private GameObject _calibrationPanel;
     [SerializeField] private Button _openPersonalButton;
     [SerializeField] private Button _closePersonalButton;
+    [SerializeField] private Button _previousRunMotionButton;
+    [SerializeField] private Button _nextRunMotionButton;
+    [SerializeField] private TMP_Text _runMotionLabel;
+    private int _shownRunMotion;
+    private bool _canEditRunMotion;
     private bool _personalOpen;
     private GameRuleSettings _shownRules = GameRuleSettings.CreateDefault();
     private ulong? _displayedClientId;
@@ -61,6 +66,8 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_sectionSlider != null) _sectionSlider.onValueChanged.AddListener(ChangeSectionCount);
         if (_openPersonalButton != null) _openPersonalButton.onClick.AddListener(OpenPersonal);
         if (_closePersonalButton != null) _closePersonalButton.onClick.AddListener(ClosePersonal);
+        if (_previousRunMotionButton != null) _previousRunMotionButton.onClick.AddListener(SelectPreviousRunMotion);
+        if (_nextRunMotionButton != null) _nextRunMotionButton.onClick.AddListener(SelectNextRunMotion);
         CloseRules();
         ClosePersonal();
     }
@@ -79,6 +86,8 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_sectionSlider != null) _sectionSlider.onValueChanged.RemoveListener(ChangeSectionCount);
         if (_openPersonalButton != null) _openPersonalButton.onClick.RemoveListener(OpenPersonal);
         if (_closePersonalButton != null) _closePersonalButton.onClick.RemoveListener(ClosePersonal);
+        if (_previousRunMotionButton != null) _previousRunMotionButton.onClick.RemoveListener(SelectPreviousRunMotion);
+        if (_nextRunMotionButton != null) _nextRunMotionButton.onClick.RemoveListener(SelectNextRunMotion);
     }
 
     public void SetVisible(bool isVisible)
@@ -167,6 +176,28 @@ public sealed class RoomWaitingScreen : MonoBehaviour
                 registered.Length == 0 ? "ひらがな1～4文字で名前を登録してください。" : "登録済み: " + registered;
     }
 
+    public void RefreshRunMotion(int index, bool canEdit)
+    {
+        _shownRunMotion = Mathf.Clamp(index, 0, UserSettingsStore.RunMotionCount - 1);
+        _canEditRunMotion = canEdit;
+        if (_runMotionLabel != null)
+            _runMotionLabel.text = $"モーション {_shownRunMotion + 1} / {UserSettingsStore.RunMotionCount}";
+        if (_previousRunMotionButton != null) _previousRunMotionButton.interactable = canEdit;
+        if (_nextRunMotionButton != null) _nextRunMotionButton.interactable = canEdit;
+    }
+
+    private void SelectPreviousRunMotion() => ChangeRunMotion(-1);
+    private void SelectNextRunMotion() => ChangeRunMotion(1);
+
+    private void ChangeRunMotion(int direction)
+    {
+        if (!_canEditRunMotion || _online == null) return;
+        int count = UserSettingsStore.RunMotionCount;
+        int next = (_shownRunMotion + direction + count) % count;
+        _online.TryUpdateRunMotion(next);
+        _online.RefreshRunMotion();
+    }
+
     public void RefreshRuleSettings(GameRuleSettings settings, bool canEdit)
     {
         _shownRules = settings;
@@ -234,7 +265,7 @@ public sealed class RoomWaitingScreen : MonoBehaviour
             if (group != null)
             {
                 // 声量調整のStart/OnEnableは従来通りロビーで実行する。
-                // 同じカードに入った名前・マイクの全要素を親CanvasGroupで一括制御する。
+                // 同じカードに入ったプレイヤー設定の全要素を親CanvasGroupで一括制御する。
                 if (_personalOpen) BringModalToFront(_personalPanel);
                 group.alpha = _personalOpen ? 1f : 0f;
                 group.interactable = _personalOpen;
