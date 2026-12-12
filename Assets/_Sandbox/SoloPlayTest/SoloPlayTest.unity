@@ -3558,6 +3558,26 @@ PrefabInstance:
       propertyPath: m_SizeDelta.y
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 5841401090758598681, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
+      propertyPath: _noticeClip
+      value: 
+      objectReference: {fileID: 8300000, guid: 213eaf3c111bc1a42b59dc3afbdb2c6f, type: 3}
+    - target: {fileID: 5841401090758598681, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
+      propertyPath: _approachClip
+      value: 
+      objectReference: {fileID: 8300000, guid: 490b8124c9721d5438b75ecfe59d1e16, type: 3}
+    - target: {fileID: 5841401090758598681, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
+      propertyPath: _heartbeatClip
+      value: 
+      objectReference: {fileID: 8300000, guid: 823395ba0d9112841b43a816271b2b0c, type: 3}
+    - target: {fileID: 5841401090758598681, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
+      propertyPath: _approachVolume
+      value: 0.35
+      objectReference: {fileID: 0}
+    - target: {fileID: 5841401090758598681, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
+      propertyPath: _heartbeatVolume
+      value: 0.45
+      objectReference: {fileID: 0}
     - target: {fileID: 5907472522806964569, guid: 3cd8a151214cd614593da00da322df8e, type: 3}
       propertyPath: m_SizeDelta.x
       value: 0
@@ -6468,6 +6488,104 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1848592994}
   m_CullTransparentMesh: 1
+--- !u!1 &1863287593
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1863287595}
+  - component: {fileID: 1863287594}
+  m_Layer: 0
+  m_Name: GameAudio
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1863287594
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1863287593}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6baa441d2abaee946a59b908eb71f1fc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameAudioDirector
+  _network: {fileID: 554302634}
+  _train: {fileID: 409158921}
+  _title:
+    _clip: {fileID: 8300000, guid: d6ec40ed4134f6d47964f1d03703cdd2, type: 3}
+    _volume: 0.35
+  _lobby:
+    _clip: {fileID: 8300000, guid: f2eb736f2b348ab4682fa19c52e78d95, type: 3}
+    _volume: 0.25
+  _escape:
+    _clip: {fileID: 8300000, guid: 2759c8032f5d1e34386170572c9f4e3b, type: 3}
+    _volume: 0.25
+  _result:
+    _clip: {fileID: 0}
+    _volume: 0.2
+  _uiClick:
+    _clip: {fileID: 8300000, guid: 7980699389a90c640ac04bc595918cbb, type: 3}
+    _volume: 0.25
+  _start:
+    _clip: {fileID: 8300000, guid: b2e12138fd40fc14eb15b0f769d731f0, type: 3}
+    _volume: 0.5
+  _voiceSuccess:
+    _clip: {fileID: 8300000, guid: da53147e9f37f9e409bdf13a2b6a342f, type: 3}
+    _volume: 0.35
+  _leaderSwitch:
+    _clip: {fileID: 8300000, guid: cdcb7fbc803031048a04f6d6d9f1dce1, type: 3}
+    _volume: 0.4
+  _gimmickCondition:
+    _clip: {fileID: 8300000, guid: 8444c4c3a654cf14192fc6bba4934f0e, type: 3}
+    _volume: 0.4
+  _gimmickComplete:
+    _clip: {fileID: 8300000, guid: cdc528eb5bbabaa4f83eb2538fea1449, type: 3}
+    _volume: 0.45
+  _passion:
+    _clip: {fileID: 8300000, guid: 2401fceb1c1e261438a30626d7ebcfec, type: 3}
+    _volume: 0.35
+  _ambience:
+    _clip: {fileID: 8300000, guid: 5a4691c260156b44da1141ca62c4cb69, type: 3}
+    _volume: 0.1
+  _passionInterval: 1.5
+  _doorOpen:
+    _clip: {fileID: 8300000, guid: 25821bd4969bb5b4d8808ad706d3a75b, type: 3}
+    _volume: 0.5
+  _doorClose:
+    _clip: {fileID: 8300000, guid: ed61c27eab1843249aaf95683fddaaca, type: 3}
+    _volume: 0.5
+  _monsterAttack:
+    _clip: {fileID: 8300000, guid: d4854bb9b0cba584fb5085476a129274, type: 3}
+    _volume: 0.5
+  _successAttackFraction: 0.5
+  _successAttackTrimSeconds: 1
+  _failureAttackTrimSeconds: 2
+  _clear:
+    _clip: {fileID: 8300000, guid: 994f4663bf39e7643bfb25a16e48fc96, type: 3}
+    _volume: 0.5
+--- !u!4 &1863287595
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1863287593}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1872378863
 GameObject:
   m_ObjectHideFlags: 0
@@ -7307,3 +7425,4 @@ SceneRoots:
   - {fileID: 54906662}
   - {fileID: 1715664475}
   - {fileID: 1506671807}
+  - {fileID: 1863287595}

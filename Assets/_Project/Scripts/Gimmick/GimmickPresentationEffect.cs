@@ -55,7 +55,11 @@ public sealed class GimmickPresentationEffect : GimmickEffect
     public override void OnConditionCompleted(int nodeId)
     {
         if (!_isResolved && (_conditionNodeId < 0 || _conditionNodeId == nodeId))
+        {
             PlayCue(_onConditionCompleted);
+            if (_onConditionCompleted?.SoundClip == null && GetComponentInParent<GoalDoorView>() == null)
+                GameAudioDirector.Current?.PlayCue(GameAudioDirector.AudioCue.GimmickCondition);
+        }
     }
 
     public override void Play()
@@ -66,6 +70,8 @@ public sealed class GimmickPresentationEffect : GimmickEffect
         _loop?.Stop();
         _loop = null;
         PlayCue(_onResolved);
+        if (_onResolved?.SoundClip == null && GetComponentInParent<GoalDoorView>() == null)
+            GameAudioDirector.Current?.PlayCue(GameAudioDirector.AudioCue.GimmickComplete);
     }
 
     public override void ResetEffect()
