@@ -139,6 +139,7 @@ public class StageGenerator : MonoBehaviour
         Vector3 rootPosition = _stageRoot.position;
         rootPosition.x = _originX - distance;
         _stageRoot.position = rootPosition;
+        if (_exitPoint != null) _exitPoint.PlaceGoalDoor(_leaderStart);
 
         // 負の番号は開始地点より後方の背景専用。通常パネルの番号・全長は変えない。
         int rearCount = _sequence.Count > 0 ? Mathf.Max(0, _rearVisualPanelCount) : 0;

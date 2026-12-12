@@ -236,7 +236,13 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         }
 
         _slots = SortSlots(_fixedSlots);
-        if (GetComponent<RunnerGameSync>() != null) words.Add(GameStartCondition.Word);
+        if (GetComponent<RunnerGameSync>() != null)
+        {
+            words.Add(GameStartCondition.Word);
+            // ゴール専用語を名前・通常ギミックと競合させない。
+            if (words.Any(word => Normalize(word) == ExitPoint.GoalWord)) return false;
+            words.Add(ExitPoint.GoalWord);
+        }
         foreach (string word in words)
             if (!_vocabulary.RegisterKeyword(word)) return false;
         _voiceInput.SetRecognitionWords(_vocabulary.GetRecognitionWords());
@@ -551,6 +557,14 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         }
         Gimmick gimmick = _slots.Select(slot => slot.Gimmick)
             .FirstOrDefault(item => item != null && item.IsWaiting && !item.IsResolved);
+        float threshold = _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f;
+        var context = new GimmickContext(word, speaker, _leaderSwitch,
+            RunnerVoiceRequest.ClampPassion(passion), threshold);
+        if (gimmick == null && _network.TryProcessGoalWord(clientId, context, out var goalResult))
+        {
+            feedback = new RunnerVoiceFeedback(_network.RoundId, sequence, -1, goalResult);
+            return goalResult == RunnerVoiceFeedback.Kind.Accepted || goalResult == RunnerVoiceFeedback.Kind.Completed;
+        }
         if (gimmick == null)
         {
             Debug.Log("[発話同期] 無効な呼びかけ、または判定待ちのギミックがありません: " + word, this);
@@ -559,9 +573,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             return false;
         }
         int progressVersion = gimmick.ProgressVersion;
-        float threshold = _voiceInput != null ? _voiceInput.LoudThresholdPercent : 75f;
-        bool resolved = gimmick.TryResolve(new GimmickContext(word, speaker, _leaderSwitch,
-            RunnerVoiceRequest.ClampPassion(passion), threshold), out bool accepted, out string reason);
+        bool resolved = gimmick.TryResolve(context, out bool accepted, out string reason);
         var result = resolved ? RunnerVoiceFeedback.Kind.Completed : accepted ? RunnerVoiceFeedback.Kind.Accepted :
             RunnerVoiceFeedback.ClassifyFailure(reason, passion * 100f >= threshold);
         feedback = new RunnerVoiceFeedback(_network.RoundId, sequence, gimmick.GimmickId, result);
