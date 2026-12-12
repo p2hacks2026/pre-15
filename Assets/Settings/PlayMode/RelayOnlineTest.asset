@@ -22,7 +22,7 @@ MonoBehaviour:
     - Main Editor|0_deploy
     m_Role: 1
     m_PlayerTag: 
-    m_InitialScene: {fileID: 102900000, guid: 00b63e60ec7b40d44baed4817c3ab654, type: 3}
+    m_InitialScene: {fileID: 102900000, guid: 3ae5f404ed5dab54ba80d4f34ca2e23d, type: 3}
   m_EditorInstances:
   - Name: Player 2
     <CorrespondingNodeId>k__BackingField: Player 2|1_run
@@ -35,6 +35,17 @@ MonoBehaviour:
     m_AdvancedConfiguration:
       StreamLogsToMainEditor: 1
       LogsColor: {r: 0.3643, g: 0.581, b: 0.8679, a: 1}
+  - Name: Player 3
+    <CorrespondingNodeId>k__BackingField: Player 3|2_run
+    m_Nodes:
+    - Player 3|2_run
+    - Player 3|2_deploy
+    m_Role: 1
+    m_PlayerTag: relay-client-2
+    m_InitialScene: {fileID: 0}
+    m_AdvancedConfiguration:
+      StreamLogsToMainEditor: 0
+      LogsColor: {r: 0.85904837, g: 0.5803922, b: 0.8666667, a: 1}
   m_LocalInstances: []
   m_RemoteInstances: []
   m_MainEditorInstanceObsolete:
