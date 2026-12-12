@@ -8,7 +8,7 @@ using UnityEngine;
 /// <summary>列の全状態。配列の順序が先頭からの並び順を表す。</summary>
 public sealed class RunnerSyncSnapshot
 {
-    private const byte FormatVersion = 9;
+    private const byte FormatVersion = 10;
     // 最大32条件に残り時間が付く場合も、4人分の名前と合わせて収まる。
     public const int BufferSize = 1200;
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
@@ -39,12 +39,13 @@ public sealed class RunnerSyncSnapshot
     public float MonsterSpeed { get; }
     public bool HasCaught { get; }
     public float MonsterArrivalTime { get; }
+    public byte StartVoiceCount { get; }
 
     public RunnerSyncSnapshot(ulong revision, float distance, bool stopped, bool started, Member[] members, ulong openedObstacleMask = 0,
         ulong roundId = 0, RunnerGameSync.Phase gamePhase = RunnerGameSync.Phase.Waiting,
         float monsterGap = 0f, float monsterElapsed = 0f, float monsterSpeed = 0f, bool hasCaught = false,
         IReadOnlyList<(int id, GimmickNodeProgress progress)> gimmickProgress = null, float monsterArrivalTime = 0f,
-        GameRuleSettings? ruleSettings = null)
+        GameRuleSettings? ruleSettings = null, byte startVoiceCount = 0)
     {
         RuleSettings = ruleSettings ?? GameRuleSettings.CreateDefault();
         GimmickProgress = gimmickProgress ?? Array.Empty<(int, GimmickNodeProgress)>();
@@ -61,6 +62,7 @@ public sealed class RunnerSyncSnapshot
         MonsterSpeed = monsterSpeed;
         HasCaught = hasCaught;
         MonsterArrivalTime = monsterArrivalTime;
+        StartVoiceCount = startVoiceCount;
     }
 
     public void Write(ref FastBufferWriter writer)
@@ -95,6 +97,7 @@ public sealed class RunnerSyncSnapshot
         writer.WriteValueSafe(MonsterSpeed);
         writer.WriteValueSafe((byte)(HasCaught ? 1 : 0));
         writer.WriteValueSafe(MonsterArrivalTime);
+        writer.WriteValueSafe(StartVoiceCount);
         writer.WriteValueSafe(Members.Count);
         foreach (Member member in Members)
         {
@@ -179,7 +182,8 @@ public sealed class RunnerSyncSnapshot
             reader.ReadValueSafe(out float monsterSpeed);
             reader.ReadValueSafe(out byte caughtValue);
             reader.ReadValueSafe(out float monsterArrivalTime);
-            if (phaseValue > (byte)RunnerGameSync.Phase.Failed || caughtValue > 1 ||
+            reader.ReadValueSafe(out byte startVoiceCount);
+            if (phaseValue > (byte)RunnerGameSync.Phase.AwaitingVoice || caughtValue > 1 ||
                 !IsFinite(monsterGap) || monsterGap < 0f ||
                 !IsFinite(monsterElapsed) || monsterElapsed < 0f ||
                 !IsFinite(monsterSpeed) || monsterSpeed < 0f ||
@@ -187,6 +191,10 @@ public sealed class RunnerSyncSnapshot
                 (caughtValue == 1 && monsterArrivalTime != 0f)) return false;
             var phase = (RunnerGameSync.Phase)phaseValue;
             bool finished = phase == RunnerGameSync.Phase.Cleared || phase == RunnerGameSync.Phase.Failed;
+            bool awaitingVoice = phase == RunnerGameSync.Phase.AwaitingVoice;
+            if (awaitingVoice && (roundId == 0 || !stopped || distance != 0f || monsterElapsed != 0f ||
+                openedObstacleMask != 0 || progressCount != 0)) return false;
+            if (!awaitingVoice && startVoiceCount != 0) return false;
             if (started != (phase != RunnerGameSync.Phase.Waiting) ||
                 (finished && !stopped) || (caughtValue == 1 && phase != RunnerGameSync.Phase.Failed) ||
                 (phase == RunnerGameSync.Phase.Waiting && monsterElapsed != 0f) ||
@@ -194,7 +202,8 @@ public sealed class RunnerSyncSnapshot
                     monsterSpeed != 0f || monsterArrivalTime != 0f || caughtValue != 0))) return false;
             reader.ReadValueSafe(out int count);
             if (revision == 0 || !IsFinite(distance) || distance < 0f || count < 1 || count > capacity ||
-                (started && count < 2) || (!started && (!stopped || distance != 0f))) return false;
+                (started && count < 2) || (!started && (!stopped || distance != 0f)) ||
+                (awaitingVoice && startVoiceCount >= count)) return false;
 
             var members = new Member[count];
             var ids = new HashSet<ulong>();
@@ -222,7 +231,7 @@ public sealed class RunnerSyncSnapshot
             }
             if (!ids.Contains(NetworkManager.ServerClientId) || reader.Position != reader.Length) return false;
             snapshot = new RunnerSyncSnapshot(revision, distance, stopped, started, members, openedObstacleMask,
-                roundId, phase, monsterGap, monsterElapsed, monsterSpeed, caughtValue == 1, progress, monsterArrivalTime, settings);
+                roundId, phase, monsterGap, monsterElapsed, monsterSpeed, caughtValue == 1, progress, monsterArrivalTime, settings, startVoiceCount);
             return true;
         }
         catch (OverflowException)

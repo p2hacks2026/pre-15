@@ -164,7 +164,9 @@ public sealed class OnlineRoomUI : MonoBehaviour
 #endif
         bool hasRoom = HasRoom;
         bool hasLiveRoom = HasLiveRoom;
-        bool isPlaying = hasLiveRoom && _game.State == RunnerGameSync.Phase.Playing;
+        // 発話待機もゲーム画面として扱い、ロビーを閉じる。
+        bool isPlaying = hasLiveRoom && (_game.State == RunnerGameSync.Phase.Playing ||
+            _game.State == RunnerGameSync.Phase.AwaitingVoice);
         bool isFinished = hasLiveRoom && _game.IsFinished;
         bool isWaiting = hasRoom && !isPlaying && !isFinished;
 
