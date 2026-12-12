@@ -43,11 +43,18 @@ public sealed class VoiceFeedbackSetup : EditorWindow
         if (AssetDatabase.LoadAssetAtPath<SceneAsset>(SandboxScene) == null &&
             !AssetDatabase.CopyAsset(ProductionScene, SandboxScene)) throw new InvalidOperationException("シーンを複製できません。");
         Scene scene = EditorSceneManager.OpenScene(SandboxScene, OpenSceneMode.Single);
-        var views = scene.GetRootGameObjects().SelectMany(go => go.GetComponentsInChildren<MicrophoneStatusView>(true)).ToArray();
-        if (views.Length != 1) throw new InvalidOperationException("HUDのマイク表示を一意に特定できません。");
-        Transform hud = views[0].transform;
-        while (hud != null && hud.name != "HUD") hud = hud.parent;
-        if (hud == null) throw new InvalidOperationException("HUDのルートがありません。");
+        // タイトル・ロビー・設定にもマイク表示があるため、ゲーム用HUDのパネルを起点に絞る。
+        // Sandboxで一度Prefabを展開した後も、同じ構造から再適用できる。
+        var hudCandidates = scene.GetRootGameObjects()
+            .SelectMany(go => go.GetComponentsInChildren<GimmickPanelView>(true))
+            .Select(view => view.transform)
+            .Where(root => root.name == "HUD" &&
+                root.Find("UI206Gameplay/Microphone")?.GetComponent<MicrophoneStatusView>() != null)
+            .Distinct()
+            .ToArray();
+        if (hudCandidates.Length != 1)
+            throw new InvalidOperationException("ゲーム用HUDを一意に特定できません。候補数: " + hudCandidates.Length);
+        Transform hud = hudCandidates[0];
         if (PrefabUtility.IsPartOfPrefabInstance(hud.gameObject))
         {
             if (PrefabUtility.GetOutermostPrefabInstanceRoot(hud.gameObject) != hud.gameObject)
