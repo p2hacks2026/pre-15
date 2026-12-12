@@ -131,7 +131,7 @@ GameObject:
   - component: {fileID: 45764501}
   - component: {fileID: 45764500}
   m_Layer: 0
-  m_Name: UI206CalibrationHeading
+  m_Name: CalibrationHeading
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2777,7 +2777,7 @@ GameObject:
   m_Component:
   - component: {fileID: 761758764}
   m_Layer: 0
-  m_Name: UI206HandleArt
+  m_Name: HandleArt
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4830,7 +4830,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1396703031}
   m_Layer: 0
-  m_Name: UI206HandleArt
+  m_Name: HandleArt
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -6388,14 +6388,14 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LeaderSwitch
   _colors:
-  - Color: {r: 0.9, g: 0.2, b: 0.2, a: 1}
-    CallWord: "\u3042\u304B"
-  - Color: {r: 0.2, g: 0.4, b: 0.9, a: 1}
-    CallWord: "\u3042\u304A"
-  - Color: {r: 0.95, g: 0.85, b: 0.2, a: 1}
-    CallWord: "\u304D\u3044\u308D"
-  - Color: {r: 0.2, g: 0.75, b: 0.35, a: 1}
-    CallWord: "\u307F\u3069\u308A"
+  - _color: {r: 0.9, g: 0.2, b: 0.2, a: 1}
+    _callWord: "\u3042\u304B"
+  - _color: {r: 0.2, g: 0.4, b: 0.9, a: 1}
+    _callWord: "\u3042\u304A"
+  - _color: {r: 0.95, g: 0.85, b: 0.2, a: 1}
+    _callWord: "\u304D\u3044\u308D"
+  - _color: {r: 0.2, g: 0.75, b: 0.35, a: 1}
+    _callWord: "\u307F\u3069\u308A"
   _train: {fileID: 409158921}
   _voiceInput: {fileID: 0}
 --- !u!4 &1817701108

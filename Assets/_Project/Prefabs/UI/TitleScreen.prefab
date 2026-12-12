@@ -693,7 +693,7 @@ GameObject:
   - component: {fileID: 7023443633518277687}
   - component: {fileID: 5429246785473667614}
   m_Layer: 0
-  m_Name: UI206OuterMatte
+  m_Name: OuterMatte
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1773,7 +1773,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2183124506839724412}
   m_Layer: 0
-  m_Name: UI206TitleSlash0
+  m_Name: TitleSlash0
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1811,7 +1811,7 @@ GameObject:
   - component: {fileID: 2527965866534368319}
   - component: {fileID: 2580702760284039106}
   m_Layer: 0
-  m_Name: UI206TitleLogo
+  m_Name: TitleLogo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1920,7 +1920,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6635512746866705170}
   m_Layer: 0
-  m_Name: UI206InputOutline
+  m_Name: InputOutline
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1956,7 +1956,7 @@ GameObject:
   m_Component:
   - component: {fileID: 149174994564328353}
   m_Layer: 0
-  m_Name: UI206Outline
+  m_Name: Outline
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1992,7 +1992,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6258350450176631016}
   m_Layer: 0
-  m_Name: UI206ButtonArt
+  m_Name: ButtonArt
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2116,7 +2116,7 @@ GameObject:
   - component: {fileID: 6850467939066625434}
   - component: {fileID: 3273661305187668989}
   m_Layer: 0
-  m_Name: UI206CharacterPreview
+  m_Name: CharacterPreview
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2333,7 +2333,7 @@ GameObject:
   - component: {fileID: 4376329150077400560}
   - component: {fileID: 3072819802892239755}
   m_Layer: 0
-  m_Name: UI206OpenJoin
+  m_Name: OpenJoin
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2679,7 +2679,7 @@ GameObject:
   - component: {fileID: 8517025015149483559}
   - component: {fileID: 1591370492289564441}
   m_Layer: 0
-  m_Name: UI206Backdrop
+  m_Name: Backdrop
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2868,7 +2868,7 @@ GameObject:
   - component: {fileID: 1343360907705867108}
   - component: {fileID: 8400827040752959318}
   m_Layer: 0
-  m_Name: UI206TitleLine
+  m_Name: TitleLine
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2941,7 +2941,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1926256714850961822}
   m_Layer: 0
-  m_Name: UI206ButtonArt
+  m_Name: ButtonArt
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3116,7 +3116,7 @@ GameObject:
   - component: {fileID: 8552008934674778448}
   - component: {fileID: 415211048878171873}
   m_Layer: 0
-  m_Name: UI206TitleEdge
+  m_Name: TitleEdge
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3452,7 +3452,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2549533637178934684}
   m_Layer: 0
-  m_Name: UI206TitleSlash1
+  m_Name: TitleSlash1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3661,7 +3661,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4756658661162462057}
   m_Layer: 0
-  m_Name: UI206Outline
+  m_Name: Outline
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3748,7 +3748,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6824991249088502873}
   m_Layer: 0
-  m_Name: UI206TitlePlate
+  m_Name: TitlePlate
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3786,7 +3786,7 @@ GameObject:
   - component: {fileID: 3120659960651689318}
   - component: {fileID: 6175026987812016069}
   m_Layer: 0
-  m_Name: UI206JoinDialog
+  m_Name: JoinDialog
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4387,7 +4387,7 @@ GameObject:
   - component: {fileID: 5244851480945927034}
   - component: {fileID: 2639150576834376032}
   m_Layer: 0
-  m_Name: UI206MicStatus
+  m_Name: MicStatus
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4443,7 +4443,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6433680419985487672}
   m_Layer: 0
-  m_Name: UI206ButtonArt
+  m_Name: ButtonArt
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5193,7 +5193,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4837364085417834090}
   m_Layer: 0
-  m_Name: UI206TitleSlash2
+  m_Name: TitleSlash2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

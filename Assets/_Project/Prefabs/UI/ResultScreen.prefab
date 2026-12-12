@@ -222,7 +222,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7050399083650349371}
   m_Layer: 0
-  m_Name: UI206Outline
+  m_Name: Outline
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -446,7 +446,7 @@ GameObject:
   m_Component:
   - component: {fileID: 4267484438597026992}
   m_Layer: 0
-  m_Name: UI206Outline
+  m_Name: Outline
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -686,7 +686,7 @@ GameObject:
   - component: {fileID: 4609771955183175403}
   - component: {fileID: 2497495287278310172}
   m_Layer: 0
-  m_Name: UI206ResultIcon
+  m_Name: ResultIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -759,7 +759,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7494132113318211464}
   m_Layer: 0
-  m_Name: UI206Outline
+  m_Name: Outline
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -923,7 +923,7 @@ GameObject:
   - component: {fileID: 6154322933167196914}
   - component: {fileID: 7379831449625112680}
   m_Layer: 0
-  m_Name: UI206OuterMatte
+  m_Name: OuterMatte
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -998,7 +998,7 @@ GameObject:
   - component: {fileID: 6554155504225075033}
   - component: {fileID: 6895557807394634233}
   m_Layer: 0
-  m_Name: UI206ResultHeading
+  m_Name: ResultHeading
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1135,7 +1135,7 @@ GameObject:
   - component: {fileID: 8786682410175963755}
   - component: {fileID: 6372523208516676523}
   m_Layer: 0
-  m_Name: UI206ResultText
+  m_Name: StyledResultText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1797,7 +1797,7 @@ GameObject:
   - component: {fileID: 60593603617086132}
   - component: {fileID: 870647101901479827}
   m_Layer: 0
-  m_Name: UI206ResultAccent
+  m_Name: ResultAccent
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1923,7 +1923,7 @@ GameObject:
   - component: {fileID: 754770425397611961}
   - component: {fileID: 2476968108761722087}
   m_Layer: 0
-  m_Name: UI206ResultCard
+  m_Name: ResultCard
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
