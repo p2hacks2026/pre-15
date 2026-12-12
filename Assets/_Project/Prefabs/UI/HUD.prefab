@@ -5052,15 +5052,15 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 0.055, g: 0.12, b: 0.18, a: 0.97}
+  m_Color: {r: 0.075, g: 0.135, b: 0.18, a: 1}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 0}
-  m_Type: 0
+  m_Sprite: {fileID: 10905, guid: 0000000000000000f000000000000000, type: 0}
+  m_Type: 1
   m_PreserveAspect: 0
   m_FillCenter: 1
   m_FillMethod: 4
@@ -5081,8 +5081,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
-  m_EffectColor: {r: 0.38, g: 0.85, b: 0.94, a: 1}
-  m_EffectDistance: {x: 1, y: 1}
+  m_EffectColor: {r: 0.36, g: 0.57, b: 0.66, a: 1}
+  m_EffectDistance: {x: 2, y: -2}
   m_UseGraphicAlpha: 1
 --- !u!114 &4953556838871655068
 MonoBehaviour:
@@ -6358,8 +6358,8 @@ MonoBehaviour:
   _offSprite: {fileID: 21300000, guid: fff2f70944cd79c4b9798b04d0645020, type: 3}
   _fill: {fileID: 0}
   _passionFill: {fileID: 6717742708716040442}
-  _fillMin: 0.07096354
-  _fillMax: 0.86653644
+  _fillMin: 0.08203125
+  _fillMax: 0.8776042
   _value: {fileID: 7636269937409114642}
 --- !u!114 &2800441585037431895
 MonoBehaviour:
@@ -9562,8 +9562,8 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 890422877978144049}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: -0.6465324, y: -0.08919804}
-  m_AnchorMax: {x: 1.6442953, y: 1.1677579}
+  m_AnchorMin: {x: -0.62863535, y: -0.10351883}
+  m_AnchorMax: {x: 1.6621925, y: 1.1534371}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
