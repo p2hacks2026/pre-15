@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -14,6 +15,19 @@ public class ExitPoint : MonoBehaviour
     [Tooltip("届いたかを見る列（空ならシーンから探す）")]
     [SerializeField] private RunnerTrain _train;
 
+    public const string GoalWord = "らすと";
+    public enum DoorPhase : byte { Closed, WaitingVoice, Opening, Open }
+
+    [Header("ゴール扉")]
+    [SerializeField] private GoalDoorView _goalDoor;
+    [SerializeField, Min(0f)] private float _goalStopDistance = 2f;
+
+    private readonly HashSet<ulong> _goalSpeakers = new();
+    private float _openingElapsed;
+    public DoorPhase GoalDoorState { get; private set; }
+    public int GoalVoiceCount => GoalDoorState == DoorPhase.WaitingVoice ? _goalSpeakers.Count : 0;
+    public bool HasGoalDoor => _goalDoor != null;
+
     private float? _originalDistance;
     private GameFlow _gameFlow;
 
@@ -22,6 +36,7 @@ public class ExitPoint : MonoBehaviour
         if (!_originalDistance.HasValue) _originalDistance = _distance;
         _distance = distance;
         HasReached = false;
+        ResetDoorState();
     }
 
     public void ResetDistance()
@@ -30,6 +45,7 @@ public class ExitPoint : MonoBehaviour
         _distance = _originalDistance.Value;
         _originalDistance = null;
         HasReached = false;
+        ResetDoorState();
     }
     private bool _isNetworkControlled;
     private bool _hasHostSimulation;
@@ -48,6 +64,7 @@ public class ExitPoint : MonoBehaviour
     public void ResetRound()
     {
         if (_isNetworkControlled) HasReached = false;
+        ResetDoorState();
     }
 
     /// <summary>列の最後尾まで出口に届いた瞬間に1回だけ呼ばれる。</summary>
@@ -73,12 +90,100 @@ public class ExitPoint : MonoBehaviour
         }
     }
 
+    /// <summary>ステージ原点からの道上位置に扉を合わせる。</summary>
+    public void PlaceGoalDoor(float leaderStart)
+    {
+        if (_goalDoor != null) _goalDoor.SetTrackPosition(leaderStart + _distance);
+    }
+
+    /// <summary>ホストの現在の参加者で発話済み人数を更新する。</summary>
+    public void RefreshGoalParticipants(IReadOnlyCollection<ulong> participants)
+    {
+        if (!HasGoalDoor || GoalDoorState != DoorPhase.WaitingVoice ||
+            !_isNetworkControlled || !_hasHostSimulation || participants == null) return;
+
+        _goalSpeakers.RemoveWhere(id => !ContainsParticipant(participants, id));
+        if (participants.Count > 0 && _goalSpeakers.Count == participants.Count)
+        {
+            _openingElapsed = 0f;
+            GoalDoorState = DoorPhase.Opening;
+        }
+        RefreshDoorView(participants.Count);
+    }
+
+    private static bool ContainsParticipant(IReadOnlyCollection<ulong> participants, ulong id)
+    {
+        foreach (ulong participant in participants)
+            if (participant == id) return true;
+        return false;
+    }
+
+    /// <summary>認証済みの参加者ごとに大声の発話を一度だけ受理する。</summary>
+    public RunnerVoiceFeedback.Kind TryAcceptGoalWord(ulong clientId, string word, float passion,
+        float loudThresholdPercent, IReadOnlyCollection<ulong> participants)
+    {
+        if (!HasGoalDoor || !_hasHostSimulation || GoalDoorState != DoorPhase.WaitingVoice ||
+            _gameFlow == null || _gameFlow.CurrentState != GameState.Playing ||
+            participants == null || !ContainsParticipant(participants, clientId))
+            return RunnerVoiceFeedback.Kind.NoTarget;
+        if (!string.Equals(SpeechVocabularyRegistry.Normalize(word), GoalWord, StringComparison.Ordinal))
+            return RunnerVoiceFeedback.Kind.WrongWord;
+        if (passion * 100f < loudThresholdPercent) return RunnerVoiceFeedback.Kind.TooQuiet;
+        if (!_goalSpeakers.Add(clientId)) return RunnerVoiceFeedback.Kind.AlreadySpoken;
+
+        RefreshGoalParticipants(participants);
+        return GoalDoorState == DoorPhase.Opening ? RunnerVoiceFeedback.Kind.Completed : RunnerVoiceFeedback.Kind.Accepted;
+    }
+
+    public void ApplyRemoteDoorState(byte state, int spoken, int participants)
+    {
+        if (!HasGoalDoor || !_isNetworkControlled || _hasHostSimulation || state > (byte)DoorPhase.Open) return;
+        GoalDoorState = (DoorPhase)state;
+        _goalDoor.ApplyState(state, spoken, participants);
+    }
+
+    public void ResetDoorState()
+    {
+        GoalDoorState = DoorPhase.Closed;
+        _goalSpeakers.Clear();
+        _openingElapsed = 0f;
+        if (_train != null) _train.Resume(this);
+        if (_goalDoor != null) _goalDoor.ResetView();
+    }
+
+    private void RefreshDoorView(int participants = 0)
+    {
+        if (_goalDoor != null) _goalDoor.ApplyState((byte)GoalDoorState, GoalVoiceCount, participants);
+    }
+
     private void Update()
     {
         if (HasReached || _train == null || (_isNetworkControlled && !_hasHostSimulation) ||
             (_gameFlow != null && _gameFlow.CurrentState != GameState.Playing))
         {
             return;
+        }
+
+        if (HasGoalDoor)
+        {
+            if (GoalDoorState == DoorPhase.Closed &&
+                _train.DistanceTravelled >= Mathf.Max(0f, _distance - _goalStopDistance))
+            {
+                _train.Stop(this);
+                GoalDoorState = DoorPhase.WaitingVoice;
+                RefreshDoorView();
+            }
+            if (GoalDoorState == DoorPhase.Opening)
+            {
+                _openingElapsed += Time.deltaTime;
+                if (_openingElapsed >= _goalDoor.OpenDuration)
+                {
+                    GoalDoorState = DoorPhase.Open;
+                    RefreshDoorView();
+                    _train.Resume(this);
+                }
+            }
+            if (GoalDoorState != DoorPhase.Open) return;
         }
 
         // 先頭が出口に着いてからさらに列の長さぶん進むと、最後尾まで届く

@@ -8,7 +8,7 @@ using UnityEngine;
 /// <summary>列の全状態。配列の順序が先頭からの並び順を表す。</summary>
 public sealed class RunnerSyncSnapshot
 {
-    private const byte FormatVersion = 12;
+    private const byte FormatVersion = 13;
     // 最大32条件の残り時間・回数色と4人分の名前を収容する。
     public const int BufferSize = 1400;
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
@@ -41,12 +41,14 @@ public sealed class RunnerSyncSnapshot
     public bool HasCaught { get; }
     public float MonsterArrivalTime { get; }
     public byte StartVoiceCount { get; }
+    public byte GoalDoorState { get; }
+    public byte GoalVoiceCount { get; }
 
     public RunnerSyncSnapshot(ulong revision, float distance, bool stopped, bool started, Member[] members, ulong openedObstacleMask = 0,
         ulong roundId = 0, RunnerGameSync.Phase gamePhase = RunnerGameSync.Phase.Waiting,
         float monsterGap = 0f, float monsterElapsed = 0f, float monsterSpeed = 0f, bool hasCaught = false,
         IReadOnlyList<(int id, GimmickNodeProgress progress)> gimmickProgress = null, float monsterArrivalTime = 0f,
-        GameRuleSettings? ruleSettings = null, byte startVoiceCount = 0)
+        GameRuleSettings? ruleSettings = null, byte startVoiceCount = 0, byte goalDoorState = 0, byte goalVoiceCount = 0)
     {
         RuleSettings = ruleSettings ?? GameRuleSettings.CreateDefault();
         GimmickProgress = gimmickProgress ?? Array.Empty<(int, GimmickNodeProgress)>();
@@ -64,6 +66,8 @@ public sealed class RunnerSyncSnapshot
         HasCaught = hasCaught;
         MonsterArrivalTime = monsterArrivalTime;
         StartVoiceCount = startVoiceCount;
+        GoalDoorState = goalDoorState;
+        GoalVoiceCount = goalVoiceCount;
     }
 
     public void Write(ref FastBufferWriter writer)
@@ -101,6 +105,8 @@ public sealed class RunnerSyncSnapshot
         writer.WriteValueSafe((byte)(HasCaught ? 1 : 0));
         writer.WriteValueSafe(MonsterArrivalTime);
         writer.WriteValueSafe(StartVoiceCount);
+        writer.WriteValueSafe(GoalDoorState);
+        writer.WriteValueSafe(GoalVoiceCount);
         writer.WriteValueSafe(Members.Count);
         foreach (Member member in Members)
         {
@@ -190,6 +196,11 @@ public sealed class RunnerSyncSnapshot
             reader.ReadValueSafe(out byte caughtValue);
             reader.ReadValueSafe(out float monsterArrivalTime);
             reader.ReadValueSafe(out byte startVoiceCount);
+            reader.ReadValueSafe(out byte goalDoorState);
+            reader.ReadValueSafe(out byte goalVoiceCount);
+            if (goalDoorState > (byte)ExitPoint.DoorPhase.Open ||
+                (goalDoorState != (byte)ExitPoint.DoorPhase.WaitingVoice && goalVoiceCount != 0) ||
+                (!started && goalDoorState != 0)) return false;
             if (phaseValue > (byte)RunnerGameSync.Phase.AwaitingVoice || caughtValue > 1 ||
                 !IsFinite(monsterGap) || monsterGap < 0f ||
                 !IsFinite(monsterElapsed) || monsterElapsed < 0f ||
@@ -210,7 +221,8 @@ public sealed class RunnerSyncSnapshot
             reader.ReadValueSafe(out int count);
             if (revision == 0 || !IsFinite(distance) || distance < 0f || count < 1 || count > capacity ||
                 (started && count < 2) || (!started && (!stopped || distance != 0f)) ||
-                (awaitingVoice && startVoiceCount >= count)) return false;
+                (awaitingVoice && startVoiceCount >= count) || goalVoiceCount > count ||
+                (awaitingVoice && goalDoorState != 0)) return false;
 
             var members = new Member[count];
             var ids = new HashSet<ulong>();
@@ -239,7 +251,7 @@ public sealed class RunnerSyncSnapshot
             }
             if (!ids.Contains(NetworkManager.ServerClientId) || reader.Position != reader.Length) return false;
             snapshot = new RunnerSyncSnapshot(revision, distance, stopped, started, members, openedObstacleMask,
-                roundId, phase, monsterGap, monsterElapsed, monsterSpeed, caughtValue == 1, progress, monsterArrivalTime, settings, startVoiceCount);
+                roundId, phase, monsterGap, monsterElapsed, monsterSpeed, caughtValue == 1, progress, monsterArrivalTime, settings, startVoiceCount, goalDoorState, goalVoiceCount);
             return true;
         }
         catch (OverflowException)

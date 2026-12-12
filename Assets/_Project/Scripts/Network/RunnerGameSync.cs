@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
 
@@ -30,6 +31,18 @@ public sealed class RunnerGameSync : MonoBehaviour
     public float MonsterSpeed => _chaser != null ? _chaser.CurrentSpeed : 0f;
     public float MonsterArrivalTime => _chaser != null ? _chaser.RemainingArrivalTime : 0f;
     public bool HasCaught => _chaser != null && _chaser.HasCaught;
+    public byte GoalDoorState => _exitPoint != null ? (byte)_exitPoint.GoalDoorState : (byte)0;
+    public byte GoalVoiceCount => _exitPoint != null ? (byte)_exitPoint.GoalVoiceCount : (byte)0;
+
+    internal bool TryProcessGoalWord(ulong clientId, string word, float passion, float threshold,
+        IReadOnlyCollection<ulong> participants, out RunnerVoiceFeedback.Kind result)
+    {
+        result = RunnerVoiceFeedback.Kind.NoTarget;
+        if (!_isConfigured || !_network.IsHost || State != Phase.Playing || _exitPoint == null ||
+            !_exitPoint.HasGoalDoor || _exitPoint.GoalDoorState != ExitPoint.DoorPhase.WaitingVoice) return false;
+        result = _exitPoint.TryAcceptGoalWord(clientId, word, passion, threshold, participants);
+        return true;
+    }
     public string StateLabel => State == Phase.Cleared ? "成功" : State == Phase.Failed ? "失敗" :
         State == Phase.Playing ? "プレイ中" : State == Phase.AwaitingVoice ? "発話待機中" : "開始前";
 
@@ -75,6 +88,7 @@ public sealed class RunnerGameSync : MonoBehaviour
         // 判定自体はChaserMonsterとExitPointのUpdateで行われる。
         if (!_isConfigured || !_network.IsHost || State != Phase.Playing) return;
         if (_gameFlow.IsFinished) HandleFinished(_gameFlow.CurrentState);
+        else _exitPoint.RefreshGoalParticipants(_network.GoalParticipants);
     }
 
     public void ResetHostRound(bool playing)
@@ -104,6 +118,7 @@ public sealed class RunnerGameSync : MonoBehaviour
     {
         if (!_isConfigured || _network.IsHost || snapshot.RoundId != RoundId) return;
         State = snapshot.GamePhase;
+        _exitPoint.ApplyRemoteDoorState(snapshot.GoalDoorState, snapshot.GoalVoiceCount, snapshot.Members.Count);
         _chaser.ApplyRemoteState(snapshot.MonsterGap, snapshot.MonsterElapsed, snapshot.MonsterSpeed, snapshot.HasCaught, snapshot.MonsterArrivalTime);
         _gameFlow.SetNetworkPlaying(State == Phase.Playing);
         if (IsFinished)
