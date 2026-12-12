@@ -16,6 +16,12 @@ public class SideViewCamera : MonoBehaviour
     [Tooltip("画面内での列の中心の水平位置（0.5が中央）")]
     [SerializeField, Range(0.25f, 0.75f)] private float _horizontalPosition = 0.5f;
 
+    [Header("ゴール地点のカメラ上限")]
+    [Tooltip("ゴール扉。未設定のシーンでは従来通りの追従を行う")]
+    [SerializeField] private GoalDoorView _goalDoor;
+    [Tooltip("扉のカメラ側の端を置く水平画面位置")]
+    [SerializeField, Range(0.85f, 1f)] private float _goalViewportRight = 0.99f;
+
     [Header("大声による画面揺れ")]
     [Tooltip("列を管理する通信コンポーネント。空ならシーンから探す")]
     [SerializeField] private RunnerNetworkSync _network;
@@ -154,6 +160,29 @@ public class SideViewCamera : MonoBehaviour
             position += rotation * CalculateShakeOffset(_network.LoudPlayerCount);
         }
         else ResetShake();
+        // ステージの流しに合わせ、出口から先の区間へカメラが進まないようにする。
+        ClampAtGoal(ref position, rotation);
         transform.SetPositionAndRotation(position, rotation);
+    }
+
+    private void ClampAtGoal(ref Vector3 position, Quaternion rotation)
+    {
+        if (_camera == null || _goalDoor == null || !_goalDoor.TryGetCameraBoundary(out Vector3 boundary)) return;
+
+        Vector3 forward = rotation * Vector3.forward;
+        Vector3 right = rotation * Vector3.right;
+        Vector3 relative = boundary - position;
+        float depth = Vector3.Dot(relative, forward);
+        if (!_camera.orthographic && depth <= _camera.nearClipPlane) return;
+
+        float halfWidth = _camera.orthographic
+            ? _camera.orthographicSize * _camera.aspect
+            : depth * Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad) * _camera.aspect;
+        if (halfWidth <= 0f) return;
+
+        // 閉じた扉の端を右端に固定する。開放・通過後も同じステージ座標を使う。
+        float limit = Vector3.Dot(relative, right) -
+            (Mathf.Clamp(_goalViewportRight, 0.85f, 1f) * 2f - 1f) * halfWidth;
+        if (limit < 0f) position += right * limit;
     }
 }
