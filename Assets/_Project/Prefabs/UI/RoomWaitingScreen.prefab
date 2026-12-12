@@ -4275,7 +4275,7 @@ MonoBehaviour:
   - {fileID: 4365533232509758752}
   - {fileID: 5544969188588842861}
   _titlePreview: 0
-  _running: 1
+  _running: 0
   _viewDirection: {x: 0.35, y: 0.1, z: -1}
   _padding: 1.05
 --- !u!1 &4644327889303980060
