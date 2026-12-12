@@ -264,9 +264,9 @@ public sealed class GimmickPanelView : MonoBehaviour
     {
         if (_panel == null) return;
         if (_peopleFrame is RectTransform peopleFrame)
-            SetRect(peopleFrame, 0.055f, 0.80f, 0.38f, 0.87f);
+            SetRect(peopleFrame, 0.035f, 0.875f, 0.43f, 0.945f);
         if (_countFrame is RectTransform countFrame)
-            SetRect(countFrame, 0.65f, 0.80f, 0.94f, 0.87f);
+            SetRect(countFrame, 0.60f, 0.875f, 0.97f, 0.945f);
         if (_people != null)
         {
             int count = Mathf.Min(_people.Length, GimmickConditionNode.MaxPeople);
@@ -275,12 +275,13 @@ public sealed class GimmickPanelView : MonoBehaviour
                 Image icon = _people[i];
                 if (icon == null || !(icon.transform.parent is RectTransform slot) ||
                     slot.parent != _panel) continue;
-                float x = 0.105f + 0.077f * i;
-                SetRect(slot, x - 0.028f, 0.795f, x + 0.028f, 0.959f);
+                // 既存の揺動時も発話キーワードへ重なりにくいよう、上側に余白を確保する。
+                float x = 0.095f + 0.09f * i;
+                SetRect(slot, x - 0.0365f, 0.89f, x + 0.0365f, 1.103f);
             }
         }
         if (_exclamation != null && _exclamation.transform.parent == _panel)
-            SetRect(_exclamation.rectTransform, 0.70f, 0.79f, 0.92f, 0.97f);
+            SetRect(_exclamation.rectTransform, 0.66f, 0.90f, 0.946f, 1.134f);
     }
 
     private void RefreshCondition(Gimmick gimmick, string fallback, bool completed)

@@ -34,6 +34,12 @@ public class SideViewCamera : MonoBehaviour
     [Tooltip("演出の切り替え時間（秒）")]
     [SerializeField, Min(0.01f)] private float _shakeTransitionSeconds = 0.2f;
 
+    [Header("ゲーム開始時の小揺れ")]
+    [Tooltip("発話条件達成時の一時的な揺れ幅（m）")]
+    [SerializeField, Min(0f)] private float _startShakeAmplitude = 0.04f;
+    [Tooltip("開始時の揺れが収まるまでの時間（秒）")]
+    [SerializeField, Min(0f)] private float _startShakeSeconds = 0.35f;
+
     [Header("4人の大声による輪郭ぼかし")]
     [Tooltip("白〜薄灰色の輪郭の透明度")]
     [SerializeField, Range(0f, 1f)] private float _ghostOpacity = 0.45f;
@@ -48,6 +54,8 @@ public class SideViewCamera : MonoBehaviour
     private float _ghostBlend;
     private float _shakeTime;
     private ulong _shakeRoundId;
+    private bool _wasAwaitingStartVoice;
+    private float _startShakeUntil;
     private Vector4 _ghostParams;
     private bool _hasPresentationPose;
     private Vector3 _presentationPosition;
@@ -90,6 +98,8 @@ public class SideViewCamera : MonoBehaviour
         _ghostBlend = 0f;
         _shakeTime = 0f;
         _ghostParams = Vector4.zero;
+        _wasAwaitingStartVoice = false;
+        _startShakeUntil = 0f;
     }
 
     private Vector3 CalculateShakeOffset(int loudPlayerCount)
@@ -102,7 +112,18 @@ public class SideViewCamera : MonoBehaviour
         _shakeAmplitude = Mathf.MoveTowards(_shakeAmplitude, targetAmplitude, medium * dt / transition);
         _ghostBlend = Mathf.MoveTowards(_ghostBlend, loudPlayerCount >= 4 ? 1f : 0f, dt / transition);
 
-        if (_shakeAmplitude <= 0f && _ghostBlend <= 0f)
+        float startAmplitude = 0f;
+        if (_startShakeUntil > Time.unscaledTime)
+        {
+            float remaining = Mathf.Clamp01((_startShakeUntil - Time.unscaledTime) /
+                Mathf.Max(0.01f, _startShakeSeconds));
+            startAmplitude = Mathf.Max(0f, _startShakeAmplitude) * Mathf.SmoothStep(0f, 1f, remaining);
+        }
+        else _startShakeUntil = 0f;
+
+        // 既存の共鳴の揺れと足し合わせず、強い方だけを使う。
+        float amplitude = Mathf.Max(_shakeAmplitude, startAmplitude);
+        if (amplitude <= 0f && _ghostBlend <= 0f)
         {
             ResetShake();
             return Vector3.zero;
@@ -120,7 +141,7 @@ public class SideViewCamera : MonoBehaviour
             Mathf.Cos(angle) * offset, Mathf.Sin(angle) * offset,
             Mathf.Max(0.5f, _ghostBlurPixels));
 
-        return new Vector3(x, y, 0f) * _shakeAmplitude;
+        return new Vector3(x, y, 0f) * amplitude;
     }
 
     public void SetPresentationPose(Vector3 position, Quaternion rotation)
@@ -176,14 +197,28 @@ public class SideViewCamera : MonoBehaviour
             position -= rotation * Vector3.right * shift;
         }
         // 追従位置を毎フレーム計算してから揺れを加える。移動量は蓄積しない。
-        if (_network != null && _network.isActiveAndEnabled && _network.IsConnected && _network.IsPlaying)
+        if (_network != null && _network.isActiveAndEnabled && _network.IsConnected)
         {
             if (_shakeRoundId != _network.RoundId)
             {
                 ResetShake();
                 _shakeRoundId = _network.RoundId;
             }
-            position += rotation * CalculateShakeOffset(_network.LoudPlayerCount);
+            if (_network.IsAwaitingStartVoice)
+            {
+                ResetShake();
+                _wasAwaitingStartVoice = true;
+            }
+            else if (_network.IsPlaying)
+            {
+                if (_wasAwaitingStartVoice)
+                {
+                    _wasAwaitingStartVoice = false;
+                    _startShakeUntil = Time.unscaledTime + Mathf.Max(0f, _startShakeSeconds);
+                }
+                position += rotation * CalculateShakeOffset(_network.LoudPlayerCount);
+            }
+            else ResetShake();
         }
         else ResetShake();
         // ステージの流しに合わせ、出口から先の区間へカメラが進まないようにする。
