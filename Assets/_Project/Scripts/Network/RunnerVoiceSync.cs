@@ -55,24 +55,21 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     // ORの最後の発話を含む進捗を、突破通知と同じスナップショットで送る。
     private readonly List<(int id, GimmickNodeProgress progress)> _finalProgress = new();
 
-#if UNITY_EDITOR
-    // 統合検証シーンのみ、ホストから受けた入力許可を反映する。
-    private bool _isDebugMicrophoneEnabled;
-    private bool IsIntegrationTest => _stage != null &&
-        _stage.gameObject.scene.path == "Assets/_Sandbox/IntegrationPlayTest/IntegrationPlayTest.unity";
-
-    public void SetDebugMicrophoneEnabled(bool enabled)
-    {
-        if (!IsIntegrationTest || _isDebugMicrophoneEnabled == enabled) return;
-        _isDebugMicrophoneEnabled = enabled;
-        if (_voiceInput != null && _isListening)
-            _voiceInput.SetNetworkListening(enabled);
-    }
-#endif
-
     /// <summary>自分の大声の強さを1バイトで返す(0は大声ではない)。プレイ中の聞き取り中だけ値が出る。</summary>
     public byte LocalLoudLevel => _loudDetector != null
         ? RunnerLoudMessage.Encode(_loudDetector.IsLoud, _loudDetector.Intensity) : (byte)0;
+
+    /// <summary>白い波紋と大声を区別した演出専用の声量。発話判定には使わない。</summary>
+    public byte LocalVoiceLevel
+    {
+        get
+        {
+            byte loud = LocalLoudLevel;
+            if (loud != 0) return loud;
+            return _loudDetector != null && _loudDetector.IsNormalVoice
+                ? RunnerLoudMessage.EncodeNormal(_loudDetector.NormalIntensity) : (byte)0;
+        }
+    }
 
     public ulong OpenedObstacleMask => _resolvedGimmickMask;
     public float LeaderTrackPosition => _stage != null ? _stage.LeaderTrackPosition : 0f;
@@ -212,6 +209,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         }
 
         _slots = SortSlots(_fixedSlots);
+        if (GetComponent<RunnerGameSync>() != null) words.Add(GameStartCondition.Word);
         foreach (string word in words)
             if (!_vocabulary.RegisterKeyword(word)) return false;
         _voiceInput.SetRecognitionWords(_vocabulary.GetRecognitionWords());
@@ -429,12 +427,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
             if (!_isWarmedUp) _voiceInput.SetRecognitionWords(_vocabulary.GetRecognitionWords());
             _isWarmedUp = false;
             _voiceInput.Heard += HandleHeard;
-#if UNITY_EDITOR
-            if (IsIntegrationTest)
-                _voiceInput.SetNetworkListening(_isDebugMicrophoneEnabled);
-            else
-#endif
-                _voiceInput.SetNetworkListening(true);
+            _voiceInput.SetNetworkListening(true);
         }
         else
         {
@@ -462,9 +455,6 @@ public sealed class RunnerVoiceSync : MonoBehaviour
 
     private void HandleHeard(VoiceHeard heard)
     {
-#if UNITY_EDITOR
-        if (IsIntegrationTest && !_isDebugMicrophoneEnabled) return;
-#endif
         if (!VoskKeywordRecognizer.IsLatencyMeasurementEnabled)
         {
             SubmitLocalUtterance(heard.Text, heard.Passion);
@@ -479,7 +469,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     /// <summary>発話ごとに番号を増やし、認識した言葉だけを送る。</summary>
     public bool SubmitLocalUtterance(string word, float passion)
     {
-        if (!_isConfigured || _network == null || !_network.IsConnected || !_network.IsPlaying ||
+        if (!_isConfigured || _network == null || !_network.IsConnected || !_network.CanAcceptVoiceInput ||
             _network.IsEnding || _lastLocalSequence == ulong.MaxValue ||
             !RunnerVoiceRequest.IsValid(_lastLocalSequence + 1, word, passion)) return false;
         _lastLocalSequence++;
@@ -491,7 +481,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public bool ProcessRequest(ulong clientId, ulong sequence, string word, float passion, RunnerMember speaker)
     {
         using var profile = VoskKeywordRecognizer.IsLatencyMeasurementEnabled ? ActionJudge.Auto() : default;
-        if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsPlaying || _network.IsEnding ||
+        if (!_isConfigured || _network == null || !_network.IsHost || !_network.CanAcceptVoiceInput || _network.IsEnding ||
             !_train.HasLocalAuthority || !_network.TryGetMember(clientId, out RunnerMember actualSpeaker) ||
             actualSpeaker != speaker || !RunnerVoiceRequest.IsValid(sequence, word, passion)) return false;
         if (_lastSequenceByClient.TryGetValue(clientId, out ulong last) && sequence <= last)
@@ -502,8 +492,18 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _lastSequenceByClient[clientId] = sequence;
         Debug.Log("[発話同期] 話者: " + speaker.name + " / #" + sequence + " / " + word + " (" + (passion * 100f).ToString("F0") + "%)", this);
 
+        // 開始待機中の発話は開始条件だけに使い、交代・ギミックへ渡さない。
+        if (_network.IsAwaitingStartVoice) return _network.TryAcceptStartWord(clientId, word);
+
         // 一つの発話を二つの操作に使わない。呼びかけを優先し、残りは停止中の障害物へ渡す。
-        if (_leaderSwitch.IsCallWord(word)) return _leaderSwitch.TrySwitchTo(word, speaker);
+        if (_leaderSwitch.IsCallWord(word))
+        {
+            if (_network.RuleSettings.CallMode == LeaderCallMode.NameOnly &&
+                !_leaderSwitch.IsNameCallWord(word))
+                return false;
+
+            return _leaderSwitch.TrySwitchTo(word, speaker);
+        }
         Gimmick gimmick = _slots.Select(slot => slot.Gimmick)
             .FirstOrDefault(item => item != null && item.IsWaiting && !item.IsResolved);
         if (gimmick == null)

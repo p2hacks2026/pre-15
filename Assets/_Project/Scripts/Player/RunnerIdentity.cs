@@ -15,6 +15,9 @@ public class RunnerIdentity : MonoBehaviour
     [Tooltip("担当色で塗る見た目。空なら子のレンダラーすべて")]
     [SerializeField] private Renderer[] _renderers;
 
+    [Tooltip("担当色で塗るマテリアル。指定時は一致するマテリアルスロットだけを変更する。空なら従来のRenderer単位で着色する。")]
+    [SerializeField] private Material[] _colorMaterials;
+
     /// <summary>プレイヤーの名前。</summary>
     public string PlayerName => _playerName;
     /// <summary>担当色。</summary>
@@ -45,6 +48,27 @@ public class RunnerIdentity : MonoBehaviour
                 continue;
             }
 
+            if (_colorMaterials != null && _colorMaterials.Length > 0)
+            {
+                Material[] materials = target.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    Material material = materials[i];
+                    if (material == null || System.Array.IndexOf(_colorMaterials, material) < 0)
+                        continue;
+
+                    // 同じメッシュの白色部分など、別のスロットには色を適用しない。
+                    block.Clear();
+                    target.GetPropertyBlock(block, i);
+                    if (material.HasProperty(BaseColorId)) block.SetColor(BaseColorId, color);
+                    if (material.HasProperty(ColorId)) block.SetColor(ColorId, color);
+                    target.SetPropertyBlock(block, i);
+                }
+                continue;
+            }
+
+            // 従来のPrefabとの互換性を維持する。
+            block.Clear();
             target.GetPropertyBlock(block);
             block.SetColor(BaseColorId, color);
             block.SetColor(ColorId, color);

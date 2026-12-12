@@ -116,6 +116,12 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     public bool IsConnected => _hasConnection;
     public bool IsStarted => _isStarted;
+    private readonly GameStartCondition _startCondition = new();
+    public bool IsAwaitingStartVoice => _isStarted && !_isEnding &&
+        _gameSync != null && _gameSync.State == RunnerGameSync.Phase.AwaitingVoice;
+    public bool CanAcceptVoiceInput => IsPlaying || IsAwaitingStartVoice;
+    public int StartVoiceCount => !IsAwaitingStartVoice ? 0 : IsHost ? _startCondition.Count :
+        (_lastSnapshot?.StartVoiceCount ?? 0);
     public bool IsPlaying => _isStarted && !_isEnding &&
         (_gameSync == null || _gameSync.State == RunnerGameSync.Phase.Playing);
     public ulong RoundId => _gameSync != null ? _gameSync.RoundId : 0UL;
@@ -242,6 +248,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
                 BeginReturnToLobby();
                 return;
             }
+            TryCompleteVoiceStart();
             if (IsPlaying)
             {
                 if (_voiceSync != null) _voiceSync.TickHost(_voiceSync.LeaderTrackPosition);
@@ -270,7 +277,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
                 _isInterpolating = t < 1f;
             }
         }
-        if (_voiceSync != null) _voiceSync.UpdateListening(IsPlaying);
+        if (_voiceSync != null) _voiceSync.UpdateListening(CanAcceptVoiceInput);
         TickLoud();
     }
 
@@ -293,6 +300,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     /// <summary>破棄時はゲーム状態を初期化せず、通信と所有物だけを片付ける。</summary>
     private void DisposeSession()
     {
+        ClearAllLoud();
 #if UNITY_EDITOR
         ClearSoloState();
 #endif
@@ -677,7 +685,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         if (IsSoloMode)
             return !_isStarting && ProcessVoiceRequest(_soloSpeakerId, sequence, word, RunnerVoiceRequest.ClampPassion(passion));
 #endif
-        if (_voiceSync == null || !_hasConnection || !IsPlaying || _isEnding ||
+        if (_voiceSync == null || !_hasConnection || !CanAcceptVoiceInput || _isEnding ||
             _networkManager == null || !_networkManager.IsConnectedClient || _networkManager.ShutdownInProgress ||
             !TryGetMember(LocalClientId, out _) || !RunnerVoiceRequest.IsValid(sequence, word, passion)) return false;
         if (IsHost) return ProcessVoiceRequest(LocalClientId, sequence, word, RunnerVoiceRequest.ClampPassion(passion));
@@ -719,7 +727,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private bool ProcessVoiceRequest(ulong clientId, ulong sequence, string word, float passion)
     {
-        if (_voiceSync == null || !IsHost || !IsPlaying || _isEnding ||
+        if (_voiceSync == null || !IsHost || !CanAcceptVoiceInput || _isEnding ||
             !IsVoiceSenderConnected(clientId) || !_readyClients.Contains(clientId) ||
             !TryGetMember(clientId, out RunnerMember speaker)) return false;
         int session = VoskKeywordRecognizer.LatencySession;
@@ -962,12 +970,14 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     private void RemoveMember(ulong clientId)
     {
         _members.Remove(clientId);
+        _startCondition.Remove(clientId);
         _pendingDefaultNames.Remove(clientId);
         _pendingNameChecks.Remove(clientId);
         _voiceSync?.Vocabulary.RemovePlayerName(clientId);
         _colorSlots.Remove(clientId);
         _readyClients.Remove(clientId);
         _lastLoudSequenceByClient.Remove(clientId);
+        _lastLoudTimeByClient.Remove(clientId);
         if (_localMembers.TryGetValue(clientId, out RunnerMember member))
         {
             _localMembers.Remove(clientId);
@@ -1010,7 +1020,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             _gameSync != null ? _gameSync.MonsterSpeed : 0f,
             _gameSync != null && _gameSync.HasCaught,
             _voiceSync != null ? _voiceSync.GetProgress() : null,
-            _gameSync != null ? _gameSync.MonsterArrivalTime : 0f, RuleSettings);
+            _gameSync != null ? _gameSync.MonsterArrivalTime : 0f, RuleSettings, (byte)StartVoiceCount);
     }
 
     // 同じラウンド内の先頭交代・突破だけをログ対象とする。
@@ -1128,6 +1138,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             if (snapshot.RoundId == _lastSnapshot.RoundId &&
                 ((_lastSnapshot.OpenedObstacleMask & ~snapshot.OpenedObstacleMask) != 0 ||
                 (_isStarted && !snapshot.IsStarted) || snapshot.Distance < _lastSnapshot.Distance ||
+                (_lastSnapshot.GamePhase == RunnerGameSync.Phase.Playing &&
+                    snapshot.GamePhase == RunnerGameSync.Phase.AwaitingVoice) ||
                 ((_lastSnapshot.GamePhase == RunnerGameSync.Phase.Cleared ||
                   _lastSnapshot.GamePhase == RunnerGameSync.Phase.Failed) &&
                  snapshot.GamePhase != _lastSnapshot.GamePhase))) return;
@@ -1158,6 +1170,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         bool wasStopped = _lastSnapshot == null || _lastSnapshot.IsStopped;
         if (isNewRound)
         {
+            ClearAllLoud();
             _isInterpolating = false;
             _voiceSync.ResetRound();
             _train.ResetRound();
@@ -1285,12 +1298,38 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private void BeginHostRound()
     {
+        ClearAllLoud();
+        _startCondition.Reset();
         _ruleSettings.TryLock();
         _isStarted = true;
-        if (_gameSync != null) _gameSync.BeginHostRound();
+        if (_gameSync != null)
+        {
+            _train.Stop(this);
+            _gameSync.BeginVoiceWait();
+        }
+        else _train.Resume(this);
+        _hasPendingSnapshot = true;
+        StatusMessage = _gameSync != null ? _gameSync.StateLabel : "開始済み";
+    }
+
+    /// <summary>認証済みの話者の開始用発話をホストで記録する。</summary>
+    public bool TryAcceptStartWord(ulong clientId, string word)
+    {
+        if (!IsHost || !IsAwaitingStartVoice || !_members.ContainsKey(clientId) ||
+            !_startCondition.TryAccept(clientId, word)) return false;
+        _hasPendingSnapshot = true;
+        TryCompleteVoiceStart();
+        return true;
+    }
+
+    private void TryCompleteVoiceStart()
+    {
+        if (!IsHost || !IsAwaitingStartVoice || _isStarting ||
+            _members.Count < MinPlayers || !_startCondition.IsComplete(_members.Keys)) return;
+        _gameSync.BeginHostRound();
         _train.Resume(this);
         _hasPendingSnapshot = true;
-        StatusMessage = "開始済み";
+        StatusMessage = _gameSync.StateLabel;
     }
 
     /// <summary>ゲーム終了時は接続を維持したまま、進行と発話を止める。</summary>
@@ -1411,6 +1450,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private void ResetHostLobby()
     {
+        ClearAllLoud();
+        _startCondition.Reset();
         if (_voiceSync != null) _voiceSync.ResetRound();
         _train.ResetRound();
         _train.Stop(this);
@@ -1426,6 +1467,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private void ResetHostRound(bool playing)
     {
+        ClearAllLoud();
+        _startCondition.Reset();
         _train.Stop(this);
         _voiceSync.ResetRound();
         _train.ResetRound();
@@ -1443,12 +1486,11 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         {
             // ソロ検証では結果を待たず、プレイ途中からも同じ初期化を通す。
             _gameSync.ResetHostToWaiting();
-            if (playing) _gameSync.BeginHostRound();
+            if (playing) _gameSync.BeginVoiceWait();
         }
         else
 #endif
             _gameSync.ResetHostRound(playing);
-        if (playing) _train.Resume(this);
         _hasPendingSnapshot = true;
         StatusMessage = _gameSync.StateLabel;
     }
@@ -1483,6 +1525,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 
     private void ResetState()
     {
+        ClearAllLoud();
+        _startCondition.Reset();
         _ruleSettings.Reset();
 #if UNITY_EDITOR
         ClearSoloState();

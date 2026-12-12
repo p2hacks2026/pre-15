@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -30,6 +31,10 @@ public class SettingsScreen : MonoBehaviour
 
     [Tooltip("「戻る」ボタン")]
     [SerializeField] private Button _backButton;
+
+    [SerializeField] private TMP_Text _thresholdValue;
+    [SerializeField] private TMP_Text _volumeValue;
+    [SerializeField] private TMP_Text _micValue;
 
     public bool IsOpen => _panel != null && _panel.activeInHierarchy;
 
@@ -110,6 +115,11 @@ public class SettingsScreen : MonoBehaviour
 
         float level = Mathf.InverseLerp(BarMinDbfs, BarMaxDbfs, _voiceInput.LiveDbfs);
         _micBarFill.anchorMax = new Vector2(level, 1f);
+        if (_thresholdValue != null && _thresholdSlider != null)
+            _thresholdValue.text = $"{_thresholdSlider.value:0} dB";
+        if (_volumeValue != null && _volumeSlider != null)
+            _volumeValue.text = Mathf.RoundToInt(_volumeSlider.normalizedValue * 100f).ToString();
+        if (_micValue != null) _micValue.text = $"{_voiceInput.LiveDbfs:0} dB";
     }
 
     /// <summary>設定画面を開く。</summary>

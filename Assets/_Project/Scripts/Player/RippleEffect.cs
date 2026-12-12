@@ -1,8 +1,8 @@
 using UnityEngine;
 
 /// <summary>
-/// 大声の強さに応じて、プレイヤーから広がる波紋を出す表示。
-/// 強いほど多く生成され、大きく速く広がり、色が薄灰→黄→橙→赤へ変わる。
+/// 発声の強さに応じて、プレイヤーから広がる波紋を出す表示。
+/// 通常発声は控えめな白、大声は担当色（または強さによる色）で表示する。
 /// 強さは SetIntensity で受け取り、通信の有無や発話の成否は知らない。
 /// 波紋は LineRenderer を使い回す(新しい生成は行わない)。
 /// </summary>
@@ -58,6 +58,7 @@ public sealed class RippleEffect : MonoBehaviour
     {
         public LineRenderer Line;
         public bool Active;
+        public bool IsNormalVoice;
         public float Age;
         public float Life;
         public float MaxRadius;
@@ -70,6 +71,7 @@ public sealed class RippleEffect : MonoBehaviour
     private RunnerIdentity _identity;
     private float _intensity;
     private bool _isOn;
+    private bool _isNormalVoice;
     private float _lastSetTime;
     private float _spawnTimer;
 
@@ -77,12 +79,17 @@ public sealed class RippleEffect : MonoBehaviour
     public float Intensity => _isOn && Time.time - _lastSetTime <= _staleSeconds ? _intensity : 0f;
 
     /// <summary>強さ(0〜1)を受け取る。on が false なら波紋の生成を止める(出ている分は消える)。</summary>
-    public void SetIntensity(float intensity01, bool on)
+    public void SetIntensity(float intensity01, bool on) => SetIntensity(intensity01, on, false);
+
+    /// <summary>通常発声なら白い波紋、大声なら既存の波紋を生成する。</summary>
+    public void SetIntensity(float intensity01, bool on, bool isNormalVoice)
     {
+        bool nextNormal = on && isNormalVoice;
+        if (!on || !_isOn || _isNormalVoice != nextNormal) _spawnTimer = 0f;
         _intensity = Mathf.Clamp01(intensity01);
         _isOn = on;
+        _isNormalVoice = nextNormal;
         _lastSetTime = Time.time;
-        if (!on) _spawnTimer = 0f;
     }
 
     private static Gradient CreateDefaultGradient()
@@ -109,6 +116,8 @@ public sealed class RippleEffect : MonoBehaviour
     private void OnDisable()
     {
         _isOn = false;
+        _isNormalVoice = false;
+        _spawnTimer = 0f;
         if (_ripples == null) return;
         for (int i = 0; i < _ripples.Length; i++) Deactivate(ref _ripples[i]);
     }
@@ -144,7 +153,10 @@ public sealed class RippleEffect : MonoBehaviour
             if (_spawnTimer <= 0f)
             {
                 Spawn(intensity);
-                _spawnTimer = Mathf.Max(0.02f, Mathf.Lerp(_interval.x, _interval.y, intensity));
+                float interval = _isNormalVoice
+                    ? Mathf.Lerp(_interval.x * 1.5f, _interval.x, intensity)
+                    : Mathf.Lerp(_interval.x, _interval.y, intensity);
+                _spawnTimer = Mathf.Max(0.02f, interval);
             }
         }
         else _spawnTimer = 0f;
@@ -176,10 +188,15 @@ public sealed class RippleEffect : MonoBehaviour
         ripple.Active = true;
         ripple.Age = 0f;
         ripple.Intensity = intensity;
-        ripple.Life = Mathf.Lerp(_life.x, _life.y, intensity);
-        ripple.MaxRadius = Mathf.Lerp(_maxRadius.x, _maxRadius.y, intensity);
-        ripple.Speed = Mathf.Lerp(_speed.x, _speed.y, intensity);
-        ripple.Width = Mathf.Lerp(_lineWidth.x, _lineWidth.y, intensity);
+        // 生成時の種類を保持し、発声の種類が変わっても出ている波紋の色は急変させない。
+        ripple.IsNormalVoice = _isNormalVoice;
+        float shapeIntensity = ripple.IsNormalVoice ? 0f : intensity;
+        ripple.Life = Mathf.Lerp(_life.x, _life.y, shapeIntensity);
+        ripple.MaxRadius = ripple.IsNormalVoice
+            ? Mathf.Lerp(_startRadius, Mathf.Max(_startRadius, _maxRadius.x), Mathf.Lerp(0.55f, 0.9f, intensity))
+            : Mathf.Lerp(_maxRadius.x, _maxRadius.y, intensity);
+        ripple.Speed = Mathf.Lerp(_speed.x, _speed.y, shapeIntensity);
+        ripple.Width = Mathf.Lerp(_lineWidth.x, _lineWidth.y, shapeIntensity) * (ripple.IsNormalVoice ? 0.8f : 1f);
         ripple.Line.enabled = true;
     }
 
@@ -196,10 +213,11 @@ public sealed class RippleEffect : MonoBehaviour
         float eased = 1f - (1f - progress) * (1f - progress);
         float radius = Mathf.Lerp(_startRadius, ripple.MaxRadius, eased);
         float alpha = (1f - progress) * (0.55f + 0.4f * ripple.Intensity);
-        Color color = _useIdentityColor && _identity != null
-            ? _identity.Color
-            : _colorByIntensity.Evaluate(Mathf.Clamp01(ripple.Intensity + _colorShift * progress));
-        color.a = alpha;
+        Color color = ripple.IsNormalVoice ? Color.white :
+            _useIdentityColor && _identity != null
+                ? _identity.Color
+                : _colorByIntensity.Evaluate(Mathf.Clamp01(ripple.Intensity + _colorShift * progress));
+        color.a = ripple.IsNormalVoice ? alpha * 0.6f : alpha;
 
         LineRenderer line = ripple.Line;
         line.startColor = color;

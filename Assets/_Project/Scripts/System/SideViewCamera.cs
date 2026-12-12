@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 /// <summary>
 /// 横視点カメラ（ビュー）。列の中心の横（-Z側）に固定し、列の中心を基準に画面構成を調整する。
@@ -15,17 +16,109 @@ public class SideViewCamera : MonoBehaviour
     [Tooltip("画面内での列の中心の水平位置（0.5が中央）")]
     [SerializeField, Range(0.25f, 0.75f)] private float _horizontalPosition = 0.5f;
 
+    [Header("大声による画面揺れ")]
+    [Tooltip("列を管理する通信コンポーネント。空ならシーンから探す")]
+    [SerializeField] private RunnerNetworkSync _network;
+    [Tooltip("2人が大声を出したときの揺れ幅（m）")]
+    [SerializeField, Min(0f)] private float _smallShakeAmplitude = 0.04f;
+    [Tooltip("3〜4人が大声を出したときの揺れ幅（m）")]
+    [SerializeField, Min(0f)] private float _mediumShakeAmplitude = 0.08f;
+    [Tooltip("揺れの細かさ")]
+    [SerializeField, Min(0f)] private float _shakeFrequency = 12f;
+    [Tooltip("演出の切り替え時間（秒）")]
+    [SerializeField, Min(0.01f)] private float _shakeTransitionSeconds = 0.2f;
+
+    [Header("4人の大声による輪郭ぼかし")]
+    [Tooltip("白〜薄灰色の輪郭の透明度")]
+    [SerializeField, Range(0f, 1f)] private float _ghostOpacity = 0.45f;
+    [Tooltip("輪郭のずれ幅（1080p換算のピクセル）")]
+    [SerializeField, Range(0f, 16f)] private float _ghostOffsetPixels = 5f;
+    [Tooltip("輪郭のぼかし幅（1080p換算のピクセル）")]
+    [SerializeField, Range(0.5f, 6f)] private float _ghostBlurPixels = 2f;
+
+    private static readonly int GhostParamsId = Shader.PropertyToID("_LoudVoiceGhostParams");
     private Camera _camera;
+    private float _shakeAmplitude;
+    private float _ghostBlend;
+    private float _shakeTime;
+    private ulong _shakeRoundId;
+    private Vector4 _ghostParams;
 
     private void Awake()
     {
         _camera = GetComponent<Camera>();
+        if (_network == null) _network = FindAnyObjectByType<RunnerNetworkSync>();
+    }
+
+    private void OnEnable()
+    {
+        RenderPipelineManager.beginCameraRendering += HandleBeginCameraRendering;
+        RenderPipelineManager.endCameraRendering += HandleEndCameraRendering;
+    }
+
+    private void OnDisable()
+    {
+        RenderPipelineManager.beginCameraRendering -= HandleBeginCameraRendering;
+        RenderPipelineManager.endCameraRendering -= HandleEndCameraRendering;
+        ResetShake();
+        Shader.SetGlobalVector(GhostParamsId, Vector4.zero);
+    }
+
+    // このカメラだけに演出パラメータを渡し、Sceneビューや他のカメラへ残さない。
+    private void HandleBeginCameraRendering(ScriptableRenderContext context, Camera camera)
+    {
+        if (camera == _camera) Shader.SetGlobalVector(GhostParamsId, _ghostParams);
+    }
+
+    private void HandleEndCameraRendering(ScriptableRenderContext context, Camera camera)
+    {
+        if (camera == _camera) Shader.SetGlobalVector(GhostParamsId, Vector4.zero);
+    }
+
+    private void ResetShake()
+    {
+        _shakeAmplitude = 0f;
+        _ghostBlend = 0f;
+        _shakeTime = 0f;
+        _ghostParams = Vector4.zero;
+    }
+
+    private Vector3 CalculateShakeOffset(int loudPlayerCount)
+    {
+        float dt = Time.deltaTime;
+        float transition = Mathf.Max(0.01f, _shakeTransitionSeconds);
+        float small = Mathf.Max(0f, _smallShakeAmplitude);
+        float medium = Mathf.Max(small, _mediumShakeAmplitude);
+        float targetAmplitude = loudPlayerCount >= 3 ? medium : loudPlayerCount == 2 ? small : 0f;
+        _shakeAmplitude = Mathf.MoveTowards(_shakeAmplitude, targetAmplitude, medium * dt / transition);
+        _ghostBlend = Mathf.MoveTowards(_ghostBlend, loudPlayerCount >= 4 ? 1f : 0f, dt / transition);
+
+        if (_shakeAmplitude <= 0f && _ghostBlend <= 0f)
+        {
+            ResetShake();
+            return Vector3.zero;
+        }
+
+        _shakeTime += dt;
+        float phase = _shakeTime * Mathf.Max(0f, _shakeFrequency);
+        float x = Mathf.PerlinNoise(phase, 1.3f) * 2f - 1f;
+        float y = Mathf.PerlinNoise(7.9f, phase) * 2f - 1f;
+        // 輪郭の重なりは白〜薄灰色。方向をゆっくり変化させ、点滅させない。
+        float angle = Mathf.Sin(_shakeTime * 8f) * 0.6f;
+        float offset = Mathf.Max(0f, _ghostOffsetPixels) * _ghostBlend;
+        _ghostParams = new Vector4(
+            Mathf.Clamp01(_ghostOpacity) * _ghostBlend,
+            Mathf.Cos(angle) * offset, Mathf.Sin(angle) * offset,
+            Mathf.Max(0.5f, _ghostBlurPixels));
+
+        return new Vector3(x, y, 0f) * _shakeAmplitude;
     }
 
     private void LateUpdate()
     {
         if (_train == null)
         {
+            ResetShake();
             return;
         }
 
@@ -33,7 +126,11 @@ public class SideViewCamera : MonoBehaviour
         Vector3 position = center + _offset;
         Vector3 target = center + Vector3.up * _lookHeightOffset;
         Vector3 direction = target - position;
-        if (direction.sqrMagnitude < 0.0001f) return;
+        if (direction.sqrMagnitude < 0.0001f)
+        {
+            ResetShake();
+            return;
+        }
 
         Quaternion rotation = Quaternion.LookRotation(direction, Vector3.up);
         if (_camera != null)
@@ -46,6 +143,17 @@ public class SideViewCamera : MonoBehaviour
             float shift = (Mathf.Clamp(_horizontalPosition, 0.25f, 0.75f) - 0.5f) * 2f * halfWidth;
             position -= rotation * Vector3.right * shift;
         }
+        // 追従位置を毎フレーム計算してから揺れを加える。移動量は蓄積しない。
+        if (_network != null && _network.isActiveAndEnabled && _network.IsConnected && _network.IsPlaying)
+        {
+            if (_shakeRoundId != _network.RoundId)
+            {
+                ResetShake();
+                _shakeRoundId = _network.RoundId;
+            }
+            position += rotation * CalculateShakeOffset(_network.LoudPlayerCount);
+        }
+        else ResetShake();
         transform.SetPositionAndRotation(position, rotation);
     }
 }

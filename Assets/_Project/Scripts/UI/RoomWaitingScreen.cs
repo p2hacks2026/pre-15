@@ -29,6 +29,14 @@ public sealed class RoomWaitingScreen : MonoBehaviour
     [SerializeField] private Slider _sectionSlider;
     [SerializeField] private TMP_Text _sectionText;
     [SerializeField] private TMP_Text _ruleStatus;
+    [SerializeField] private CharacterPreviewView _characterPreview;
+    [SerializeField] private TMP_Text[] _memberRoleTexts;
+    [SerializeField] private GameObject _personalPanel;
+    [SerializeField] private GameObject _registrationPanel;
+    [SerializeField] private GameObject _calibrationPanel;
+    [SerializeField] private Button _openPersonalButton;
+    [SerializeField] private Button _closePersonalButton;
+    private bool _personalOpen;
     private GameRuleSettings _shownRules = GameRuleSettings.CreateDefault();
     private ulong? _displayedClientId;
     private string _displayedName;
@@ -51,7 +59,10 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_difficultyButton != null) _difficultyButton.onClick.AddListener(ChangeDifficulty);
         if (_callModeButton != null) _callModeButton.onClick.AddListener(ChangeCallMode);
         if (_sectionSlider != null) _sectionSlider.onValueChanged.AddListener(ChangeSectionCount);
+        if (_openPersonalButton != null) _openPersonalButton.onClick.AddListener(OpenPersonal);
+        if (_closePersonalButton != null) _closePersonalButton.onClick.AddListener(ClosePersonal);
         CloseRules();
+        ClosePersonal();
     }
 
     private void OnDestroy()
@@ -66,12 +77,14 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (_difficultyButton != null) _difficultyButton.onClick.RemoveListener(ChangeDifficulty);
         if (_callModeButton != null) _callModeButton.onClick.RemoveListener(ChangeCallMode);
         if (_sectionSlider != null) _sectionSlider.onValueChanged.RemoveListener(ChangeSectionCount);
+        if (_openPersonalButton != null) _openPersonalButton.onClick.RemoveListener(OpenPersonal);
+        if (_closePersonalButton != null) _closePersonalButton.onClick.RemoveListener(ClosePersonal);
     }
 
     public void SetVisible(bool isVisible)
     {
         if (_panel != null && _panel.activeSelf != isVisible) _panel.SetActive(isVisible);
-        if (!isVisible) { _displayedClientId = null; _displayedName = null; CloseRules(); }
+        if (!isVisible) { _displayedClientId = null; _displayedName = null; CloseRules(); ClosePersonal(); }
     }
 
     public void Refresh(string roomCode, int maxPlayers,
@@ -79,9 +92,10 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         bool isHost, bool canStart, bool canLeave, string status)
     {
         _roomCode = roomCode ?? string.Empty;
+        bool styled = _memberRoleTexts != null && _memberRoleTexts.Length > 0;
         if (_roomCodeText != null)
-            _roomCodeText.text = "参加コード: " + (string.IsNullOrEmpty(_roomCode) ? "取得中" : _roomCode);
-        if (_countText != null) _countText.text = $"参加人数 {members.Count} / {maxPlayers}";
+            _roomCodeText.text = (styled ? "" : "参加コード: ") + (string.IsNullOrEmpty(_roomCode) ? "取得中" : _roomCode);
+        if (_countText != null) _countText.text = (styled ? "" : "参加人数 ") + $"{members.Count} / {maxPlayers}";
         if (_statusText != null)
             _statusText.text = isHost || members.Count == 0 ? status : "ホストの開始を待っています。\n" + status;
 
@@ -96,6 +110,8 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         for (int i = 0; _memberTexts != null && i < _memberTexts.Length; i++)
         {
             bool occupied = i < members.Count;
+            if (_characterPreview != null)
+                _characterPreview.SetMember(i, occupied ? members[i].Color : Color.white, occupied);
             if (_memberTexts[i] != null)
             {
                 _memberTexts[i].gameObject.SetActive(i < maxPlayers);
@@ -104,9 +120,23 @@ public sealed class RoomWaitingScreen : MonoBehaviour
                     var member = members[i];
                     string role = member.ClientId == NetworkManager.ServerClientId ? " (ホスト)" : "";
                     if (member.ClientId == localClientId) role += " (自分)";
-                    _memberTexts[i].text = $"{member.PlayerName} / {member.CallWord}{role}";
+                    _memberTexts[i].text = _memberRoleTexts != null && i < _memberRoleTexts.Length
+                        ? member.PlayerName.ToString() : $"{member.PlayerName} / {member.CallWord}{role}";
                 }
                 else _memberTexts[i].text = "参加待ち";
+            }
+            if (_memberRoleTexts != null && i < _memberRoleTexts.Length && _memberRoleTexts[i] != null)
+            {
+                var label = _memberRoleTexts[i];
+                label.gameObject.SetActive(i < maxPlayers && occupied);
+                if (occupied)
+                {
+                    var member = members[i];
+                    string role = member.CallWord.ToString();
+                    if (member.ClientId == NetworkManager.ServerClientId) role += "  HOST";
+                    if (member.ClientId == localClientId) role += "  自分";
+                    label.text = role;
+                }
             }
             if (_memberColors != null && i < _memberColors.Length && _memberColors[i] != null)
             {
@@ -162,8 +192,112 @@ public sealed class RoomWaitingScreen : MonoBehaviour
         if (label != null) label.text = text;
     }
 
-    private void OpenRules() { if (_rulePanel != null) _rulePanel.SetActive(true); }
-    private void CloseRules() { if (_rulePanel != null) _rulePanel.SetActive(false); }
+    private void OpenRules()
+    {
+        if (_rulePanel == null) return;
+        ClosePersonal();
+        BringModalToFront(_rulePanel);
+        _rulePanel.SetActive(true);
+        UpdateModalInput();
+        Focus(_closeRulesButton);
+    }
+
+    private void CloseRules()
+    {
+        bool wasOpen = _rulePanel != null && _rulePanel.activeSelf;
+        if (_rulePanel != null) _rulePanel.SetActive(false);
+        UpdateModalInput();
+        if (wasOpen && !_personalOpen) Focus(_openRulesButton);
+    }
+
+    private void OpenPersonal()
+    {
+        if (_personalPanel == null) return;
+        CloseRules();
+        SetPersonalVisible(true);
+        Focus(_closePersonalButton);
+    }
+
+    private void ClosePersonal()
+    {
+        bool wasOpen = _personalOpen;
+        SetPersonalVisible(false);
+        if (wasOpen && (_rulePanel == null || !_rulePanel.activeSelf)) Focus(_openPersonalButton);
+    }
+
+    private void SetPersonalVisible(bool visible)
+    {
+        _personalOpen = visible && _personalPanel != null;
+        if (_personalPanel != null)
+        {
+            var group = _personalPanel.GetComponent<CanvasGroup>();
+            if (group != null)
+            {
+                // 声量調整のStart/OnEnableは従来通りロビーで実行する。
+                // 同じカードに入った名前・マイクの全要素を親CanvasGroupで一括制御する。
+                if (_personalOpen) BringModalToFront(_personalPanel);
+                group.alpha = _personalOpen ? 1f : 0f;
+                group.interactable = _personalOpen;
+                group.blocksRaycasts = _personalOpen;
+                if (!_personalPanel.activeSelf) _personalPanel.SetActive(true);
+            }
+            else
+            {
+                // 再生成前の検証シーンとの互換性。新しいUIは必ず親CanvasGroupを使う。
+                _personalPanel.SetActive(_personalOpen);
+                if (_registrationPanel != null) _registrationPanel.SetActive(_personalOpen);
+                if (_calibrationPanel != null)
+                {
+                    var calibrationGroup = _calibrationPanel.GetComponent<CanvasGroup>();
+                    if (calibrationGroup != null)
+                    {
+                        calibrationGroup.alpha = _personalOpen ? 1f : 0f;
+                        calibrationGroup.interactable = _personalOpen;
+                        calibrationGroup.blocksRaycasts = _personalOpen;
+                    }
+                    else _calibrationPanel.SetActive(_personalOpen);
+                }
+            }
+        }
+        UpdateModalInput();
+    }
+
+    private static void BringModalToFront(GameObject modal)
+    {
+        // Overlay Canvasでは同じCanvas内のHierarchy順が描画順になる。
+        // Play中ならPrefabインスタンスの既存子要素も並べ替えられる。
+        modal.transform.SetAsLastSibling();
+        var scrim = modal.transform.Find("UI206ModalScrim");
+        var card = modal.transform.Find("Card");
+        if (scrim != null) scrim.SetAsFirstSibling();
+        if (card != null) card.SetSiblingIndex(scrim != null ? 1 : 0);
+    }
+
+    private void UpdateModalInput()
+    {
+        bool enabled = !_personalOpen && (_rulePanel == null || !_rulePanel.activeSelf);
+        SetButtonInput(_copyButton, enabled);
+        SetButtonInput(_leaveButton, enabled);
+        SetButtonInput(_startButton, enabled);
+        SetButtonInput(_openRulesButton, enabled);
+        SetButtonInput(_openPersonalButton, enabled);
+    }
+
+    private static void SetButtonInput(Button button, bool enabled)
+    {
+        if (button == null) return;
+        var group = button.GetComponent<CanvasGroup>();
+        if (group == null) return;
+        // Refreshが更新するホスト権限・通信状態によるinteractableは上書きしない。
+        group.interactable = enabled;
+        group.blocksRaycasts = enabled;
+    }
+
+    private static void Focus(Button button)
+    {
+        if (button != null && button.isActiveAndEnabled && button.IsInteractable()) button.Select();
+    }
+
     private void ChangeMode() => SubmitRules(new GameRuleSettings(
         _shownRules.Mode == GameMode.Random ? GameMode.Endless : GameMode.Random,
         _shownRules.SectionCount, _shownRules.Difficulty, _shownRules.CallMode));

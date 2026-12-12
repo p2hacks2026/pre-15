@@ -11,7 +11,8 @@ public sealed class RunnerGameSync : MonoBehaviour
         Waiting,
         Playing,
         Cleared,
-        Failed
+        Failed,
+        AwaitingVoice
     }
 
     [SerializeField] private GameFlow _gameFlow;
@@ -30,7 +31,7 @@ public sealed class RunnerGameSync : MonoBehaviour
     public float MonsterArrivalTime => _chaser != null ? _chaser.RemainingArrivalTime : 0f;
     public bool HasCaught => _chaser != null && _chaser.HasCaught;
     public string StateLabel => State == Phase.Cleared ? "成功" : State == Phase.Failed ? "失敗" :
-        State == Phase.Playing ? "プレイ中" : "開始前";
+        State == Phase.Playing ? "プレイ中" : State == Phase.AwaitingVoice ? "発話待機中" : "開始前";
 
     public bool Configure(RunnerNetworkSync network, RunnerTrain train)
     {
@@ -52,9 +53,16 @@ public sealed class RunnerGameSync : MonoBehaviour
         return true;
     }
 
-    public void BeginHostRound()
+    /// <summary>ロビーを閉じるが、発話条件の成立まで進行を止めておく。</summary>
+    public void BeginVoiceWait()
     {
         if (!_isConfigured || !_network.IsHost || State != Phase.Waiting) return;
+        State = Phase.AwaitingVoice;
+    }
+
+    public void BeginHostRound()
+    {
+        if (!_isConfigured || !_network.IsHost || State != Phase.AwaitingVoice) return;
         State = Phase.Playing;
         _gameFlow.SetNetworkAuthority(true);
         _gameFlow.SetNetworkPlaying(true);
@@ -74,7 +82,7 @@ public sealed class RunnerGameSync : MonoBehaviour
         if (!_isConfigured || !_network.IsHost || !IsFinished || RoundId == ulong.MaxValue) return;
         RoundId++;
         ResetComponents();
-        if (playing) BeginHostRound();
+        if (playing) BeginVoiceWait();
     }
 
     /// <summary>ホストが一人になった場合などに、結果を問わず次の開始前の状態へ戻す。</summary>
