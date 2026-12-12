@@ -52,7 +52,6 @@ public class ChaserCrisisView : MonoBehaviour
     private SoundHandle _approachHandle;
     private SoundHandle _heartbeatHandle;
     private AudioClip _playingApproach;
-    private bool _isApproachActive;
     private bool _warned;
 
     private void Awake()
@@ -161,14 +160,9 @@ public class ChaserCrisisView : MonoBehaviour
 
     private void UpdateApproachSound(bool isActive, float remaining)
     {
-        // 警戒に入った後は注意段階より安全になるまで接近音を維持する。
-        // 境界付近で音源を切り替え続けず、同じAudioSourceのループを継続する。
-        if (!isActive || remaining > Mathf.Max(_alertTime, _noticeTime))
-            _isApproachActive = false;
-        else if (remaining <= _alertTime)
-            _isApproachActive = true;
-
-        bool useApproach = _isApproachActive && _approachClip != null;
+        // 警戒・危険の間だけ接近音をループし、注意以下に戻ったら停止する。
+        // 警戒と危険の切り替えでは同じ音源を維持する。
+        bool useApproach = isActive && TargetLevel(remaining) >= 2f && _approachClip != null;
         AudioClip desired = !isActive ? null : useApproach ? _approachClip :
             remaining <= _noticeTime ? _noticeClip : null;
         if (desired != _playingApproach || desired == null)
@@ -187,7 +181,6 @@ public class ChaserCrisisView : MonoBehaviour
         _level = 0f;
         _pulsePhase = 0f;
         StopHeartbeat();
-        _isApproachActive = false;
         _playingApproach = null;
         if (_approachHandle != null)
         {
