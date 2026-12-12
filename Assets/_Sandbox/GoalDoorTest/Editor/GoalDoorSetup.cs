@@ -16,7 +16,7 @@ public sealed class GoalDoorSetup : EditorWindow
     private const string ProductionPrefab = "Assets/_Project/Prefabs/Stage/GoalDoor.prefab";
     private const string ModelPath = "Assets/_Project/Art/Models/Door_01.fbx";
     private const string EffectsPath = "Assets/_Project/Art/VFX/";
-    [SerializeField, Min(0.1f)] private float _doorScale = 2f;
+    [SerializeField, Min(0.1f)] private float _doorScale = 2.4f;
 
     [MenuItem("Tools/Pre15/#242 Goal Door Setup")]
     private static void ShowWindow() => GetWindow<GoalDoorSetup>("#242 Goal Door");
@@ -73,6 +73,7 @@ public sealed class GoalDoorSetup : EditorWindow
         var exit = FindUnique<ExitPoint>(scene);
         var train = FindUnique<RunnerTrain>(scene);
         var leader = FindUnique<LeaderSwitch>(scene);
+        var camera = FindUnique<SideViewCamera>(scene);
         FindUnique<GimmickPanelView>(scene);
         var existing = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<GoalDoorView>(true)).ToArray();
         if (existing.Length > 1) throw new InvalidOperationException("ゴール扉が複数存在します。");
@@ -87,7 +88,7 @@ public sealed class GoalDoorSetup : EditorWindow
             }
             else CreatePrefab(prefabPath);
         }
-        UpdatePrefab(prefabPath, scale);
+        UpdatePrefab(prefabPath, scale, production);
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
         if (prefab == null || prefab.GetComponent<GoalDoorView>() == null)
             throw new InvalidOperationException("ゴール用Prefabが不正です。");
@@ -133,6 +134,12 @@ public sealed class GoalDoorSetup : EditorWindow
             oldLabel.gameObject.SetActive(false);
             PrefabUtility.RecordPrefabInstancePropertyModifications(oldLabel.gameObject);
         }
+
+        // 既存の横視点カメラに出口の上限だけを追加する。通常のカメラ設定は変更しない。
+        var cameraData = new SerializedObject(camera);
+        cameraData.FindProperty("_goalDoor").objectReferenceValue = view;
+        cameraData.ApplyModifiedProperties();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(camera);
 
         var serialized = new SerializedObject(exit);
         serialized.FindProperty("_goalDoor").objectReferenceValue = view;
@@ -182,7 +189,7 @@ public sealed class GoalDoorSetup : EditorWindow
         finally { DestroyImmediate(root); }
     }
 
-    private static void UpdatePrefab(string path, float scale)
+    private static void UpdatePrefab(string path, float scale, bool production)
     {
         var progress = AssetDatabase.LoadAssetAtPath<GameObject>(EffectsPath + "VFX_GimmickProgress.prefab");
         var condition = AssetDatabase.LoadAssetAtPath<GameObject>(EffectsPath + "VFX_GimmickConditionComplete.prefab");
@@ -219,6 +226,7 @@ public sealed class GoalDoorSetup : EditorWindow
 
             var viewData = new SerializedObject(view);
             viewData.FindProperty("_gimmick").objectReferenceValue = gimmick;
+            ConfigureExitVisuals(root, viewData, production, scale);
             var oldLabel = viewData.FindProperty("_label").objectReferenceValue as TMP_Text;
             if (oldLabel != null) oldLabel.gameObject.SetActive(false);
             viewData.ApplyModifiedPropertiesWithoutUndo();
@@ -226,6 +234,112 @@ public sealed class GoalDoorSetup : EditorWindow
                 throw new InvalidOperationException("ゴール扉Prefabを更新できません。");
         }
         finally { PrefabUtility.UnloadPrefabContents(root); }
+    }
+
+
+    // 扉の見た目の境界を閉鎖時のモデルから求め、倍率を変えても床と開口に合わせる。
+    private static void ConfigureExitVisuals(GameObject root, SerializedObject viewData, bool production, float scale)
+    {
+        var animator = viewData.FindProperty("_animator").objectReferenceValue as Animator;
+        if (animator == null) throw new InvalidOperationException("ゴール扉のAnimatorがありません。");
+        var renderers = animator.GetComponentsInChildren<Renderer>(true);
+        if (renderers.Length == 0) throw new InvalidOperationException("ゴール扉のRendererがありません。");
+        Bounds worldBounds = renderers[0].bounds;
+        foreach (var renderer in renderers) worldBounds.Encapsulate(renderer.bounds);
+        Vector3 min = root.transform.InverseTransformPoint(worldBounds.min);
+        Vector3 max = root.transform.InverseTransformPoint(worldBounds.max);
+        Vector3 size = max - min;
+        Vector3 center = (min + max) * 0.5f;
+        if (size.x <= 0f || size.y <= 0f || size.z <= 0f)
+            throw new InvalidOperationException("ゴール扉の大きさを計算できません。");
+
+        // カメラ側(-Z)の端を右端の基準にする。開放アニメーションでは変化させない。
+        viewData.FindProperty("_cameraBoundaryLocal").vector3Value = new Vector3(max.x, center.y, min.z);
+
+        string folder = production ? "Assets/_Project/Art/Materials/" : SandboxFolder + "/";
+        var wallMaterial = GetExitMaterial(folder + "M_GoalEndWall.mat", new Color(0.055f, 0.07f, 0.09f));
+        var whiteMaterial = GetExitMaterial(folder + "M_GoalExitWhite.mat", Color.white);
+
+        // 出口から先のパネルを画面に露出させない終端面。判定用のColliderは付けない。
+        // 通路・前景床・天井を覆う範囲を、扉の倍率とは独立したワールド寸法で確保する。
+        float wallX = max.x + 0.12f / scale;
+        float thickness = 0.04f / scale;
+        float wallYMin = Mathf.Min(min.y, -3f / scale);
+        float wallYMax = Mathf.Max(max.y, 12f / scale);
+        float wallZMin = Mathf.Min(min.z, -20f / scale);
+        float wallZMax = Mathf.Max(max.z, 10f / scale);
+        var wall = SetVisualCube(root.transform, "GoalEndWall", wallMaterial,
+            new Vector3(wallX, (wallYMin + wallYMax) * 0.5f, (wallZMin + wallZMax) * 0.5f),
+            new Vector3(thickness, wallYMax - wallYMin, wallZMax - wallZMin));
+        wall.SetActive(true);
+
+        // 扉本体の奥、終端面より手前に白い面を配置する。開口の縁からはみ出さないよう少し縮める。
+        var glow = SetVisualCube(root.transform, "GoalExitGlow", whiteMaterial,
+            new Vector3(max.x + 0.04f / scale, min.y + size.y * 0.46f, center.z),
+            new Vector3(thickness, size.y * 0.92f, size.z * 0.86f));
+        glow.SetActive(false);
+
+        Transform lightRoot = root.transform.Find("GoalExitLight");
+        if (lightRoot == null)
+        {
+            lightRoot = new GameObject("GoalExitLight").transform;
+            lightRoot.SetParent(root.transform, false);
+        }
+        lightRoot.localPosition = new Vector3(min.x - 0.4f / scale, center.y, center.z);
+        lightRoot.localRotation = Quaternion.identity;
+        lightRoot.localScale = Vector3.one;
+        var light = lightRoot.GetComponent<Light>();
+        if (light == null) light = lightRoot.gameObject.AddComponent<Light>();
+        light.type = LightType.Point;
+        light.color = Color.white;
+        light.range = 6f;
+        light.intensity = 0f;
+        light.shadows = LightShadows.None;
+        light.enabled = false;
+
+        viewData.FindProperty("_exitGlow").objectReferenceValue = glow;
+        viewData.FindProperty("_exitLight").objectReferenceValue = light;
+    }
+
+    private static Material GetExitMaterial(string path, Color color)
+    {
+        // ユーザーがEditorツールを適用した時だけ専用マテリアルを作成する。
+        // Prefabから直接参照し、ビルド時のShader.Findへの依存を避ける。
+        var shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) throw new InvalidOperationException("URP/Unlitシェーダーがありません。");
+        var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (material == null)
+        {
+            material = new Material(shader);
+            material.SetColor("_BaseColor", color);
+            AssetDatabase.CreateAsset(material, path);
+        }
+        else if (material.shader != shader)
+            throw new InvalidOperationException("既存の出口用マテリアルのシェーダーが異なります: " + path);
+        return material;
+    }
+
+    private static GameObject SetVisualCube(Transform parent, string name, Material material, Vector3 position, Vector3 size)
+    {
+        Transform child = parent.Find(name);
+        if (child == null)
+        {
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            cube.name = name;
+            child = cube.transform;
+            child.SetParent(parent, false);
+            var collider = cube.GetComponent<Collider>();
+            if (collider != null) DestroyImmediate(collider);
+        }
+        var renderer = child.GetComponent<MeshRenderer>();
+        if (renderer == null) throw new InvalidOperationException("出口の表示オブジェクトが不正です: " + name);
+        child.localPosition = position;
+        child.localRotation = Quaternion.identity;
+        child.localScale = size;
+        renderer.sharedMaterial = material;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        return child.gameObject;
     }
 
 }

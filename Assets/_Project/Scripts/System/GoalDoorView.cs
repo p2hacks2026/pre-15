@@ -15,6 +15,13 @@ public sealed class GoalDoorView : MonoBehaviour
     [SerializeField] private LeaderSwitch _leaderSwitch;
     [SerializeField] private StageGenerator _stage;
 
+    [Header("脱出口の表示")]
+    [Tooltip("閉鎖時の扉のカメラ側の端。扉のローカル座標")]
+    [SerializeField] private Vector3 _cameraBoundaryLocal;
+    [SerializeField] private GameObject _exitGlow;
+    [SerializeField] private Light _exitLight;
+    [SerializeField, Min(0f)] private float _exitLightIntensity = 2f;
+
     private RunnerNetworkSync _network;
     private RunnerVoiceSync _voiceSync;
     private GimmickPanelView _panel;
@@ -76,6 +83,29 @@ public sealed class GoalDoorView : MonoBehaviour
             _gimmick.Setup(_train, _leaderSwitch, null, _gimmick.GimmickId, trackPosition);
     }
 
+    /// <summary>カメラ用の固定境界。ステージのLateUpdate順に依存せず最新の道上位置から求める。</summary>
+    public bool TryGetCameraBoundary(out Vector3 boundary)
+    {
+        boundary = default;
+        if (_stage == null || _train == null || _exitGlow == null || !isActiveAndEnabled) return false;
+        boundary = transform.TransformPoint(_cameraBoundaryLocal);
+        boundary.x += _stage.TrackToWorldX(transform.localPosition.x) - transform.position.x;
+        return true;
+    }
+
+    private void RefreshExitGlow()
+    {
+        bool opening = _state == ExitPoint.DoorPhase.Opening;
+        bool visible = opening || _state == ExitPoint.DoorPhase.Open;
+        if (_exitGlow != null && _exitGlow.activeSelf != visible) _exitGlow.SetActive(visible);
+        if (_exitLight != null)
+        {
+            _exitLight.enabled = visible;
+            float progress = opening ? Mathf.Clamp01(_elapsed / OpenDuration) : visible ? 1f : 0f;
+            _exitLight.intensity = _exitLightIntensity * Mathf.SmoothStep(0f, 1f, progress);
+        }
+    }
+
     public bool BeginWaiting() => _gimmick != null && (_gimmick.IsWaiting ||
         _gimmick.TryWaitAtTrackPosition(_gimmick.TrackPosition - _gimmick.StopDistance));
 
@@ -114,6 +144,7 @@ public sealed class GoalDoorView : MonoBehaviour
                 _isCompletionPending = true;
         }
         if (_label != null) _label.gameObject.SetActive(false);
+        RefreshExitGlow();
     }
 
     /// <summary>ゲスト側は共通ギミックの進捗表示にホストの人数・担当色を反映する。</summary>
@@ -162,6 +193,7 @@ public sealed class GoalDoorView : MonoBehaviour
             _elapsed = Mathf.Min(OpenDuration, _elapsed + Time.deltaTime);
             Sample(_elapsed);
         }
+        RefreshExitGlow();
         UpdatePanel();
     }
 
