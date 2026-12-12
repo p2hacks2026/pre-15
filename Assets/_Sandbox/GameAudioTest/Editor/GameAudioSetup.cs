@@ -35,6 +35,9 @@ public sealed class GameAudioSetup : EditorWindow
     private bool _overwriteExisting;
     private bool _isSoloSandbox = true;
     private float _successAttackFraction = .5f;
+    private float _successAttackTrimSeconds = 1f;
+    private float _failureAttackTrimSeconds = 3f;
+    private float _heartbeatStartTime = 10f;
     private float _passionInterval = 1.5f;
 
     [MenuItem("Tools/P2hacks/#160 Game Audio")]
@@ -60,7 +63,7 @@ public sealed class GameAudioSetup : EditorWindow
             new Entry("SE", "SE_LabAmbience_01", "SE_LabAmbience_01", "_ambience", 0.1f),
             new Entry("SE", "SE_MonsterNear_01", "SE_MonsterNear_01", "_noticeClip", 0.18f),
             new Entry("SE", "run_critical_no_laser", "SE_MonsterApproach_01", "_approachClip", 0.35f),
-            new Entry("SE", "se_heartbeat", "SE_Heartbeat_01", "_heartbeatClip", 0.45f),
+            new Entry("SE", "se_heartbeat", "SE_Heartbeat_01", "_heartbeatClip", 0.65f),
             new Entry("SE", "se_open_door", "SE_DoorOpen_01", "_doorOpen", 0.5f),
             new Entry("SE", "se_close_door", "SE_DoorClose_01", "_doorClose", 0.5f),
             new Entry("SE", "se_monster_attack", "SE_MonsterAttack_01", "_monsterAttack", 0.5f),
@@ -91,6 +94,9 @@ public sealed class GameAudioSetup : EditorWindow
             _overwriteExisting = EditorGUILayout.ToggleLeft("既存の素材・音量設定を上書きする", _overwriteExisting);
             _isSoloSandbox = EditorGUILayout.ToggleLeft("SandboxをSolo Modeにする", _isSoloSandbox);
             _successAttackFraction = EditorGUILayout.Slider("成功時の攻撃音の再生割合", _successAttackFraction, .05f, 1f);
+            _successAttackTrimSeconds = Mathf.Max(0f, EditorGUILayout.FloatField("成功時の追加短縮（秒）", _successAttackTrimSeconds));
+            _failureAttackTrimSeconds = Mathf.Max(0f, EditorGUILayout.FloatField("失敗時の短縮（秒）", _failureAttackTrimSeconds));
+            _heartbeatStartTime = Mathf.Max(0f, EditorGUILayout.FloatField("心拍音の開始猶予（秒）", _heartbeatStartTime));
             _passionInterval = EditorGUILayout.Slider("パッション最小間隔", _passionInterval, .1f, 5f);
             if (GUILayout.Button("Read Sandbox Settings")) Run(ReadSandboxSettings);
             if (GUILayout.Button("Rename / Import Audio Assets")) Run(RenameAndImport);
@@ -152,7 +158,7 @@ public sealed class GameAudioSetup : EditorWindow
             if (importer == null) continue;
             AudioImporterSampleSettings settings = importer.defaultSampleSettings;
             bool isLong = entry.NewPath.Contains("/BGM/") || entry.Field == "_ambience" ||
-                entry.Field == "_noticeClip" || entry.Field == "_approachClip";
+                entry.Field == "_noticeClip"; // 短い接近音は展開済みの音源でループさせる。
             AudioClipLoadType loadType = isLong ? AudioClipLoadType.Streaming : AudioClipLoadType.DecompressOnLoad;
             if (settings.loadType == loadType) continue;
             settings.loadType = loadType;
@@ -191,6 +197,9 @@ public sealed class GameAudioSetup : EditorWindow
             entry.Volume = VolumeProperty(entry, audio, danger).floatValue;
         }
         _successAttackFraction = audio.FindProperty("_successAttackFraction").floatValue;
+        _successAttackTrimSeconds = audio.FindProperty("_successAttackTrimSeconds").floatValue;
+        _failureAttackTrimSeconds = audio.FindProperty("_failureAttackTrimSeconds").floatValue;
+        _heartbeatStartTime = danger.FindProperty("_heartbeatStartTime").floatValue;
         _passionInterval = audio.FindProperty("_passionInterval").floatValue;
         _overwriteExisting = true;
         Repaint();
@@ -263,8 +272,9 @@ public sealed class GameAudioSetup : EditorWindow
                 if (!_overwriteExisting && property.objectReferenceValue != null)
                 {
                     // 旧初期値だけ更新し、作業者が別途調整した音量は保持する。
-                    if (entry.Field == "_heartbeatClip" && Mathf.Approximately(volume.floatValue, .25f))
-                        volume.floatValue = .45f;
+                    if (entry.Field == "_heartbeatClip" &&
+                        (Mathf.Approximately(volume.floatValue, .25f) || Mathf.Approximately(volume.floatValue, .45f)))
+                        volume.floatValue = .65f;
                     continue;
                 }
                 property.objectReferenceValue = entry.Clip;
@@ -273,6 +283,9 @@ public sealed class GameAudioSetup : EditorWindow
             if (directors.Length == 0 || _overwriteExisting)
             {
                 audio.FindProperty("_successAttackFraction").floatValue = _successAttackFraction;
+                audio.FindProperty("_successAttackTrimSeconds").floatValue = _successAttackTrimSeconds;
+                audio.FindProperty("_failureAttackTrimSeconds").floatValue = _failureAttackTrimSeconds;
+                danger.FindProperty("_heartbeatStartTime").floatValue = _heartbeatStartTime;
                 audio.FindProperty("_passionInterval").floatValue = _passionInterval;
             }
             if (scene.path == Sandbox)

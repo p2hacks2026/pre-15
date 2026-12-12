@@ -441,7 +441,12 @@ public sealed class GameEndPresentation : MonoBehaviour
 
     private void UpdateAttack(float deltaTime)
     {
-        if (_chaserAnimation == null || _chaserAnimation.AttackProgress >= _fadeAtAttackProgress ||
+        // 失敗時は短縮した攻撃音が終われば暗転へ進む。音がない場合は従来のモーション基準を使う。
+        GameAudioDirector audio = GameAudioDirector.Current;
+        bool isFailureSoundFinished = _resultState == GameState.Failed && audio != null &&
+            audio.HasFailureAttackSoundFinished;
+        if (isFailureSoundFinished || _chaserAnimation == null ||
+            _chaserAnimation.AttackProgress >= _fadeAtAttackProgress ||
             _elapsed >= Mathf.Max(0.1f, _attackTimeout))
             Enter(PresentationPhase.FadeOut);
     }
@@ -452,7 +457,7 @@ public sealed class GameEndPresentation : MonoBehaviour
         SetFade(Mathf.SmoothStep(0f, 1f, progress));
         // 完全に黒いフレームを残してから既存の下地へ切り替える。
         if (progress < 1f || _elapsed < Mathf.Max(0.01f, _fadeSeconds) + 0.05f) return;
-        // 攻撃モーションの暗転タイミングは変えず、必要なら暗転したまま音の終了を待つ。
+        // 暗転が先に完了した場合も、短縮後の攻撃音の終了までは待つ。
         if (GameAudioDirector.Current != null && GameAudioDirector.Current.IsAttackSoundPlaying) return;
         // 次のUI更新で既存下地を表示する。パネルは透明のまま。
         Enter(PresentationPhase.ResultMatte);

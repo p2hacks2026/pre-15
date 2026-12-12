@@ -48,9 +48,14 @@ public sealed class GameAudioDirector : MonoBehaviour
     [SerializeField] private Cue _monsterAttack = new Cue(.5f);
     [Tooltip("成功時のみ、攻撃音を再生する割合。1回目の衝撃音の終了位置に合わせる")]
     [SerializeField, Range(.05f, 1f)] private float _successAttackFraction = .5f;
+    [Tooltip("成功時に、指定割合からさらに短縮する秒数")]
+    [SerializeField, Min(0f)] private float _successAttackTrimSeconds = 1f;
+    [Tooltip("失敗時に、攻撃音の末尾を短縮する秒数")]
+    [SerializeField, Min(0f)] private float _failureAttackTrimSeconds = 3f;
     [SerializeField] private Cue _clear = new Cue(.5f);
 
     public bool IsAttackSoundPlaying => _attackHandle != null && _attackHandle.IsPlaying;
+    public bool HasFailureAttackSoundFinished => _hasShortenedFailureAttack && !IsAttackSoundPlaying;
 
     public static GameAudioDirector Current { get; private set; }
     private SoundPlayer _player;
@@ -62,6 +67,7 @@ public sealed class GameAudioDirector : MonoBehaviour
     private SoundHandle _feedbackHandle;
     private SoundHandle _attackHandle;
     private float _attackStopAt = float.PositiveInfinity;
+    private bool _hasShortenedFailureAttack;
     private AudioPhase _phase;
     private bool _hasPhase;
     private ulong _round;
@@ -244,15 +250,23 @@ public sealed class GameAudioDirector : MonoBehaviour
         _ => null
     };
 
-    /// <summary>成功時は指定割合で停止し、失敗時は音源を最後まで再生する。</summary>
+    /// <summary>勝敗別の再生時間で攻撃音を停止する。素材そのものは変更しない。</summary>
     public void PlayAttackSound(bool isSuccess)
     {
         if (!_hasPhase || (_phase != AudioPhase.Ending && _phase != AudioPhase.Playing)) return;
         StopAttackSound();
+        _hasShortenedFailureAttack = false;
         _attackHandle = PlaySound(_monsterAttack);
-        if (isSuccess && IsAttackSoundPlaying && _monsterAttack.Clip != null)
-            _attackStopAt = Time.unscaledTime + _monsterAttack.Clip.length *
-                Mathf.Clamp(_successAttackFraction, .05f, 1f);
+        if (!IsAttackSoundPlaying || _monsterAttack.Clip == null) return;
+
+        float length = _monsterAttack.Clip.length;
+        float duration = isSuccess
+            ? length * Mathf.Clamp(_successAttackFraction, .05f, 1f) - Mathf.Max(0f, _successAttackTrimSeconds)
+            : length - Mathf.Max(0f, _failureAttackTrimSeconds);
+        // 短い素材でも即座に無音にならないようにする。
+        duration = Mathf.Clamp(duration, Mathf.Min(length, .5f), length);
+        _attackStopAt = Time.unscaledTime + duration;
+        _hasShortenedFailureAttack = !isSuccess && duration < length;
     }
 
     private void StopAttackSound()
@@ -330,6 +344,7 @@ public sealed class GameAudioDirector : MonoBehaviour
         _pendingFeedback = null;
         _feedbackHandle = _resultHandle = null;
         StopAttackSound();
+        _hasShortenedFailureAttack = false;
         _lastFeedbackAt = -10f;
         _lastFeedbackPriority = 0;
         _leader = null;

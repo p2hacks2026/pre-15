@@ -38,18 +38,21 @@ public class ChaserCrisisView : MonoBehaviour
     [SerializeField] private AudioClip _approachClip;
     [UnityEngine.Serialization.FormerlySerializedAs("_volume")]
     [SerializeField, Range(0f, 1f)] private float _approachVolume = .35f;
-    [Tooltip("危険で拍動に合わせて鳴らす心拍音")]
+    [Tooltip("捕獲までの猶予が設定秒数以下になった時点で鳴らす心拍音")]
     [SerializeField] private AudioClip _heartbeatClip;
-    [SerializeField, Range(0f, 1f)] private float _heartbeatVolume = .45f;
+    [SerializeField, Min(0f)] private float _heartbeatStartTime = 10f;
+    [SerializeField, Range(0f, 1f)] private float _heartbeatVolume = .65f;
 
     private Image _leftEdge;
     private Image _fullEdge;
     private float _level;           // 0〜3 のなめらかな段階
     private float _pulsePhase;
+    private float _heartbeatPhase;
     private int _lastBeat = -1;
     private SoundHandle _approachHandle;
     private SoundHandle _heartbeatHandle;
     private AudioClip _playingApproach;
+    private bool _isApproachActive;
     private bool _warned;
 
     private void Awake()
@@ -72,9 +75,11 @@ public class ChaserCrisisView : MonoBehaviour
             return;
         }
 
-        float target = IsActive() ? TargetLevel(_monster.RemainingArrivalTime) : 0f;
+        bool isActive = IsActive();
+        float remaining = _monster.RemainingArrivalTime;
+        float target = isActive ? TargetLevel(remaining) : 0f;
         // 終了・捕獲・開始前は即解除。それ以外はなめらかに追従する。
-        _level = IsActive()
+        _level = isActive
             ? Mathf.MoveTowards(_level, target, _fadeSpeed * Time.deltaTime)
             : 0f;
 
@@ -87,19 +92,15 @@ public class ChaserCrisisView : MonoBehaviour
         {
             _pulsePhase += Time.deltaTime * Mathf.Min(_pulseRate, MaxPulseRate);
             pulse = Mathf.Lerp(1f, PulseShape(_pulsePhase % 1f), danger);
-            PlayHeartbeat(Mathf.FloorToInt(_pulsePhase), danger);
         }
-        else
-        {
-            _lastBeat = -1;
-            _heartbeatHandle?.Stop();
-            _heartbeatHandle = null;
-        }
+
+        // 画面の拍動とは独立して、警戒段階から心拍音を開始する。
+        UpdateHeartbeat(isActive, remaining);
 
         // 左は最低色で固定。全縁は最低色から最大色へ変わり、危険では最大色で拍動する。
         ApplyColor(_leftEdge, _minColor, left);
         ApplyColor(_fullEdge, Color.Lerp(_minColor, _maxColor, danger), full * pulse);
-        UpdateApproachSound(left, full);
+        UpdateApproachSound(isActive, remaining);
     }
 
     /// <summary>猶予を 0〜3 の目標段階にする。</summary>
@@ -125,19 +126,51 @@ public class ChaserCrisisView : MonoBehaviour
         return 0.5f + 0.5f * Mathf.Max(a, b);
     }
 
-    private void PlayHeartbeat(int beat, float danger)
+    private void UpdateHeartbeat(bool isActive, float remaining)
+    {
+        if (!isActive || _heartbeatClip == null || _heartbeatVolume <= 0f ||
+            remaining > _heartbeatStartTime)
+        {
+            StopHeartbeat();
+            return;
+        }
+
+        // 最初から聞き取れる強さを確保し、危険になるほど大きくする。
+        float strength = Mathf.Lerp(.65f, 1f, Mathf.InverseLerp(
+            _heartbeatStartTime, Mathf.Min(_dangerTime, _heartbeatStartTime), remaining));
+        int beat = Mathf.FloorToInt(_heartbeatPhase);
+        _heartbeatPhase += Time.deltaTime * Mathf.Min(_pulseRate, MaxPulseRate);
+        PlayHeartbeat(beat, strength);
+    }
+
+    private void PlayHeartbeat(int beat, float strength)
     {
         if (beat == _lastBeat) return;
         _lastBeat = beat;
-        if (_heartbeatClip != null && (_heartbeatHandle == null || !_heartbeatHandle.IsPlaying))
-            _heartbeatHandle = SoundPlayer.Instance.PlayTrackedSe(_heartbeatClip, null, _heartbeatVolume * danger);
+        if (_heartbeatHandle == null || !_heartbeatHandle.IsPlaying)
+            _heartbeatHandle = SoundPlayer.Instance.PlayTrackedSe(_heartbeatClip, null, _heartbeatVolume * strength);
     }
 
-    private void UpdateApproachSound(float left, float full)
+    private void StopHeartbeat()
     {
-        // 注意音と警戒音を排他的に再生し、二重ループにしない。
-        bool alert = full > .05f && _approachClip != null;
-        AudioClip desired = alert ? _approachClip : left > .05f ? _noticeClip : null;
+        _heartbeatPhase = 0f;
+        _lastBeat = -1;
+        _heartbeatHandle?.Stop();
+        _heartbeatHandle = null;
+    }
+
+    private void UpdateApproachSound(bool isActive, float remaining)
+    {
+        // 警戒に入った後は注意段階より安全になるまで接近音を維持する。
+        // 境界付近で音源を切り替え続けず、同じAudioSourceのループを継続する。
+        if (!isActive || remaining > Mathf.Max(_alertTime, _noticeTime))
+            _isApproachActive = false;
+        else if (remaining <= _alertTime)
+            _isApproachActive = true;
+
+        bool useApproach = _isApproachActive && _approachClip != null;
+        AudioClip desired = !isActive ? null : useApproach ? _approachClip :
+            remaining <= _noticeTime ? _noticeClip : null;
         if (desired != _playingApproach || desired == null)
         {
             _approachHandle?.Stop();
@@ -145,16 +178,16 @@ public class ChaserCrisisView : MonoBehaviour
             _playingApproach = desired;
         }
         if (desired != null && (_approachHandle == null || !_approachHandle.IsPlaying))
-            _approachHandle = SoundPlayer.Instance.PlayLoopSe(desired, null, alert ? _approachVolume : _noticeVolume);
+            _approachHandle = SoundPlayer.Instance.PlayLoopSe(desired, null,
+                useApproach ? _approachVolume : _noticeVolume);
     }
 
     private void Clear()
     {
         _level = 0f;
         _pulsePhase = 0f;
-        _lastBeat = -1;
-        _heartbeatHandle?.Stop();
-        _heartbeatHandle = null;
+        StopHeartbeat();
+        _isApproachActive = false;
         _playingApproach = null;
         if (_approachHandle != null)
         {
