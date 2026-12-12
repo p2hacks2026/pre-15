@@ -17,6 +17,7 @@ public sealed class RunnerAnimation : MonoBehaviour
     private RunnerTrain _train;
     private GameFlow _gameFlow;
     private bool _isConfigured;
+    private bool _isPresentationRunning;
 
     private void Awake()
     {
@@ -79,13 +80,21 @@ public sealed class RunnerAnimation : MonoBehaviour
         if (!_isConfigured || _animator == null) return;
 
         // ゲストも既存の同期済み停止状態とゲーム状態を使う。
-        bool isRunning = _gameFlow != null && _gameFlow.CurrentState == GameState.Playing &&
-            _train != null && !_train.IsStopped && !_train.IsAtEnd && _train.Speed > 0f;
+        bool isRunning = _isPresentationRunning ||
+            (_gameFlow != null && _gameFlow.CurrentState == GameState.Playing &&
+            _train != null && !_train.IsStopped && !_train.IsAtEnd && _train.Speed > 0f);
         _animator.SetBool(IsRunningId, isRunning);
+    }
+
+    /// <summary>脱出の見た目だけに走行モーションを継続する。</summary>
+    public void SetPresentationRunning(bool enabled)
+    {
+        _isPresentationRunning = enabled;
+        if (_isConfigured && _animator != null) _animator.SetBool(IsRunningId, enabled);
     }
 
     private void OnDisable()
     {
-        if (_isConfigured && _animator != null) _animator.SetBool(IsRunningId, false);
+        SetPresentationRunning(false);
     }
 }

@@ -11,6 +11,7 @@ public class RunnerMember : MonoBehaviour
     private float _toX;
     private float _elapsed;
     private float _duration;
+    private float _presentationOffset;
 
     /// <summary>今割り当てられている並び位置（0が先頭）。</summary>
     public int Slot { get; private set; }
@@ -21,7 +22,8 @@ public class RunnerMember : MonoBehaviour
     public void SetSlot(int slot, float spacing, float swapSeconds, bool immediate)
     {
         Slot = slot;
-        _fromX = transform.localPosition.x;
+        // 並び替え・ラウンド初期化では演出分を除いた位置を扱う。
+        _fromX = transform.localPosition.x - _presentationOffset;
         _toX = -slot * spacing;
         _elapsed = 0f;
         _duration = immediate ? 0f : Mathf.Max(0f, swapSeconds);
@@ -44,10 +46,30 @@ public class RunnerMember : MonoBehaviour
         SetLocalX(Mathf.Lerp(_fromX, _toX, Mathf.SmoothStep(0f, 1f, t)));
     }
 
+    /// <summary>勝敗確定後の見た目だけを進める。スロットや列の走行距離は変えない。</summary>
+    public void SetPresentationOffset(float offset)
+    {
+        Vector3 position = transform.localPosition;
+        float baseX = position.x - _presentationOffset;
+        _presentationOffset = offset;
+        position.x = baseX + _presentationOffset;
+        transform.localPosition = position;
+    }
+
+    public void ClearPresentationOffset()
+    {
+        if (_presentationOffset != 0f) SetPresentationOffset(0f);
+    }
+
     private void SetLocalX(float x)
     {
         Vector3 position = transform.localPosition;
-        position.x = x;
+        position.x = x + _presentationOffset;
         transform.localPosition = position;
+    }
+
+    private void OnDisable()
+    {
+        ClearPresentationOffset();
     }
 }

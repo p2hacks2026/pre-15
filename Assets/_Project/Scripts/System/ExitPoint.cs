@@ -21,13 +21,19 @@ public class ExitPoint : MonoBehaviour
     [Header("ゴール扉")]
     [SerializeField] private GoalDoorView _goalDoor;
     [SerializeField, Min(0f)] private float _goalStopDistance = 2f;
+    [Tooltip("走行再開を許可する最小の開放進捗。扉への到達時間も考慮する")]
+    [SerializeField, Range(0f, 1f)] private float _openingResumeProgress = 0.3f;
+    [Tooltip("先頭が扉に触れる前に開き切るための距離の余裕（m）")]
+    [SerializeField, Min(0f)] private float _openingPassageMargin = 0.5f;
 
     private readonly Dictionary<ulong, GimmickContext> _goalSpeakers = new();
     private float _openingElapsed;
+    private bool _hasOpeningResumed;
     public DoorPhase GoalDoorState { get; private set; }
     public int GoalVoiceCount => GoalDoorState == DoorPhase.WaitingVoice ? _goalSpeakers.Count : 0;
     public int GoalVoiceMask => GoalDoorState == DoorPhase.WaitingVoice && _goalDoor != null ? _goalDoor.SpokenMask : 0;
     public bool HasGoalDoor => _goalDoor != null;
+    public GoalDoorView GoalDoor => _goalDoor;
 
     private float? _originalDistance;
     private GameFlow _gameFlow;
@@ -167,6 +173,7 @@ public class ExitPoint : MonoBehaviour
     private void BeginOpening()
     {
         _openingElapsed = 0f;
+        _hasOpeningResumed = false;
         GoalDoorState = DoorPhase.Opening;
         RefreshDoorView();
     }
@@ -183,6 +190,7 @@ public class ExitPoint : MonoBehaviour
         GoalDoorState = DoorPhase.Closed;
         _goalSpeakers.Clear();
         _openingElapsed = 0f;
+        _hasOpeningResumed = false;
         if (_train != null) _train.Resume(this);
         if (_goalDoor != null) _goalDoor.ResetView();
     }
@@ -190,6 +198,35 @@ public class ExitPoint : MonoBehaviour
     private void RefreshDoorView(int participants = 0)
     {
         if (_goalDoor != null) _goalDoor.ApplyState((byte)GoalDoorState, GoalVoiceCount, participants);
+    }
+
+    private void UpdateOpening(float deltaTime)
+    {
+        float duration = _goalDoor.OpenDuration;
+        _openingElapsed = Mathf.Min(duration, _openingElapsed + Mathf.Max(0f, deltaTime));
+        if (!_hasOpeningResumed)
+        {
+            // 開放中に出発しても、先頭が扉に届く前には開き切るようにする。
+            // 実際の停止位置・列の速度から、早過ぎる再開を防ぐ。
+            float distanceToDoor = Mathf.Max(0f, _distance - _train.DistanceTravelled -
+                Mathf.Max(0f, _openingPassageMargin));
+            float travelSeconds = _train.Speed > 0.001f ? distanceToDoor / _train.Speed : 0f;
+            float resumeAt = Mathf.Max(duration * Mathf.Clamp01(_openingResumeProgress),
+                duration - travelSeconds);
+            if (_openingElapsed >= resumeAt)
+            {
+                _hasOpeningResumed = true;
+                _train.Resume(this);
+            }
+        }
+        if (_openingElapsed < duration) return;
+        GoalDoorState = DoorPhase.Open;
+        RefreshDoorView();
+        if (!_hasOpeningResumed)
+        {
+            _hasOpeningResumed = true;
+            _train.Resume(this);
+        }
     }
 
     private void Update()
@@ -205,7 +242,7 @@ public class ExitPoint : MonoBehaviour
             if (GoalDoorState == DoorPhase.Closed &&
                 _train.DistanceTravelled >= Mathf.Max(0f, _distance - _goalStopDistance))
             {
-                // 共通ギミックとは別の停止要求を維持し、開放アニメーション終了まで走行を再開させない。
+                // 共通ギミックとは別の停止要求を維持し、安全に通過できる開放進捗で解除する。
                 _train.Stop(this);
                 if (!_goalDoor.BeginWaiting())
                 {
@@ -217,15 +254,7 @@ public class ExitPoint : MonoBehaviour
                 RefreshDoorView();
             }
             if (GoalDoorState == DoorPhase.Opening)
-            {
-                _openingElapsed += Time.deltaTime;
-                if (_openingElapsed >= _goalDoor.OpenDuration)
-                {
-                    GoalDoorState = DoorPhase.Open;
-                    RefreshDoorView();
-                    _train.Resume(this);
-                }
-            }
+                UpdateOpening(Time.deltaTime);
             if (GoalDoorState != DoorPhase.Open) return;
         }
 

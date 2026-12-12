@@ -62,6 +62,10 @@ public class ChaserMonster : MonoBehaviour
     private Renderer[] _renderers;
     private Bounds _modelBounds;
     private readonly Plane[] _frustumPlanes = new Plane[6];
+    private bool _hasPresentationPose;
+    private Vector3 _presentationPosition;
+    private Quaternion _presentationRotation;
+    private Quaternion _rotationBeforePresentation;
     private bool _hasPendingChaseStep;
     private float _previousArrivalTime;
     private float _stepTrainSpeed;
@@ -324,6 +328,12 @@ public class ChaserMonster : MonoBehaviour
 
     private void ApplyPosition()
     {
+        // 攻撃で右手が拡大してもモデル境界による追跡位置の補正を行わない。
+        if (_hasPresentationPose)
+        {
+            transform.SetPositionAndRotation(_presentationPosition, _presentationRotation);
+            return;
+        }
         if (_train == null || _train.Order.Count == 0) return;
         RunnerMember tail = _train.Order[_train.Order.Count - 1];
         if (tail == null) return;
@@ -364,6 +374,24 @@ public class ChaserMonster : MonoBehaviour
         _rosterTransitionStart = Time.time;
     }
 
+    public void SetPresentationPose(Vector3 position, Quaternion rotation)
+    {
+        if (!_hasPresentationPose) _rotationBeforePresentation = transform.rotation;
+        _hasPresentationPose = true;
+        _presentationPosition = position;
+        _presentationRotation = rotation;
+        _hasPendingChaseStep = false;
+        transform.SetPositionAndRotation(position, rotation);
+    }
+
+    public void ClearPresentationPose()
+    {
+        if (!_hasPresentationPose) return;
+        _hasPresentationPose = false;
+        transform.rotation = _rotationBeforePresentation;
+        ApplyPosition();
+    }
+
     public void SetNetworkControlled(bool enabled)
     {
         _isNetworkControlled = enabled;
@@ -401,6 +429,8 @@ public class ChaserMonster : MonoBehaviour
 
     private void ResetChaseState()
     {
+        if (_hasPresentationPose) transform.rotation = _rotationBeforePresentation;
+        _hasPresentationPose = false;
         RemainingArrivalTime = Mathf.Clamp(_initialArrivalTime, 0.01f, ScreenArrivalTime);
         Gap = 0f;
         CurrentSpeed = 0f;
