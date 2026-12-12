@@ -20,6 +20,9 @@ namespace Pre15.Vfx
         private float _transitionDuration = 0.18f;
         [SerializeField, Tooltip("この Transform の青い Z 軸が照射方向です。未指定時は装置の真下を向きます。")]
         private Transform _emitter;
+
+        [SerializeField, Tooltip("照射判定から除外するギミックのルート。未設定なら装置自身だけを除外する。")]
+        private Transform _ignoredColliderRoot;
         [SerializeField] private Renderer _lampRenderer;
         [SerializeField, Min(0)] private int _lampMaterialIndex;
         [SerializeField] private Light _lampLight;
@@ -293,7 +296,7 @@ namespace Pre15.Vfx
             if (!IsDeviceCollider(hit.collider))
                 return true;
 
-            // 自分の筐体に当たった場合だけ、奥にある一番近い接地面を探します。
+            // 装置やギミック自身に当たった場合は、奥にある一番近い接地面を探す。
             _hitBuffer ??= new RaycastHit[12];
             int count = Physics.RaycastNonAlloc(ray, _hitBuffer, _beamLength, _hitLayers, QueryTriggerInteraction.Ignore);
             RaycastHit[] candidates = _hitBuffer;
@@ -317,7 +320,8 @@ namespace Pre15.Vfx
 
         private bool IsDeviceCollider(Collider candidate)
         {
-            return candidate.transform.IsChildOf(transform);
+            return candidate.transform.IsChildOf(transform) ||
+                (_ignoredColliderRoot != null && candidate.transform.IsChildOf(_ignoredColliderRoot));
         }
 
         private readonly Vector3[] _impactVertices = new Vector3[4];
