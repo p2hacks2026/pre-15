@@ -4858,7 +4858,7 @@ MonoBehaviour:
   _model: {fileID: 1491607091793399882, guid: e7532d2e0735a2e4fa770e6a341eb567, type: 3}
   _controller: {fileID: 9100000, guid: a96fde9b2da0f0744ad3805f9f331ec8, type: 2}
   _colorMaterials:
-  - {fileID: 3970876639153934236, guid: 155817ce1dc0fec42b23008b28dabbc4, type: 3}
+  - {fileID: 2100000, guid: 96d3806b71e7b4d4eac3778a6db16b34, type: 2}
   _slots:
   - {fileID: 1552774394609044306}
   - {fileID: 6515478511400209136}
