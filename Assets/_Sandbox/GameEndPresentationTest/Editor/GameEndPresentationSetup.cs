@@ -22,6 +22,8 @@ public sealed class GameEndPresentationSetup : EditorWindow
     // Sandboxで調整した数値のみを本番へ反映する。シーン参照はコピーしない。
     private static readonly string[] FloatSettings =
     {
+        "_playerEscapeDistance", "_playerEscapeSeconds", "_chaserVisibleApproachSeconds",
+        "_chaserEnteredApproachSeconds", "_chaserOffscreenSpeed",
         "_attackWait", "_fadeAtAttackProgress", "_attackTimeout", "_successDoorGap",
         "_fadeSeconds", "_matteSeconds", "_failureFadeSeconds", "_successFadeSeconds",
         "_successScaleSeconds", "_successStartScale", "_successPeakScale"

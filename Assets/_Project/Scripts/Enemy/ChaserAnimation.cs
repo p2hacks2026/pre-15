@@ -29,6 +29,9 @@ public class ChaserAnimation : MonoBehaviour
     private bool _isAttacking;
     private float _attackElapsed;
     private float _playbackSpeed;
+    private bool _hasPresentationWalkSpeed;
+    private float _presentationWalkSpeed;
+    private AnimatorUpdateMode _walkUpdateModeBeforePresentation;
 
     public float AttackProgress => _isAttacking && _attackClip != null
         ? Mathf.Clamp01(_attackElapsed / Mathf.Max(0.01f, _attackClip.length)) : 0f;
@@ -64,6 +67,11 @@ public class ChaserAnimation : MonoBehaviour
             return;
         }
         if (_animator == null) return;
+        if (_hasPresentationWalkSpeed)
+        {
+            ApplyPresentationWalkSpeed();
+            return;
+        }
 
         bool isPlaying = _gameFlow != null &&
             _gameFlow.CurrentState == GameState.Playing && !_chaser.HasCaught;
@@ -87,10 +95,44 @@ public class ChaserAnimation : MonoBehaviour
         _animator.speed = _playbackSpeed;
     }
 
+    /// <summary>勝敗確定後も演出上の移動速度に合わせてWalkを再生する。</summary>
+    public void SetPresentationWalkSpeed(float speed)
+    {
+        if (_isAttacking || _animator == null) return;
+        if (!_hasPresentationWalkSpeed)
+        {
+            _walkUpdateModeBeforePresentation = _animator.updateMode;
+            _animator.updateMode = AnimatorUpdateMode.UnscaledTime;
+            _hasPresentationWalkSpeed = true;
+        }
+        _presentationWalkSpeed = Mathf.Max(0f, speed);
+        ApplyPresentationWalkSpeed();
+    }
+
+    private void ApplyPresentationWalkSpeed()
+    {
+        _playbackSpeed = _presentationWalkSpeed > 0.001f
+            ? Mathf.Max(_minWalkPlaybackSpeed, _presentationWalkSpeed / Mathf.Max(0.01f, _referenceSpeed))
+            : 0f;
+        _animator.speed = _playbackSpeed;
+    }
+
+    public void ClearPresentationWalkSpeed()
+    {
+        if (!_hasPresentationWalkSpeed) return;
+        _hasPresentationWalkSpeed = false;
+        _presentationWalkSpeed = 0f;
+        _playbackSpeed = 0f;
+        if (_animator == null) return;
+        _animator.updateMode = _walkUpdateModeBeforePresentation;
+        _animator.speed = 0f;
+    }
+
     /// <summary>歩行停止の制御から独立して、一度だけ攻撃を再生する。</summary>
     public bool TryPlayAttack()
     {
         if (_isAttacking) return true;
+        ClearPresentationWalkSpeed();
         if (_animator == null || _attackClip == null || _attackClip.length <= 0f) return false;
         Animator animator = _attackAnimator != null ? _attackAnimator : _animator;
         if (animator.runtimeAnimatorController == null) return false;
@@ -168,6 +210,7 @@ public class ChaserAnimation : MonoBehaviour
 
     private void OnDisable()
     {
+        ClearPresentationWalkSpeed();
         ResetAttack();
         _playbackSpeed = 0f;
         if (_animator != null) _animator.speed = 0f;
