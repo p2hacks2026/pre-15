@@ -42,6 +42,8 @@ public sealed class GoalDoorView : MonoBehaviour
     private ExitPoint.DoorPhase _state;
     private float _elapsed;
     private bool _isInitialized;
+    private bool _isClosingPresentation;
+    private float _closingProgress;
     public float OpenDuration => _openClip != null ? Mathf.Max(0.01f, _openClip.length) : 0.5f;
 
     private void Awake()
@@ -96,12 +98,14 @@ public sealed class GoalDoorView : MonoBehaviour
     private void RefreshExitGlow()
     {
         bool opening = _state == ExitPoint.DoorPhase.Opening;
-        bool visible = opening || _state == ExitPoint.DoorPhase.Open;
+        bool visible = _isClosingPresentation ? _closingProgress < 1f :
+            opening || _state == ExitPoint.DoorPhase.Open;
         if (_exitGlow != null && _exitGlow.activeSelf != visible) _exitGlow.SetActive(visible);
         if (_exitLight != null)
         {
             _exitLight.enabled = visible;
-            float progress = opening ? Mathf.Clamp01(_elapsed / OpenDuration) : visible ? 1f : 0f;
+            float progress = _isClosingPresentation ? 1f - _closingProgress :
+                opening ? Mathf.Clamp01(_elapsed / OpenDuration) : visible ? 1f : 0f;
             _exitLight.intensity = _exitLightIntensity * Mathf.SmoothStep(0f, 1f, progress);
         }
     }
@@ -176,8 +180,34 @@ public sealed class GoalDoorView : MonoBehaviour
         ApplyState(state, spoken, participants);
     }
 
+    /// <summary>勝敗確定後の見た目だけを閉じる。同期済みの開放状態は変更しない。</summary>
+    public void BeginClosing()
+    {
+        _isClosingPresentation = true;
+        SetClosingProgress(0f);
+    }
+
+    public void SetClosingProgress(float progress)
+    {
+        if (!_isClosingPresentation) return;
+        _closingProgress = Mathf.Clamp01(progress);
+        Sample(OpenDuration * (1f - _closingProgress));
+        RefreshExitGlow();
+    }
+
+    public void ResetClosingPresentation()
+    {
+        if (!_isClosingPresentation) return;
+        _isClosingPresentation = false;
+        _closingProgress = 0f;
+        Sample(_state == ExitPoint.DoorPhase.Open ? OpenDuration : _elapsed);
+        RefreshExitGlow();
+    }
+
     public void ResetView()
     {
+        _isClosingPresentation = false;
+        _closingProgress = 0f;
         if (_panel != null && _gimmick != null) _panel.Hide(_gimmick);
         ResetCondition();
         _isInitialized = false;
@@ -188,7 +218,12 @@ public sealed class GoalDoorView : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (_state == ExitPoint.DoorPhase.Opening && _elapsed < OpenDuration)
+        if (_isClosingPresentation)
+        {
+            // 繰り返し受信する開放スナップショットより終了演出を優先する。
+            Sample(OpenDuration * (1f - _closingProgress));
+        }
+        else if (_state == ExitPoint.DoorPhase.Opening && _elapsed < OpenDuration)
         {
             _elapsed = Mathf.Min(OpenDuration, _elapsed + Time.deltaTime);
             Sample(_elapsed);

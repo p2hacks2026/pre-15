@@ -28,6 +28,7 @@ public class ExitPoint : MonoBehaviour
     public int GoalVoiceCount => GoalDoorState == DoorPhase.WaitingVoice ? _goalSpeakers.Count : 0;
     public int GoalVoiceMask => GoalDoorState == DoorPhase.WaitingVoice && _goalDoor != null ? _goalDoor.SpokenMask : 0;
     public bool HasGoalDoor => _goalDoor != null;
+    public GoalDoorView GoalDoor => _goalDoor;
 
     private float? _originalDistance;
     private GameFlow _gameFlow;
