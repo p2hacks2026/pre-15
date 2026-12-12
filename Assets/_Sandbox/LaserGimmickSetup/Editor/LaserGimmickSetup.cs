@@ -16,7 +16,7 @@ internal sealed class LaserGimmickSetup : EditorWindow
     private const float DefaultHeight = 4.2f;
     private const float DefaultBeamWidth = 0.5f;
     private const float DefaultImpactDiameter = 1.5f;
-    private const float DefaultImpactSurfaceOffset = 0.05f;
+    private const float DefaultImpactSurfaceOffset = 0.4f;
 
     [SerializeField] private float _deviceScale = DefaultScale;
     [SerializeField] private float _deviceHeight = DefaultHeight;

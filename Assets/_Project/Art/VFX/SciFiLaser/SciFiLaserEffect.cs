@@ -327,7 +327,8 @@ namespace Pre15.Vfx
             bool hasHit = TryGetImpact(ray, out RaycastHit hit);
 
             _beam.SetPosition(0, origin);
-            _beam.SetPosition(1, hasHit ? hit.point : ray.GetPoint(_beamLength));
+            // 照射判定はColliderのまま、見た目の終点を補正後の着弾位置に合わせる。
+            _beam.SetPosition(1, hasHit ? GetImpactCenter(hit) : ray.GetPoint(_beamLength));
             if (hasHit)
                 PlaceImpact(hit);
             _impact.enabled = hasHit;
@@ -355,7 +356,7 @@ namespace Pre15.Vfx
                 return;
             }
 
-            Vector3 impactCenter = hit.point + hit.normal * _impactSurfaceOffset;
+            Vector3 impactCenter = GetImpactCenter(hit);
             Debug.DrawLine(origin, hit.point, Color.green, 5f);
             Debug.DrawLine(hit.point, impactCenter, Color.cyan, 5f);
             Debug.Log($"[レーザー] Raycast HIT: {hit.collider.name} / 着弾座標 {hit.point.ToString("F3")} / " +
@@ -402,6 +403,11 @@ namespace Pre15.Vfx
         private readonly Vector3[] _impactVertices = new Vector3[4];
         private readonly Vector3[] _flareVertices = new Vector3[8];
 
+        private Vector3 GetImpactCenter(RaycastHit hit)
+        {
+            return hit.point + hit.normal * _impactSurfaceOffset;
+        }
+
         private void PlaceImpact(RaycastHit hit)
         {
             // ワールド座標から頂点を作り、親の非均一スケールの影響を避ける。
@@ -410,7 +416,7 @@ namespace Pre15.Vfx
             Vector3 tangent = Vector3.Cross(normal, reference).normalized;
             Vector3 bitangent = Vector3.Cross(normal, tangent);
             float halfDiameter = _impactDiameter * 0.5f;
-            Vector3 center = hit.point + normal * _impactSurfaceOffset;
+            Vector3 center = GetImpactCenter(hit);
 
             WriteQuad(_impactVertices, 0, _impact.transform, center,
                 tangent * halfDiameter, bitangent * halfDiameter);
