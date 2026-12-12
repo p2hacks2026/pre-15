@@ -439,8 +439,13 @@ public class Gimmick : MonoBehaviour
     /// 発話を受け取り、条件をすべて満たせば突破する。突破したら true。
     /// 止まっていないとき・突破後は何もしない。満たさない理由はConsoleに出す。
     /// </summary>
-    public bool TryResolve(GimmickContext context)
+    public bool TryResolve(GimmickContext context) => TryResolve(context, out _, out _);
+
+    /// <summary>従来の突破判定に加えて、この発話の受理と拒否理由を返す。</summary>
+    public bool TryResolve(GimmickContext context, out bool accepted, out string reason)
     {
+        accepted = false;
+        reason = null;
         if (_train == null || !_train.HasLocalAuthority || !_state.IsWaiting || _state.IsResolved ||
             (_gameFlow != null && _gameFlow.CurrentState != GameState.Playing))
         {
@@ -453,7 +458,7 @@ public class Gimmick : MonoBehaviour
             bool changed = Evaluator.Tick(now);
             if (Evaluator.DidExpireDuringTick)
                 Debug.Log("[ギミック] 時間切れのため条件を初期化しました", this);
-            bool accepted = Evaluator.Advance(context, now, out string reason);
+            accepted = Evaluator.Advance(context, now, out reason);
             if (changed || accepted) HandleProgressChanged();
             SpeechEvaluated?.Invoke(context, accepted);
             if (!Evaluator.IsComplete)
@@ -469,19 +474,22 @@ public class Gimmick : MonoBehaviour
         foreach (GimmickCondition condition in Conditions)
         {
             if (condition is GimmickProgressCondition) continue;
-            if (condition != null && !condition.IsSatisfied(context, out string reason))
+            if (condition != null && !condition.IsSatisfied(context, out reason))
             {
                 Debug.Log("[ギミック] 突破しません: " + reason, this);
                 return false;
             }
         }
 
-        if (Progress != null && !Progress.TryAdvance(context, Time.time, out string progressReason))
+        if (Progress != null && !Progress.TryAdvance(context, Time.time, out reason))
         {
-            Debug.Log("[ギミック] 突破しません: " + progressReason, this);
+            // 旧回数条件は、受理しても必要回数に達するまではfalseを返す。
+            accepted = Progress is CountCondition;
+            Debug.Log("[ギミック] 突破しません: " + reason, this);
             return false;
         }
 
+        accepted = true;
         Resolve(context.Text);
         return true;
     }

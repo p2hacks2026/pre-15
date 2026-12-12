@@ -125,6 +125,9 @@ public class SettingsScreen : MonoBehaviour
     /// <summary>設定画面を開く。</summary>
     public void Open()
     {
+        // ロビーでの自動調整後は、手動設定にも現在のしきい値を反映する。
+        if (_thresholdSlider != null && _voiceInput != null)
+            _thresholdSlider.SetValueWithoutNotify(Mathf.Clamp(_voiceInput.VoiceThresholdDbfs, ThresholdMinDbfs, ThresholdMaxDbfs));
         SetPanelActive(true);
         if (IsOpen && _voiceInput != null) _voiceInput.SetMeterPreview(true);
     }

@@ -115,7 +115,11 @@ public sealed class GimmickConditionEvaluator
         {
             if (node.Definition is GimmickTimingCondition timing &&
                 (_timingStart < 0f || !timing.IsAccepting(Math.Max(0f, now - _timingStart))))
-            { reason = "発話受付時間外です"; return false; }
+            {
+                // 言葉・担当・声量も一致する場合だけ時間外と断定する。
+                reason = timing.Matches(context, Shared, out _) ? "発話受付時間外です" : null;
+                return false;
+            }
             if (!node.Definition.Matches(context, Shared, out reason))
             {
                 RememberVolumeMismatch(node, context, reason);
@@ -130,13 +134,17 @@ public sealed class GimmickConditionEvaluator
         else
         {
             bool accepted = false;
+            bool hasFailure = false;
+            string commonReason = null;
             for (int i = 0; i < node.Children.Count; i++)
             {
                 if (!node.Definition.CanAdvanceChild(i, node.Children)) continue;
                 if (!AdvanceNode(node.Children[i], context, now, out reason))
                 {
-                    if (node.Definition is GimmickSequenceCondition)
-                        reason = "順序条件 " + (i + 1) + "番目: " + reason;
+                    // 複数の受付可能な枝で理由が異なる場合は断定しない。
+                    if (!hasFailure) commonReason = reason;
+                    else if (commonReason != reason) commonReason = null;
+                    hasFailure = true;
                     continue;
                 }
                 accepted = true;
@@ -153,6 +161,21 @@ public sealed class GimmickConditionEvaluator
                     reason = null;
                     return true;
                 }
+                // 後段の未成立の発話条件に一致した場合だけ順序違いと伝える。
+                if (commonReason == "言葉が違います" && node.Definition is GimmickSequenceCondition)
+                {
+                    for (int i = 0; i < node.Children.Count; i++)
+                    {
+                        var child = node.Children[i];
+                        if (child.IsComplete || node.Definition.CanAdvanceChild(i, node.Children) ||
+                            !(child.Definition is GimmickSpeechCondition speech) ||
+                            GimmickText.Normalize(speech.Word).Length == 0 ||
+                            !speech.Matches(context, Shared, out _)) continue;
+                        commonReason = "発話順序が違います";
+                        break;
+                    }
+                }
+                reason = commonReason;
                 return false;
             }
             if (node.Definition is GimmickParallelCondition)
