@@ -34,6 +34,15 @@ public class VoiceAbilityInput : MonoBehaviour
     /// <summary>発話を1回聞き取るたびに認識結果を通知する。</summary>
     public event Action<VoiceHeard> Heard;
 
+    /// <summary>マイクテスト中に取得した音量と音声ブロック末尾の推定時刻（Stopwatch ticks）。</summary>
+    public event Action<float, long> PreviewLevelCaptured;
+
+    /// <summary>マイクテスト中にマイクが取得・再取得されたことを通知する。</summary>
+    public event Action PreviewCaptureRestarted;
+
+    /// <summary>発話認識ではなくマイクテスト用の入力を取得中か。</summary>
+    public bool IsMeterPreviewActive => _previewMeter != null && _microphone != null && _microphone.IsCapturing;
+
     /// <summary>直近のブロックの音量（dBFS）。</summary>
     public float LiveDbfs => _previewMeter != null ? _previewMeter.CurrentDbfs :
         _meter != null ? _meter.CurrentDbfs : SilenceDbfs;
@@ -177,6 +186,7 @@ public class VoiceAbilityInput : MonoBehaviour
         _meter?.Reset();
         _previewMeter?.Reset();
         _recognizer?.DiscardPending();
+        if (_previewMeter != null) PreviewCaptureRestarted?.Invoke();
     }
 
     private void OnPreviewSamplesCaptured(float[] samples, int sampleRate, int channels)
@@ -184,7 +194,9 @@ public class VoiceAbilityInput : MonoBehaviour
         if (_previewMeter == null) return;
         _previewMeter.Feed(samples);
         // 発話区間を蓄積しない。表示に使う直近の音量は残る。
+        float dbfs = _previewMeter.CurrentDbfs;
         _previewMeter.Reset();
+        PreviewLevelCaptured?.Invoke(dbfs, _microphone.LastBlockEndTicks);
     }
 
     private void StartRecognition()
