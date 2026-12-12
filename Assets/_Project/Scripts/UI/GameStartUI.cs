@@ -1,23 +1,118 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
-/// <summary>ゲーム画面上に開始用の言葉と発話済み人数だけを表示する。</summary>
+/// <summary>ゲーム開始時のひび割れ演出を制御する。</summary>
 public sealed class GameStartUI : MonoBehaviour
 {
     [SerializeField] private RunnerNetworkSync _network;
     [SerializeField] private TMP_Text _prompt;
     [SerializeField] private TMP_Text _progress;
+    [SerializeField] private Image _crackOverlay;
+    [SerializeField] private Sprite _crack01;
+    [SerializeField] private Sprite _crack02;
+    [SerializeField] private Sprite _crack03;
+    [SerializeField] private Sprite _shatter;
+
+    [SerializeField] private float _shatterDuration = 0.5f;
+
+    [SerializeField]
+    private Vector2 _shatterStartScale =
+        new Vector2(1.12f, 1.2f);
+
+    [SerializeField] private float _shatterEndScale = 2.5f;
+
+    private bool _wasAwaiting;
+    private float _shatterUntil;
 
     private void Update()
     {
-        if (_network == null) _network = FindAnyObjectByType<RunnerNetworkSync>();
-        bool visible = _network != null && _network.IsConnected && _network.IsAwaitingStartVoice;
-        SetVisible(_prompt, visible);
-        SetVisible(_progress, visible);
-        if (!visible) return;
+        if (_network == null)
+            _network = FindAnyObjectByType<RunnerNetworkSync>();
 
-        if (_prompt != null) _prompt.text = GameStartCondition.Word + "！";
-        if (_progress != null) _progress.text = $"{_network.StartVoiceCount} / {_network.PlayerCount}";
+        bool isConnected = _network != null && _network.IsConnected;
+        bool isAwaiting = isConnected && _network.IsAwaitingStartVoice;
+        bool isPlaying = isConnected && _network.IsPlaying;
+
+        SetVisible(_progress, false);
+        SetVisible(_prompt, isAwaiting);
+
+        if (isAwaiting)
+        {
+            _shatterUntil = 0f;
+
+            if (_prompt != null)
+                _prompt.text = "逃げろ！！";
+
+            int count = _network.StartVoiceCount;
+
+            Sprite sprite = count switch
+            {
+                1 => _crack01,
+                2 => _crack02,
+                >= 3 => _crack03,
+                _ => null
+            };
+
+            ShowOverlay(sprite);
+            ResetOverlay();
+        }
+        else
+        {
+            if (_wasAwaiting && isPlaying)
+                _shatterUntil = Time.unscaledTime + _shatterDuration;
+
+            if (isPlaying && Time.unscaledTime < _shatterUntil)
+            {
+                ShowOverlay(_shatter);
+                AnimateShatter();
+            }
+            else
+            {
+                ShowOverlay(null);
+                ResetOverlay();
+            }
+        }
+
+        _wasAwaiting = isAwaiting;
+    }
+
+    private void AnimateShatter()
+    {
+        if (_crackOverlay == null) return;
+
+        float t = Mathf.Clamp01(
+            1f - (_shatterUntil - Time.unscaledTime)
+            / Mathf.Max(0.001f, _shatterDuration)
+        );
+
+        float x = Mathf.Lerp(
+            _shatterStartScale.x, _shatterEndScale, t);
+
+        float y = Mathf.Lerp(
+            _shatterStartScale.y, _shatterEndScale, t);
+
+        _crackOverlay.rectTransform.localScale =
+            new Vector3(x, y, 1f);
+
+        _crackOverlay.color =
+            new Color(1f, 1f, 1f, 1f - t);
+    }
+
+    private void ResetOverlay()
+    {
+        if (_crackOverlay == null) return;
+
+        _crackOverlay.rectTransform.localScale = Vector3.one;
+        _crackOverlay.color = Color.white;
+    }
+
+    private void ShowOverlay(Sprite sprite)
+    {
+        if (_crackOverlay == null) return;
+
+        _crackOverlay.sprite = sprite;
+        _crackOverlay.gameObject.SetActive(sprite != null);
     }
 
     private static void SetVisible(TMP_Text label, bool visible)
