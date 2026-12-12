@@ -25,6 +25,7 @@ public sealed class StageProgressView : MonoBehaviour
     private ExitPoint _exit;
     private ChaserMonster _monster;
     private bool _isMarkerLayoutReady;
+    private Image _enemyArtwork;
     // 16:9の基準領域内で、マーカーとバーの間に共通の余白を取る。
     private const float MarkerGap = 8f;
 
@@ -113,7 +114,7 @@ public sealed class StageProgressView : MonoBehaviour
             return;
 
         SetFixedRect(_teamMarker, new Vector2(0f, 1f), new Vector2(0.5f, 0f),
-            new Vector2(76f, 88f), new Vector2(0f, MarkerGap));
+            new Vector2(144f, 96f), new Vector2(0f, MarkerGap));
         SetStretch(_teamIcons, Vector2.zero, Vector2.one);
         var pointer = _teamMarker.Find("Pointer") as RectTransform;
         if (pointer != null)
@@ -137,7 +138,30 @@ public sealed class StageProgressView : MonoBehaviour
             }
         }
 
+        ConfigureEnemyArtwork();
         _isMarkerLayoutReady = true;
+    }
+
+    private void ConfigureEnemyArtwork()
+    {
+        if (_enemyIcon == null) return;
+        // 元画像の透明余白を含めて収める。旧Prefabの拡大用Fit/Artwork設定を残すと、
+        // 下向きから上向きへ回転した際に実際の描画範囲が距離表示へはみ出す。
+        var fit = _enemyIcon.Find("Fit") as RectTransform;
+        if (fit == null) return;
+        var artwork = fit.Find("Artwork") as RectTransform;
+        if (artwork == null) return;
+        _enemyArtwork = artwork.GetComponent<Image>();
+        if (_enemyArtwork == null) return;
+        var fitter = fit.GetComponent<AspectRatioFitter>();
+        if (fitter != null) fitter.enabled = false;
+        SetStretch(fit, Vector2.zero, Vector2.one);
+        fit.pivot = new Vector2(0.5f, 0.5f);
+        fit.localRotation = Quaternion.identity;
+        SetStretch(artwork, Vector2.zero, Vector2.one);
+        artwork.pivot = new Vector2(0.5f, 0.5f);
+        artwork.localRotation = Quaternion.identity;
+        _enemyArtwork.preserveAspect = true;
     }
 
     private void RefreshTeamPositionIcon()
@@ -155,10 +179,13 @@ public sealed class StageProgressView : MonoBehaviour
             if (!icon.gameObject.activeSelf) icon.gameObject.SetActive(true);
             icon.sprite = _teamPositionSprite;
             icon.preserveAspect = true;
-            icon.color = new Color(1f, 0.78f, 0.04f);
-            // ！とポインターを同じ中心線に固定する。子の伸縮率による位置ずれを避ける。
+            // HUDTeamMarkerの黄色と灰色をそのまま表示する。画像の左右に透明余白が
+            // あるため、縦寸法を基準に元画像の縦横比で矩形を確保する。
+            icon.color = Color.white;
+            float aspect = _teamPositionSprite.rect.width /
+                Mathf.Max(1f, _teamPositionSprite.rect.height);
             SetFixedRect(icon.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(44f, 58f), new Vector2(0f, 26f));
+                new Vector2(72f * aspect, 72f), new Vector2(0f, 22f));
         }
     }
 
@@ -168,15 +195,20 @@ public sealed class StageProgressView : MonoBehaviour
 
         // 近接時は化け物だけを下段に移し、位置のX座標は進行率と一致させる。
         bool overlaps = Mathf.Abs(teamRatio - enemyRatio) * _track.rect.width < 86f;
-        float iconHeight = overlaps ? 48f : 74f;
+        float iconHeight = overlaps ? 50f : 80f;
         SetFixedRect(_enemyMarker, new Vector2(enemyRatio, overlaps ? 0f : 1f),
             new Vector2(0.5f, overlaps ? 1f : 0f), new Vector2(156f, iconHeight),
             new Vector2(0f, overlaps ? -MarkerGap : MarkerGap));
 
         if (_enemyIcon != null)
         {
-            SetStretch(_enemyIcon, new Vector2(0.30f, 0.02f), new Vector2(0.70f, 0.98f));
-            // 下段ではポインターがバーを向くようにする。
+            float aspect = _enemyArtwork != null && _enemyArtwork.sprite != null
+                ? _enemyArtwork.sprite.rect.width / Mathf.Max(1f, _enemyArtwork.sprite.rect.height)
+                : 0.81f;
+            // 中央を支点とする固定矩形で回転する。上下を反転しても矩形の外へ移動しない。
+            _enemyIcon.localRotation = Quaternion.identity;
+            SetFixedRect(_enemyIcon, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(iconHeight * aspect, iconHeight), Vector2.zero);
             _enemyIcon.localRotation = overlaps ? Quaternion.Euler(0f, 0f, 180f) : Quaternion.identity;
         }
         if (_enemyText == null) return;
