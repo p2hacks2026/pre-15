@@ -17,7 +17,7 @@ public class LocalPlayerMarker : MonoBehaviour
     [Tooltip("マークの大きさ（m）")]
     [SerializeField, Min(0.05f)] private float _size = 0.5f;
     [Tooltip("マークの色")]
-    [SerializeField] private Color _color = Color.white;
+    [SerializeField] private Color _color = new Color32(101, 217, 240, 255);
     [Tooltip("上下にゆれる幅（m）。0でゆれない")]
     [SerializeField, Min(0f)] private float _bobAmplitude = 0.08f;
 
