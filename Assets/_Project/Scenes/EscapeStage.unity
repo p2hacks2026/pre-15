@@ -1655,7 +1655,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &525533030
 RectTransform:
   m_ObjectHideFlags: 0
@@ -3737,7 +3737,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1081910999
 RectTransform:
   m_ObjectHideFlags: 0
@@ -4908,7 +4908,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1565770670
 RectTransform:
   m_ObjectHideFlags: 0
@@ -5312,7 +5312,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1676657756
 RectTransform:
   m_ObjectHideFlags: 0
@@ -5404,6 +5404,14 @@ MonoBehaviour:
   _network: {fileID: 554302634}
   _prompt: {fileID: 1872378864}
   _progress: {fileID: 454190076}
+  _darkOverlay: {fileID: 1081911000}
+  _promptPanel: {fileID: 525533031}
+  _promptFrame: {fileID: 1565770671}
+  _voiceIndicators:
+  - {fileID: 1676657757}
+  - {fileID: 1961799156}
+  - {fileID: 1848592996}
+  - {fileID: 2046684360}
   _crackOverlay: {fileID: 322286499}
   _crack01: {fileID: 21300000, guid: 137312c0b3397504482aacd343115560, type: 3}
   _crack02: {fileID: 21300000, guid: baaedfc5867ccaf4cb1f6017fd0977d2, type: 3}
@@ -5412,6 +5420,7 @@ MonoBehaviour:
   _shatterDuration: 0.5
   _shatterStartScale: {x: 1.12, y: 1.2}
   _shatterEndScale: 2.5
+  _shatterAlpha: 0.7
 --- !u!114 &1715664473
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -6044,7 +6053,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1848592995
 RectTransform:
   m_ObjectHideFlags: 0
@@ -6119,7 +6128,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &1872378864
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -6256,7 +6265,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1961799155
 RectTransform:
   m_ObjectHideFlags: 0
@@ -6468,7 +6477,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &2046684359
 RectTransform:
   m_ObjectHideFlags: 0

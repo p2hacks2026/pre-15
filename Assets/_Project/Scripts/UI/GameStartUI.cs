@@ -8,6 +8,12 @@ public sealed class GameStartUI : MonoBehaviour
     [SerializeField] private RunnerNetworkSync _network;
     [SerializeField] private TMP_Text _prompt;
     [SerializeField] private TMP_Text _progress;
+
+    [SerializeField] private Image _darkOverlay;
+    [SerializeField] private Image _promptPanel;
+    [SerializeField] private Image _promptFrame;
+    [SerializeField] private Image[] _voiceIndicators = new Image[4];
+
     [SerializeField] private Image _crackOverlay;
     [SerializeField] private Sprite _crack01;
     [SerializeField] private Sprite _crack02;
@@ -21,6 +27,9 @@ public sealed class GameStartUI : MonoBehaviour
         new Vector2(1.12f, 1.2f);
 
     [SerializeField] private float _shatterEndScale = 2.5f;
+
+    [SerializeField, Range(0f, 1f)]
+    private float _shatterAlpha = 0.7f;
 
     private bool _wasAwaiting;
     private float _shatterUntil;
@@ -36,6 +45,17 @@ public sealed class GameStartUI : MonoBehaviour
 
         SetVisible(_progress, false);
         SetVisible(_prompt, isAwaiting);
+        SetVisible(_darkOverlay, isAwaiting);
+        SetVisible(_promptPanel, isAwaiting);
+        SetVisible(_promptFrame, isAwaiting);
+
+        for (int i = 0; i < _voiceIndicators.Length; i++)
+        {
+            SetVisible(
+                _voiceIndicators[i],
+                isAwaiting && i < _network.PlayerCount
+            );
+        }
 
         if (isAwaiting)
         {
@@ -96,7 +116,7 @@ public sealed class GameStartUI : MonoBehaviour
             new Vector3(x, y, 1f);
 
         _crackOverlay.color =
-            new Color(1f, 1f, 1f, 1f - t);
+            new Color(1f, 1f, 1f, _shatterAlpha * (1f - t));
     }
 
     private void ResetOverlay()
@@ -115,9 +135,9 @@ public sealed class GameStartUI : MonoBehaviour
         _crackOverlay.gameObject.SetActive(sprite != null);
     }
 
-    private static void SetVisible(TMP_Text label, bool visible)
+    private static void SetVisible(Graphic graphic, bool visible)
     {
-        if (label != null && label.gameObject.activeSelf != visible)
-            label.gameObject.SetActive(visible);
+        if (graphic != null && graphic.gameObject.activeSelf != visible)
+            graphic.gameObject.SetActive(visible);
     }
 }
