@@ -152,6 +152,7 @@ public class MicrophoneSource : MonoBehaviour
 
         _samples = null;
         _hasReceivedSamples = false;
+        LastBlockEndTicks = 0;
     }
 
     private void Update()
@@ -228,7 +229,7 @@ public class MicrophoneSource : MonoBehaviour
             return;
         }
 
-        long pollTicks = measure ? Stopwatch.GetTimestamp() : 0;
+        long pollTicks = Stopwatch.GetTimestamp();
         int available = (writePosition - _readPosition + _clip.samples) % _clip.samples;
         while (IsCapturing && available >= _blockFrames)
         {
@@ -249,7 +250,7 @@ public class MicrophoneSource : MonoBehaviour
             _readPosition = (_readPosition + _blockFrames) % _clip.samples;
             available -= _blockFrames;
             _hasReceivedSamples = true;
-            LastBlockEndTicks = measure ? pollTicks - (long)(available * (double)Stopwatch.Frequency / _clip.frequency) : 0;
+            LastBlockEndTicks = pollTicks - (long)(available * (double)Stopwatch.Frequency / _clip.frequency);
             SamplesCaptured?.Invoke(_samples, _clip.frequency, _clip.channels);
         }
     }
