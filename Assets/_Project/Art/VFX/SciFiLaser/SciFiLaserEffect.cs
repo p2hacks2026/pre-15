@@ -34,6 +34,8 @@ namespace Pre15.Vfx
         [SerializeField, Tooltip("レーザーを受ける床や壁のレイヤーです。Trigger は無視します。")]
         private LayerMask _hitLayers = Physics.DefaultRaycastLayers;
         [SerializeField, Min(0.01f)] private float _impactDiameter = 0.95f;
+        [SerializeField, Min(0f), Tooltip("着弾したColliderの表面から発光リングを浮かせる距離（m）。床モデルとColliderの高さの差を補正する。")]
+        private float _impactSurfaceOffset = 0.012f;
         [SerializeField, ColorUsage(false, true)]
         private Color _beamColor = new(4.5f, 0.035f, 0.015f);
         [SerializeField, ColorUsage(false, true)]
@@ -289,6 +291,36 @@ namespace Pre15.Vfx
                 PlaceImpact(hit);
         }
 
+#if UNITY_EDITOR
+        // 実際の照射と同じ判定で、着弾先のColliderと位置を確認する。
+        [ContextMenu("Log Laser Impact")]
+        private void LogLaserImpact()
+        {
+            if (!Application.IsPlaying(gameObject))
+            {
+                Debug.LogWarning("[レーザー] Play Mode中に着弾先を確認してください。", this);
+                return;
+            }
+
+            Vector3 origin = _emitter != null ? _emitter.position : transform.position;
+            Vector3 direction = _emitter != null ? _emitter.forward : -transform.up;
+            var ray = new Ray(origin, direction);
+            if (!TryGetImpact(ray, out RaycastHit hit))
+            {
+                Debug.DrawLine(origin, ray.GetPoint(_beamLength), Color.red, 5f);
+                Debug.LogWarning($"[レーザー] Raycast MISS: 照射距離 {_beamLength:F3}m / レイヤーマスク {_hitLayers.value}", this);
+                return;
+            }
+
+            Vector3 impactCenter = hit.point + hit.normal * _impactSurfaceOffset;
+            Debug.DrawLine(origin, hit.point, Color.green, 5f);
+            Debug.DrawLine(hit.point, impactCenter, Color.cyan, 5f);
+            Debug.Log($"[レーザー] Raycast HIT: {hit.collider.name} / 着弾座標 {hit.point.ToString("F3")} / " +
+                $"距離 {hit.distance:F3}m / 法線 {hit.normal.ToString("F3")} / 発光位置 {impactCenter.ToString("F3")} / " +
+                $"オフセット {_impactSurfaceOffset:F3}m / 状態 {_state}", this);
+        }
+#endif
+
         private bool TryGetImpact(Ray ray, out RaycastHit hit)
         {
             if (!Physics.Raycast(ray, out hit, _beamLength, _hitLayers, QueryTriggerInteraction.Ignore))
@@ -333,7 +365,7 @@ namespace Pre15.Vfx
             Vector3 reference = Mathf.Abs(normal.y) < 0.95f ? Vector3.up : Vector3.right;
             Vector3 tangent = Vector3.Cross(normal, reference).normalized * (_impactDiameter * 0.5f);
             Vector3 bitangent = Vector3.Cross(normal, tangent);
-            Vector3 center = hit.point + normal * 0.012f;
+            Vector3 center = hit.point + normal * _impactSurfaceOffset;
             Transform surface = _impact.transform;
 
             _impactVertices[0] = surface.InverseTransformPoint(center - tangent - bitangent);

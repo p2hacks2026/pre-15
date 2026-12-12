@@ -16,11 +16,13 @@ internal sealed class LaserGimmickSetup : EditorWindow
     private const float DefaultHeight = 4.2f;
     private const float DefaultBeamWidth = 0.5f;
     private const float DefaultImpactDiameter = 1.5f;
+    private const float DefaultImpactSurfaceOffset = 0.15f;
 
     [SerializeField] private float _deviceScale = DefaultScale;
     [SerializeField] private float _deviceHeight = DefaultHeight;
     [SerializeField] private float _beamWidth = DefaultBeamWidth;
     [SerializeField] private float _impactDiameter = DefaultImpactDiameter;
+    [SerializeField] private float _impactSurfaceOffset = DefaultImpactSurfaceOffset;
 
     [MenuItem(MenuPath, true)]
     private static bool ValidateApply() => !EditorApplication.isPlayingOrWillChangePlaymode;
@@ -76,7 +78,7 @@ internal sealed class LaserGimmickSetup : EditorWindow
     private static void OpenAdjustWindow()
     {
         var window = GetWindow<LaserGimmickSetup>("Laser Gimmicks");
-        window.minSize = new Vector2(440f, 280f);
+        window.minSize = new Vector2(460f, 350f);
     }
 
     private void OnGUI()
@@ -92,6 +94,8 @@ internal sealed class LaserGimmickSetup : EditorWindow
             _deviceHeight = EditorGUILayout.Slider("設置高さ (m)", _deviceHeight, 3f, 6f);
             _beamWidth = EditorGUILayout.Slider("レーザー幅 (m)", _beamWidth, 0.1f, 1f);
             _impactDiameter = EditorGUILayout.Slider("着弾直径 (m)", _impactDiameter, 0.5f, 3f);
+            _impactSurfaceOffset = EditorGUILayout.Slider("着弾面オフセット (m)", _impactSurfaceOffset, 0f, 0.6f);
+            EditorGUILayout.HelpBox("着弾面だけを調整する場合は Apply Impact Offset Only を使用してください。", MessageType.Info);
 
             EditorGUILayout.Space();
             if (GUILayout.Button("Reset to Defaults"))
@@ -100,9 +104,12 @@ internal sealed class LaserGimmickSetup : EditorWindow
                 _deviceHeight = DefaultHeight;
                 _beamWidth = DefaultBeamWidth;
                 _impactDiameter = DefaultImpactDiameter;
+                _impactSurfaceOffset = DefaultImpactSurfaceOffset;
             }
             if (GUILayout.Button("Apply to All"))
-                ApplyAdjustments(_deviceScale, _deviceHeight, _beamWidth, _impactDiameter);
+                ApplyAdjustments(_deviceScale, _deviceHeight, _beamWidth, _impactDiameter, _impactSurfaceOffset, false);
+            if (GUILayout.Button("Apply Impact Offset Only"))
+                ApplyAdjustments(_deviceScale, _deviceHeight, _beamWidth, _impactDiameter, _impactSurfaceOffset, true);
         }
     }
 
@@ -127,7 +134,8 @@ internal sealed class LaserGimmickSetup : EditorWindow
         return paths;
     }
 
-    private static void ApplyAdjustments(float deviceScale, float deviceHeight, float beamWidth, float impactDiameter)
+    private static void ApplyAdjustments(float deviceScale, float deviceHeight, float beamWidth, float impactDiameter,
+        float impactSurfaceOffset, bool isImpactOffsetOnly)
     {
         if (!ValidateApply()) return;
         int saved = 0;
@@ -140,16 +148,20 @@ internal sealed class LaserGimmickSetup : EditorWindow
             foreach (string path in paths)
                 ValidateAdjustmentTarget(AssetDatabase.LoadAssetAtPath<GameObject>(path), path);
 
+            string details = isImpactOffsetOnly
+                ? $"着弾面オフセット {impactSurfaceOffset:F3}m のみ変更します。\n装置の大きさ・位置・照射距離・太さ・着弾直径は維持します。"
+                : $"装置倍率 {deviceScale:F2} / 設置高さ {deviceHeight:F2}m\n" +
+                  $"レーザー幅 {beamWidth:F2}m / 着弾直径 {impactDiameter:F2}m\n" +
+                  $"着弾面オフセット {impactSurfaceOffset:F3}m\n" +
+                  "レーザーの長さは床の高さに合わせて再計算します。";
             if (!EditorUtility.DisplayDialog("Issue #217",
-                $"{paths.Count} 個の本番ギミックPrefabのレーザーを調整します。\n" +
-                $"装置倍率 {deviceScale:F2} / 設置高さ {deviceHeight:F2}m\n" +
-                $"レーザー幅 {beamWidth:F2}m / 着弾直径 {impactDiameter:F2}m\n" +
-                "レーザーの長さは床の高さに合わせて再計算します。",
+                $"{paths.Count} 個の本番ギミックPrefabのレーザーを調整します。\n" + details,
                 "Apply", "Cancel")) return;
 
             foreach (string path in paths)
             {
-                if (AdjustToPrefab(path, deviceScale, deviceHeight, beamWidth, impactDiameter)) saved++;
+                if (AdjustToPrefab(path, deviceScale, deviceHeight, beamWidth, impactDiameter,
+                        impactSurfaceOffset, isImpactOffsetOnly)) saved++;
                 else unchanged++;
             }
 
@@ -181,41 +193,49 @@ internal sealed class LaserGimmickSetup : EditorWindow
         return laser;
     }
 
-    private static bool AdjustToPrefab(string path, float deviceScale, float deviceHeight, float beamWidth, float impactDiameter)
+    private static bool AdjustToPrefab(string path, float deviceScale, float deviceHeight, float beamWidth, float impactDiameter,
+        float impactSurfaceOffset, bool isImpactOffsetOnly)
     {
         GameObject root = PrefabUtility.LoadPrefabContents(path);
         try
         {
             var laser = ValidateAdjustmentTarget(root, path);
-            var box = root.GetComponent<BoxCollider>();
-            Vector3 scale = root.transform.lossyScale;
-            Transform laserTransform = laser.transform;
+            var laserObject = new SerializedObject(laser);
+            bool transformChanged = false;
 
-            // 親の非均一スケールを補正した絶対倍率。再適用しても大きさは累積しない。
-            Vector3 targetScale = new Vector3(deviceScale / scale.x, deviceScale / scale.y, deviceScale / scale.z);
-            Vector3 targetPosition = laserTransform.localPosition;
-            targetPosition.y = box.center.y - box.size.y * 0.5f + deviceHeight / scale.y;
-            bool transformChanged = laserTransform.localScale != targetScale ||
-                laserTransform.localPosition != targetPosition;
-            if (transformChanged)
+            if (!isImpactOffsetOnly)
             {
-                laserTransform.localScale = targetScale;
-                laserTransform.localPosition = targetPosition;
-                PrefabUtility.RecordPrefabInstancePropertyModifications(laserTransform);
+                var box = root.GetComponent<BoxCollider>();
+                Vector3 scale = root.transform.lossyScale;
+                Transform laserTransform = laser.transform;
+
+                // 親の非均一スケールを補正した絶対倍率。再適用しても大きさは累積しない。
+                Vector3 targetScale = new Vector3(deviceScale / scale.x, deviceScale / scale.y, deviceScale / scale.z);
+                Vector3 targetPosition = laserTransform.localPosition;
+                targetPosition.y = box.center.y - box.size.y * 0.5f + deviceHeight / scale.y;
+                transformChanged = laserTransform.localScale != targetScale ||
+                    laserTransform.localPosition != targetPosition;
+                if (transformChanged)
+                {
+                    laserTransform.localScale = targetScale;
+                    laserTransform.localPosition = targetPosition;
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(laserTransform);
+                }
+
+                // 実際の照射元から旧扉下端の面までの距離を求める。
+                var emitter = laserObject.FindProperty("_emitter").objectReferenceValue as Transform;
+                Vector3 bottom = root.transform.TransformPoint(box.center - Vector3.up * (box.size.y * 0.5f));
+                float downward = Vector3.Dot(emitter.forward, -root.transform.up);
+                float length = Vector3.Dot(emitter.position - bottom, root.transform.up) / downward;
+                if (length <= 0f)
+                    throw new InvalidOperationException("照射元が床より低くなっています: " + path);
+
+                laserObject.FindProperty("_beamLength").floatValue = length + 0.1f;
+                laserObject.FindProperty("_beamWidth").floatValue = beamWidth;
+                laserObject.FindProperty("_impactDiameter").floatValue = impactDiameter;
             }
 
-            // 実際の照射元から旧扉下端の面までの距離を求める。
-            var laserObject = new SerializedObject(laser);
-            var emitter = laserObject.FindProperty("_emitter").objectReferenceValue as Transform;
-            Vector3 bottom = root.transform.TransformPoint(box.center - Vector3.up * (box.size.y * 0.5f));
-            float downward = Vector3.Dot(emitter.forward, -root.transform.up);
-            float length = Vector3.Dot(emitter.position - bottom, root.transform.up) / downward;
-            if (length <= 0f)
-                throw new InvalidOperationException("照射元が床より低くなっています: " + path);
-
-            laserObject.FindProperty("_beamLength").floatValue = length + 0.1f;
-            laserObject.FindProperty("_beamWidth").floatValue = beamWidth;
-            laserObject.FindProperty("_impactDiameter").floatValue = impactDiameter;
+            laserObject.FindProperty("_impactSurfaceOffset").floatValue = impactSurfaceOffset;
             bool visualChanged = laserObject.ApplyModifiedPropertiesWithoutUndo();
             if (visualChanged) PrefabUtility.RecordPrefabInstancePropertyModifications(laser);
             if (!transformChanged && !visualChanged) return false;
