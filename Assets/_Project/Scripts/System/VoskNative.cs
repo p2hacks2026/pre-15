@@ -25,6 +25,9 @@ public static class VoskNative
         [MarshalAs(UnmanagedType.LPUTF8Str)] string grammar);
 
     [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void vosk_recognizer_set_words(IntPtr recognizer, int words);
+
+    [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]
     public static extern int vosk_recognizer_accept_waveform_s(IntPtr recognizer, [In] short[] data, int length);
 
     [DllImport(NativeLibrary, CallingConvention = CallingConvention.Cdecl)]

@@ -146,6 +146,23 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     public bool CanAcceptVoiceInput => IsPlaying || IsAwaitingStartVoice;
     public int StartVoiceCount => !IsAwaitingStartVoice ? 0 : IsHost ? _startCondition.Count :
         (_lastSnapshot?.StartVoiceCount ?? 0);
+    public bool HasSpokenStartVoice(ulong clientId)
+    {
+        if (!IsAwaitingStartVoice) return false;
+
+        if (IsHost)
+            return _startCondition.HasSpoken(clientId);
+
+        if (_lastSnapshot == null) return false;
+
+        for (int i = 0; i < _lastSnapshot.Members.Count; i++)
+        {
+            if (_lastSnapshot.Members[i].ClientId == clientId)
+                return (_lastSnapshot.StartVoiceMask & (1 << i)) != 0;
+        }
+
+        return false;
+    }
     public bool IsPlaying => _isStarted && !_isEnding &&
         (_gameSync == null || _gameSync.State == RunnerGameSync.Phase.Playing);
     public ulong RoundId => _gameSync != null ? _gameSync.RoundId : 0UL;
@@ -162,6 +179,14 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 #endif
         _session.HasSession && !_session.IsBusy;
     public int PlayerCount => _members.Count;
+    internal IReadOnlyCollection<ulong> GoalParticipants => _members.Keys;
+
+    internal bool TryProcessGoalWord(ulong clientId, GimmickContext context,
+        out RunnerVoiceFeedback.Kind result)
+    {
+        result = RunnerVoiceFeedback.Kind.NoTarget;
+        return _gameSync != null && _gameSync.TryProcessGoalWord(clientId, context, _members.Keys, out result);
+    }
     public int ReadyCount => IsHost ? _readyClients.Count : 0;
     public ulong LocalClientId =>
 #if UNITY_EDITOR
@@ -1102,6 +1127,16 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
                 break;
             }
         }
+        byte startVoiceMask = 0;
+
+        if (IsAwaitingStartVoice)
+        {
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                if (_startCondition.HasSpoken(ordered[i].ClientId))
+                    startVoiceMask |= (byte)(1 << i);
+            }
+        }
         return new RunnerSyncSnapshot(++_revision, _train.DistanceTravelled, _train.IsStopped, _isStarted, ordered.ToArray(),
             _voiceSync != null ? _voiceSync.OpenedObstacleMask : 0UL,
             RoundId, _gameSync != null ? _gameSync.State : RunnerGameSync.Phase.Waiting,
@@ -1110,7 +1145,10 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             _gameSync != null ? _gameSync.MonsterSpeed : 0f,
             _gameSync != null && _gameSync.HasCaught,
             _voiceSync != null ? _voiceSync.GetProgress() : null,
-            _gameSync != null ? _gameSync.MonsterArrivalTime : 0f, RuleSettings, (byte)StartVoiceCount);
+            _gameSync != null ? _gameSync.MonsterArrivalTime : 0f, RuleSettings, (byte)StartVoiceCount, startVoiceMask,
+            _gameSync != null ? _gameSync.GoalDoorState : (byte)0,
+            _gameSync != null ? (byte)Mathf.Min(_gameSync.GoalVoiceCount, _members.Count) : (byte)0,
+            _gameSync != null ? (byte)(_gameSync.GoalVoiceMask & _colorSlots.Values.Aggregate(0, (mask, slot) => mask | (1 << slot))) : (byte)0);
     }
 
     // 同じラウンド内の先頭交代・突破だけをログ対象とする。
