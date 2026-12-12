@@ -5,6 +5,7 @@ using UnityEngine;
 public sealed class GimmickConditionRuntime
 {
     private readonly Dictionary<RunnerMember, int> _speakerCounts = new();
+    private uint _countColors;
     private readonly List<GimmickConditionRuntime> _children = new();
 
     public int NodeId { get; }
@@ -119,7 +120,17 @@ public sealed class GimmickConditionRuntime
         int maxCount = Definition.RequiredCount > 0
             ? Definition.RequiredCount
             : GimmickNodeProgress.MaxCount;
-        if (count && Current < maxCount) Current++;
+        if (count && Current < maxCount)
+        {
+            // 回数枠を表示する発話条件だけに、実際に受理した発話者を記録する。
+            if (Definition is GimmickSpeechCondition && !(Definition is GimmickDecayCondition) &&
+                Definition.RequiredCount > 1 && Definition.RequiredCount <= GimmickNodeProgress.MaxCountColorSlots)
+            {
+                int index = Shared?.Gimmick != null ? Shared.Gimmick.GetColorIndex(speaker) : -1;
+                _countColors = GimmickNodeProgress.SetCountColor(_countColors, Current, index);
+            }
+            Current++;
+        }
         if (speaker != null)
         {
             _speakerCounts.TryGetValue(speaker, out int n);
@@ -142,7 +153,11 @@ public sealed class GimmickConditionRuntime
     }
 
     /// <summary>後続の減少・累積型条件で進捗値を調整するための入口。</summary>
-    public void SetCurrent(int current) => Current = Mathf.Clamp(current, 0, GimmickNodeProgress.MaxCount);
+    public void SetCurrent(int current)
+    {
+        Current = Mathf.Clamp(current, 0, GimmickNodeProgress.MaxCount);
+        _countColors = GimmickNodeProgress.TrimCountColors(_countColors, Current);
+    }
 
     /// <summary>発話時点から減少の猶予時間を計り直す。</summary>
     public void RestartDecayClock(float now, bool isAtMaximum)
@@ -197,6 +212,7 @@ public sealed class GimmickConditionRuntime
     public void Reset()
     {
         Current = 0;
+        _countColors = 0;
         IsActive = false;
         IsComplete = false;
         Elapsed = 0f;
@@ -229,5 +245,5 @@ public sealed class GimmickConditionRuntime
 
     public GimmickNodeProgress Snapshot() =>
         new GimmickNodeProgress(NodeId, Current, IsActive, IsComplete, ParallelDisplayElapsed, SpeakerCount, SpokenMask,
-            _hasTiming, _isAccepting, _isInitialWait, _timingRemaining);
+            _hasTiming, _isAccepting, _isInitialWait, _timingRemaining, _countColors);
 }

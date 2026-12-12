@@ -18,6 +18,8 @@ public class CountCondition : GimmickProgressCondition
     [SerializeField, Min(0f)] private float _timeLimitSeconds = 10f;
 
     private int _current;
+    private uint _countColors;
+    internal uint CountColors => _countColors;
     private float _firstTime;
     private float _lastTime;
 
@@ -35,6 +37,12 @@ public class CountCondition : GimmickProgressCondition
         // 時間切れ後の発話は、新しい1回目として数える。
         if (_current > 0 && IsExpired(now)) ResetProgress();
         if (_current == 0) _firstTime = now;
+        if (_requiredCount <= GimmickNodeProgress.MaxCountColorSlots)
+        {
+            var gimmick = GetComponent<Gimmick>();
+            int index = gimmick != null ? gimmick.GetColorIndex(context.Speaker) : -1;
+            _countColors = GimmickNodeProgress.SetCountColor(_countColors, _current, index);
+        }
         _current++;
         _lastTime = now;
         NotifyProgressChanged();
@@ -60,14 +68,19 @@ public class CountCondition : GimmickProgressCondition
     {
         if (_current == 0) return;
         _current = 0;
+        _countColors = 0;
         NotifyProgressChanged();
     }
 
-    public override void ApplyRemote(int current)
+    public override void ApplyRemote(int current) => ApplyRemote(current, 0u);
+
+    internal void ApplyRemote(int current, uint countColors)
     {
         int value = Mathf.Clamp(current, 0, _requiredCount);
-        if (value == _current) return;
+        uint colors = GimmickNodeProgress.TrimCountColors(countColors, value);
+        if (value == _current && colors == _countColors) return;
         _current = value;
+        _countColors = colors;
         NotifyProgressChanged();
     }
 
