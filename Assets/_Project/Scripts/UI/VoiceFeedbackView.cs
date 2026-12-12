@@ -18,6 +18,7 @@ public sealed class VoiceFeedbackView : MonoBehaviour
     private RunnerVoiceFeedback _lastFlash;
     private ulong _flashClient;
     private float _lastVoiceAt = -10f;
+    private float _voiceStartedAt = -10f;
     private static readonly Color InputColor = new Color(.35f, .86f, .94f);
     private static readonly Color SuccessColor = new Color(.25f, 1f, .54f);
     private static readonly Color FailureColor = new Color(1f, .39f, .39f);
@@ -36,7 +37,11 @@ public sealed class VoiceFeedbackView : MonoBehaviour
         if (_sync == null || _input == null) { ClearFeedback(); return; }
 
         float now = Time.unscaledTime;
-        if (_input.IsListening && _input.LiveDbfs >= _input.VoiceThresholdDbfs) _lastVoiceAt = now;
+        if (_input.IsListening && _input.LiveDbfs >= _input.VoiceThresholdDbfs)
+        {
+            if (now - _lastVoiceAt >= .2f) _voiceStartedAt = now;
+            _lastVoiceAt = now;
+        }
         RunnerVoiceFeedback feedback = _sync.LocalFeedback;
         bool current = feedback.Sequence != 0 && feedback.RoundId == _network.RoundId &&
             _sync.LocalFeedbackClientId == _network.LocalClientId;
@@ -49,6 +54,12 @@ public sealed class VoiceFeedbackView : MonoBehaviour
                 _gimmickPanel.TryPlayFailureFlash(feedback.GimmickId, _flashTexture);
         }
 
+        // 新しい発話が始まったら聞き取り中を優先する。
+        if (now - _lastVoiceAt < .2f && (!current || _voiceStartedAt > _sync.LocalFeedbackAt))
+        {
+            Show("VOICE INPUT", "聞き取り中…", InputColor);
+            return;
+        }
         if (current && now - _sync.LocalFeedbackAt < _displaySeconds)
         {
             string word = "「" + _sync.LocalFeedbackWord + "」";
@@ -63,6 +74,7 @@ public sealed class VoiceFeedbackView : MonoBehaviour
                 case RunnerVoiceFeedback.Kind.WrongSpeaker: Show(word, "担当が違います", FailureColor); break;
                 case RunnerVoiceFeedback.Kind.WrongPosition: Show(word, "列の位置が違います", FailureColor); break;
                 case RunnerVoiceFeedback.Kind.WrongTiming: Show(word, "タイミングが違います", FailureColor); break;
+                case RunnerVoiceFeedback.Kind.WrongOrder: Show(word, "発話の順番が違います", FailureColor); break;
                 case RunnerVoiceFeedback.Kind.WrongWord: Show(word, "言葉が違います", FailureColor); break;
                 case RunnerVoiceFeedback.Kind.AlreadySpoken: Show(word, "発話済みです", FailureColor); break;
                 default: Show(word, "条件未達成", NeutralColor); break;
@@ -93,6 +105,9 @@ public sealed class VoiceFeedbackView : MonoBehaviour
     {
         Hide();
         _lastVoiceAt = -10f;
+        _voiceStartedAt = -10f;
+        _lastFlash = default;
+        _flashClient = 0;
     }
 
     private void OnDisable() => ClearFeedback();

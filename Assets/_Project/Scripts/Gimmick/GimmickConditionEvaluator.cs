@@ -161,6 +161,20 @@ public sealed class GimmickConditionEvaluator
                     reason = null;
                     return true;
                 }
+                // 後段の未成立の発話条件に一致した場合だけ順序違いと伝える。
+                if (commonReason == "言葉が違います" && node.Definition is GimmickSequenceCondition)
+                {
+                    for (int i = 0; i < node.Children.Count; i++)
+                    {
+                        var child = node.Children[i];
+                        if (child.IsComplete || node.Definition.CanAdvanceChild(i, node.Children) ||
+                            !(child.Definition is GimmickSpeechCondition speech) ||
+                            GimmickText.Normalize(speech.Word).Length == 0 ||
+                            !speech.Matches(context, Shared, out _)) continue;
+                        commonReason = "発話順序が違います";
+                        break;
+                    }
+                }
                 reason = commonReason;
                 return false;
             }

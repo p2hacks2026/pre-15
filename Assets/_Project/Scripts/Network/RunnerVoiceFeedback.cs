@@ -6,7 +6,7 @@ public readonly struct RunnerVoiceFeedback
     public enum Kind : byte
     {
         Recognized, NoTarget, Accepted, Completed, Rejected,
-        TooQuiet, TooLoud, WrongSpeaker, WrongPosition, WrongTiming, WrongWord, AlreadySpoken
+        TooQuiet, TooLoud, WrongSpeaker, WrongPosition, WrongTiming, WrongWord, AlreadySpoken, WrongOrder
     }
 
     private const byte Version = 1;
@@ -15,7 +15,7 @@ public readonly struct RunnerVoiceFeedback
     public ulong Sequence { get; }
     public int GimmickId { get; }
     public Kind Result { get; }
-    public bool IsClearFailure => (byte)Result >= (byte)Kind.TooQuiet && (byte)Result <= (byte)Kind.AlreadySpoken;
+    public bool IsClearFailure => (byte)Result >= (byte)Kind.TooQuiet && (byte)Result <= (byte)Kind.WrongOrder;
 
     public RunnerVoiceFeedback(ulong roundId, ulong sequence, int gimmickId, Kind result)
     {
@@ -32,6 +32,7 @@ public readonly struct RunnerVoiceFeedback
             return Kind.WrongSpeaker;
         if (reason == "列の位置が違います") return Kind.WrongPosition;
         if (reason == "発話受付時間外です") return Kind.WrongTiming;
+        if (reason == "発話順序が違います") return Kind.WrongOrder;
         if (reason == "言葉が違います") return Kind.WrongWord;
         if (reason == "この受付では発話済みです") return Kind.AlreadySpoken;
         if (reason != null && reason.StartsWith("大声が必要です")) return Kind.TooQuiet;
@@ -58,7 +59,7 @@ public readonly struct RunnerVoiceFeedback
         reader.ReadValueSafe(out int gimmick);
         reader.ReadValueSafe(out byte result);
         if (version != Version || sequence == 0 || gimmick < -1 || gimmick >= 64 ||
-            result < (byte)Kind.NoTarget || result > (byte)Kind.AlreadySpoken) return false;
+            result < (byte)Kind.NoTarget || result > (byte)Kind.WrongOrder) return false;
         feedback = new RunnerVoiceFeedback(round, sequence, gimmick, (Kind)result);
         return true;
     }
