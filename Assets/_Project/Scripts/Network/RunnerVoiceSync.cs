@@ -32,6 +32,9 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     }
 
     private readonly Dictionary<ulong, ulong> _lastSequenceByClient = new();
+    private RunnerSyncSnapshot.Member[] _roundRoster = Array.Empty<RunnerSyncSnapshot.Member>();
+    private bool _hasRosterReduced;
+    private readonly Dictionary<Gimmick, GimmickRosterAdjustment> _rosterAdjustments = new();
     private RunnerNetworkSync _network;
     private LeaderSwitch _leaderSwitch;
     private RunnerTrain _train;
@@ -323,6 +326,43 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         _spawner.SetPlan(plan);
     }
 
+    /// <summary>確定した参加者一覧を使用して未突破条件を補正する。位置と配置計画は変更しない。</summary>
+    internal void RefreshRoster(IReadOnlyList<RunnerSyncSnapshot.Member> members,
+        IReadOnlyList<RunnerSyncSnapshot.Member> initialRoster = null)
+    {
+        if (members == null || members.Count < 2) return;
+        var next = members.OrderBy(member => member.JoinNumber).ToArray();
+        if (_roundRoster.Length == next.Length &&
+            _roundRoster.Select(member => member.ClientId).SequenceEqual(next.Select(member => member.ClientId))) return;
+        var ids = new HashSet<ulong>(next.Select(member => member.ClientId));
+        var previous = _roundRoster.Length > 0 ? _roundRoster : initialRoster;
+        if (previous != null && previous.Any(member => !ids.Contains(member.ClientId))) _hasRosterReduced = true;
+        foreach (ulong id in _lastSequenceByClient.Keys.ToArray())
+            if (!ids.Contains(id)) _lastSequenceByClient.Remove(id);
+        _roundRoster = next;
+        // 退出が発生する前は配置・条件を変更しない（選択肢の一部が使えないORも含む）。
+        if (!_hasRosterReduced) return;
+        foreach (Slot slot in _slots)
+        {
+            if (slot.Gimmick == null || (_resolvedGimmickMask & (1UL << slot.Id)) != 0) continue;
+            PrepareGimmickForRoster(slot.Gimmick);
+        }
+    }
+
+    // 生成時にも元のPrefab設定・配置上書きを基に同じ補正を行う。
+    internal void PrepareGimmickForRoster(Gimmick gimmick)
+    {
+        if (!_hasRosterReduced || gimmick == null || gimmick.IsResolved || _roundRoster.Length < 2 ||
+            (_resolvedGimmickMask & (1UL << gimmick.GimmickId)) != 0) return;
+        if (!_rosterAdjustments.TryGetValue(gimmick, out var adjustment))
+        {
+            adjustment = new GimmickRosterAdjustment();
+            _rosterAdjustments.Add(gimmick, adjustment);
+        }
+        if (adjustment.Apply(gimmick, _roundRoster) && gimmick.gameObject.activeInHierarchy)
+            gimmick.ResetProgressForRosterChange();
+    }
+
     /// <summary>スポナーが生成したギミックを登録する。突破済みなら見た目を反映する。</summary>
     public void AttachGimmick(int id, Gimmick gimmick)
     {
@@ -330,6 +370,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         if (slot == null) return;
         if (slot.Gimmick != null) slot.Gimmick.PresentationOccurred -= HandlePresentation;
         slot.Gimmick = gimmick;
+        PrepareGimmickForRoster(gimmick);
         SubscribePresentation(gimmick);
         if (gimmick != null && _pendingPresentation.TryGetValue(id, out var pending))
         {
@@ -356,7 +397,11 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         Slot slot = _slots.Find(item => item.Id == id);
         if (slot != null && !_fixedSlots.Contains(slot))
         {
-            if (slot.Gimmick != null) slot.Gimmick.PresentationOccurred -= HandlePresentation;
+            if (slot.Gimmick != null)
+            {
+                slot.Gimmick.PresentationOccurred -= HandlePresentation;
+                _rosterAdjustments.Remove(slot.Gimmick);
+            }
             slot.Gimmick = null;
         }
     }
@@ -745,6 +790,10 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     {
         UpdateListening(false);
         _lastSequenceByClient.Clear();
+        foreach (var adjustment in _rosterAdjustments.Values) adjustment.Restore();
+        _rosterAdjustments.Clear();
+        _roundRoster = Array.Empty<RunnerSyncSnapshot.Member>();
+        _hasRosterReduced = false;
         _lastLocalSequence = 0;
         ClearVoiceFeedback();
         _presentationSequence = 0;
