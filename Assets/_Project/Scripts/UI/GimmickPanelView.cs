@@ -70,6 +70,7 @@ public sealed class GimmickPanelView : MonoBehaviour
             foreach (Image image in _exclamation.GetComponentsInChildren<Image>(true))
                 if (image != _exclamation && image.sprite != null) marks.Add(image);
         _countMarks = marks.ToArray();
+        EnlargeIndicatorLayout();
     }
 
     private void Update()
@@ -163,9 +164,44 @@ public sealed class GimmickPanelView : MonoBehaviour
 
     private void Place(bool waiting)
     {
-        _panel.anchorMin = waiting ? _waitingMin : _approachMin;
-        _panel.anchorMax = waiting ? _waitingMax : _approachMax;
+        // 既存Prefabの基準アンカーを保持し、配置時にだけ相対的に拡大する。
+        Vector2 min = waiting ? _waitingMin : _approachMin;
+        Vector2 max = waiting ? _waitingMax : _approachMax;
+        Vector2 center = (min + max) * 0.5f + new Vector2(0f, 0.03f);
+        Vector2 half = Vector2.Scale((max - min) * 0.5f, new Vector2(1.25f, 1.10f));
+        // 手順・時間バーを表示する複合条件は下側の余裕も確保する。
+        if (waiting && _current != null && _current.HasConditionTree &&
+            _current.GetConditionNodes().Count > 1)
+            center.y += 0.035f;
+        center.x = Mathf.Clamp(center.x, half.x + 0.02f, 0.98f - half.x);
+        center.y = Mathf.Clamp(center.y, half.y + 0.02f, 0.85f - half.y);
+        _panel.anchorMin = center - half;
+        _panel.anchorMax = center + half;
         _panel.offsetMin = _panel.offsetMax = Vector2.zero;
+    }
+
+    // 画像自体のアスペクト比とリアクション用のScaleは維持し、親の枠を広げる。
+    private void EnlargeIndicatorLayout()
+    {
+        if (_panel == null) return;
+        if (_peopleFrame is RectTransform peopleFrame)
+            SetRect(peopleFrame, 0.055f, 0.80f, 0.38f, 0.87f);
+        if (_countFrame is RectTransform countFrame)
+            SetRect(countFrame, 0.65f, 0.80f, 0.94f, 0.87f);
+        if (_people != null)
+        {
+            int count = Mathf.Min(_people.Length, GimmickConditionNode.MaxPeople);
+            for (int i = 0; i < count; i++)
+            {
+                Image icon = _people[i];
+                if (icon == null || !(icon.transform.parent is RectTransform slot) ||
+                    slot.parent != _panel) continue;
+                float x = 0.105f + 0.077f * i;
+                SetRect(slot, x - 0.028f, 0.795f, x + 0.028f, 0.959f);
+            }
+        }
+        if (_exclamation != null && _exclamation.transform.parent == _panel)
+            SetRect(_exclamation.rectTransform, 0.70f, 0.79f, 0.92f, 0.97f);
     }
 
     private void RefreshCondition(Gimmick gimmick, string fallback, bool completed)
@@ -279,7 +315,7 @@ public sealed class GimmickPanelView : MonoBehaviour
             _conditionText.color = Color.white;
             _conditionText.fontStyle = simple ? FontStyles.Bold : FontStyles.Normal;
             _conditionText.fontSizeMin = simple ? 26f : 15f;
-            _conditionText.fontSizeMax = simple ? 88f : 43f;
+            _conditionText.fontSizeMax = simple ? 106f : 51f;
             _conditionText.overflowMode = simple ? TextOverflowModes.Ellipsis : TextOverflowModes.Overflow;
             SetRect(_conditionText.rectTransform, left, simple ? 0.39f : 0.17f, right, 0.76f);
         }

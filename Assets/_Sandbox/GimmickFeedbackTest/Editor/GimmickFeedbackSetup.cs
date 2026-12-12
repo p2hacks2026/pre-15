@@ -20,6 +20,7 @@ public static class GimmickFeedbackSetup
     private const string StagePrefabs = "Assets/_Project/Prefabs/Stage/";
     private const string Menu = "Tools/Gimmick Feedback/";
     private const string MaterialName = "M_GimmickParticle.mat";
+    private const string FlashTextureName = "T_GimmickFlash.png";
     private static readonly string[] EffectNames =
     {
         "VFX_GimmickProgress.prefab", "VFX_GimmickProgressLost.prefab",
@@ -138,7 +139,8 @@ public static class GimmickFeedbackSetup
         camera.fieldOfView = 50f;
         PrefabUtility.RecordPrefabInstancePropertyModifications(camera);
         var cameraSetting = new SerializedObject(cameras[0]);
-        Property(cameraSetting, "_horizontalPosition").floatValue = 0.48f;
+        Property(cameraSetting, "_horizontalPosition").floatValue = 0.60f;
+        Property(cameraSetting, "_lookHeightOffset").floatValue = 3.4f;
         cameraSetting.ApplyModifiedPropertiesWithoutUndo();
         PrefabUtility.RecordPrefabInstancePropertyModifications(cameras[0]);
 
@@ -280,107 +282,180 @@ public static class GimmickFeedbackSetup
         return paths;
     }
 
+    // 柔らかい円形フラッシュのアルファを生成する。既存の画像素材は変更しない。
+    private static Texture2D GetOrCreateFlashTexture()
+    {
+        string path = SandboxVfx + "/" + FlashTextureName;
+        if (AssetDatabase.LoadAssetAtPath<Texture2D>(path) == null)
+        {
+            const int size = 128;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            try
+            {
+                var pixels = new Color32[size * size];
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        float dx = (x + 0.5f) / size * 2f - 1f;
+                        float dy = (y + 0.5f) / size * 2f - 1f;
+                        float radius = Mathf.Sqrt(dx * dx + dy * dy);
+                        float halo = Mathf.Clamp01(1f - radius);
+                        float core = Mathf.Clamp01(1f - radius / 0.38f);
+                        float alpha = Mathf.Clamp01(0.68f * halo * halo + 0.42f * core);
+                        pixels[y * size + x] = new Color32(255, 255, 255,
+                            (byte)Mathf.RoundToInt(alpha * 255f));
+                    }
+                texture.SetPixels32(pixels);
+                texture.Apply();
+                File.WriteAllBytes(path, texture.EncodeToPNG());
+            }
+            finally { Object.DestroyImmediate(texture); }
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Require(importer != null, "フラッシュ画像をインポートできません");
+            importer.textureType = TextureImporterType.Default;
+            importer.alphaSource = TextureImporterAlphaSource.FromInput;
+            importer.alphaIsTransparency = true;
+            importer.mipmapEnabled = false;
+            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.SaveAndReimport();
+        }
+        var result = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        Require(result != null, "フラッシュ画像が見つかりません");
+        return result;
+    }
+
     private static GameObject[] CreateSandboxVfx()
     {
         EnsureFolder(SandboxVfx);
+        Texture2D texture = GetOrCreateFlashTexture();
         string path = SandboxVfx + "/" + MaterialName;
+        Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+        Require(shader != null, "URPのParticle Unlitシェーダーが見つかりません");
         Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (material == null)
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
-            Require(shader != null, "URPのParticle Unlitシェーダーが見つかりません");
             material = new Material(shader) { name = "M_GimmickParticle" };
-            material.SetFloat("_Surface", 1f);
-            material.SetFloat("_Blend", 0f);
-            material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            material.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-            material.SetFloat("_ZWrite", 0f);
-            material.SetOverrideTag("RenderType", "Transparent");
-            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            material.renderQueue = (int)RenderQueue.Transparent;
             AssetDatabase.CreateAsset(material, path);
         }
-        var cyan = new Color(0.35f, 0.92f, 1f, 1f);
-        var white = new Color(0.90f, 1f, 1f, 1f);
+        // 同名の#156素材を再利用し、粒子の色とアルファを加算フラッシュに変える。
+        material.shader = shader;
+        material.SetTexture("_BaseMap", texture);
+        material.SetColor("_BaseColor", new Color(2.7f, 2.7f, 2.7f, 1f));
+        material.SetFloat("_Surface", 1f);
+        material.SetFloat("_Blend", 2f);
+        material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+        material.SetFloat("_DstBlend", (float)BlendMode.One);
+        material.SetFloat("_ZWrite", 0f);
+        material.SetOverrideTag("RenderType", "Transparent");
+        material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+        material.DisableKeyword("_ALPHAMODULATE_ON");
+        material.renderQueue = (int)RenderQueue.Transparent;
+        EditorUtility.SetDirty(material);
+        AssetDatabase.SaveAssetIfDirty(material);
+
+        // SciFiLaserDeviceのセーフランプ (0.03, 2.7, 0.46) の色相をそのまま使う。
+        var green = new Color(0.03f / 2.7f, 1f, 0.46f / 2.7f, 1f);
         var orange = new Color(1f, 0.48f, 0.18f, 1f);
         return new[]
         {
-            CreateVfx(0, material, cyan, 0.30f, 12, 0.11f, 0.288f, 2.88f),
-            CreateVfx(1, material, orange, 0.30f, 12, 0.11f, 0.288f, 2.88f),
-            CreateVfx(2, material, cyan, 0.50f, 24, 0.15f, 0.45f, 4.32f),
-            CreateVfx(3, material, white, 0.80f, 44, 0.20f, 0.684f, 5.76f)
+            CreateVfx(0, material, green, 0.30f, 1.7f, 0.70f),
+            CreateVfx(1, material, orange, 0.30f, 1.7f, 0.70f),
+            CreateVfx(2, material, green, 0.50f, 2.4f, 0.90f),
+            CreateVfx(3, material, green, 0.80f, 3.4f, 1.00f)
         };
     }
 
     private static GameObject CreateVfx(int index, Material material, Color color, float seconds,
-        int count, float size, float radius, float speed)
+        float size, float strength)
     {
         string path = SandboxVfx + "/" + EffectNames[index];
         var existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-        if (existing != null)
-        {
-            // #156で生成済みのVFXを再制作せず、承認された大きさ・拡散だけを更新する。
-            var contents = PrefabUtility.LoadPrefabContents(path);
-            try
-            {
-                var emitter = contents.transform.Find("Particles");
-                var particle = emitter != null ? emitter.GetComponent<ParticleSystem>() : null;
-                Require(particle != null, "生成済みVFXの粒子が見つかりません: " + path);
-                var main = particle.main;
-                main.startSize = new ParticleSystem.MinMaxCurve(size * 0.55f, size);
-                main.startSpeed = new ParticleSystem.MinMaxCurve(speed * 0.35f, speed);
-                var shape = particle.shape;
-                shape.radius = radius;
-                Require(PrefabUtility.SaveAsPrefabAsset(contents, path) != null, "VFXを更新できません: " + path);
-            }
-            finally { PrefabUtility.UnloadPrefabContents(contents); }
-            return AssetDatabase.LoadAssetAtPath<GameObject>(path);
-        }
-        var root = new GameObject(Path.GetFileNameWithoutExtension(path));
+        bool isNew = existing == null;
+        var root = isNew ? new GameObject(Path.GetFileNameWithoutExtension(path)) :
+            PrefabUtility.LoadPrefabContents(path);
         try
         {
-            var lifetime = new SerializedObject(root.AddComponent<EffectLifetime>());
-            Property(lifetime, "_lifetime").floatValue = seconds + 0.05f;
-            lifetime.ApplyModifiedPropertiesWithoutUndo();
-            var emitter = new GameObject("Particles");
-            emitter.transform.SetParent(root.transform, false);
-            emitter.transform.localPosition = new Vector3(0f, 1.1f, 0f);
-            ParticleSystem particle = emitter.AddComponent<ParticleSystem>();
-            particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            var main = particle.main;
-            main.loop = false;
-            main.playOnAwake = true;
-            main.duration = seconds;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(seconds * 0.55f, seconds);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(speed * 0.35f, speed);
-            main.startSize = new ParticleSystem.MinMaxCurve(size * 0.55f, size);
-            main.startColor = color;
-            main.startRotation = new ParticleSystem.MinMaxCurve(-Mathf.PI, Mathf.PI);
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.scalingMode = ParticleSystemScalingMode.Local;
-            main.maxParticles = count;
-            var emission = particle.emission;
-            emission.rateOverTime = 0f;
-            emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)count) });
-            var shape = particle.shape;
-            shape.enabled = true;
-            shape.shapeType = ParticleSystemShapeType.Sphere;
-            shape.radius = radius;
-            var fade = particle.colorOverLifetime;
-            fade.enabled = true;
-            var gradient = new Gradient();
-            gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.25f), new GradientAlphaKey(0f, 1f) });
-            fade.color = gradient;
-            var renderer = emitter.GetComponent<ParticleSystemRenderer>();
-            renderer.sharedMaterial = material;
-            renderer.renderMode = ParticleSystemRenderMode.Billboard;
-            renderer.alignment = ParticleSystemRenderSpace.View;
+            var lifetime = root.GetComponent<EffectLifetime>();
+            if (lifetime == null) lifetime = root.AddComponent<EffectLifetime>();
+            var lifeSetting = new SerializedObject(lifetime);
+            Property(lifeSetting, "_lifetime").floatValue = seconds + 0.05f;
+            lifeSetting.ApplyModifiedPropertiesWithoutUndo();
+
+            // 旧素材のParticlesを流用する。新しいPrefab参照や子の重複は作らない。
+            Transform emitter = root.transform.Find("Particles");
+            if (emitter == null)
+            {
+                Require(isNew, "生成済みVFXの発光用オブジェクトが見つかりません: " + path);
+                emitter = new GameObject("Particles").transform;
+                emitter.SetParent(root.transform, false);
+            }
+            emitter.localPosition = new Vector3(0f, 1.4f, -0.20f);
+            emitter.localRotation = Quaternion.identity;
+            emitter.localScale = Vector3.one;
+            var particle = emitter.GetComponent<ParticleSystem>();
+            if (particle == null) particle = emitter.gameObject.AddComponent<ParticleSystem>();
+            ConfigureFlash(particle, material, color, seconds, size, strength);
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
             Require(prefab != null, "VFXを保存できません: " + path);
             return prefab;
         }
-        finally { Object.DestroyImmediate(root); }
+        finally
+        {
+            if (isNew) Object.DestroyImmediate(root);
+            else PrefabUtility.UnloadPrefabContents(root);
+        }
+    }
+
+    private static void ConfigureFlash(ParticleSystem particle, Material material, Color color,
+        float seconds, float size, float strength)
+    {
+        // 発光板は1枚のみ、速度ゼロ。飛散する粒子ではなく単発の面発光を描く。
+        particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = particle.main;
+        main.loop = false;
+        main.playOnAwake = true;
+        main.duration = seconds;
+        main.startDelay = 0f;
+        main.startLifetime = seconds;
+        main.startSpeed = 0f;
+        main.startSize3D = false;
+        main.startSize = size;
+        main.startColor = color;
+        main.startRotation3D = false;
+        main.startRotation = 0f;
+        main.gravityModifier = 0f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.scalingMode = ParticleSystemScalingMode.Local;
+        main.maxParticles = 1;
+        var emission = particle.emission;
+        emission.enabled = true;
+        emission.rateOverTime = 0f;
+        emission.rateOverDistance = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)1) });
+        var shape = particle.shape;
+        shape.enabled = false;
+        var fade = particle.colorOverLifetime;
+        fade.enabled = true;
+        var gradient = new Gradient();
+        gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+            new[] { new GradientAlphaKey(strength, 0f),
+                new GradientAlphaKey(strength * 0.85f, 0.10f),
+                new GradientAlphaKey(strength * 0.32f, 0.36f),
+                new GradientAlphaKey(0f, 1f) });
+        fade.color = gradient;
+        var spread = particle.sizeOverLifetime;
+        spread.enabled = true;
+        spread.separateAxes = false;
+        spread.size = new ParticleSystem.MinMaxCurve(1f,
+            new AnimationCurve(new Keyframe(0f, 0.72f), new Keyframe(0.18f, 1f), new Keyframe(1f, 1.10f)));
+        var renderer = particle.GetComponent<ParticleSystemRenderer>();
+        renderer.sharedMaterial = material;
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.alignment = ParticleSystemRenderSpace.View;
     }
 
     private static void CheckSandboxDependencies(string path, params string[] allowed)
@@ -394,20 +469,36 @@ public static class GimmickFeedbackSetup
     private static GameObject[] CopyVerifiedVfx()
     {
         string sourceMaterial = SandboxVfx + "/" + MaterialName;
-        Require(AssetDatabase.LoadAssetAtPath<Material>(sourceMaterial) != null, "先にSandboxでVFXを作成してください");
-        CheckSandboxDependencies(sourceMaterial);
+        string sourceTexture = SandboxVfx + "/" + FlashTextureName;
+        var verifiedMaterial = AssetDatabase.LoadAssetAtPath<Material>(sourceMaterial);
+        Require(verifiedMaterial != null && AssetDatabase.LoadAssetAtPath<Texture2D>(sourceTexture) != null,
+            "先にSandboxでフラッシュVFXを作成してください");
+        CheckSandboxDependencies(sourceTexture);
+        CheckSandboxDependencies(sourceMaterial, sourceTexture);
         foreach (string name in EffectNames)
         {
             string source = SandboxVfx + "/" + name;
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>(source);
             Require(asset != null && asset.GetComponent<EffectLifetime>() != null, "検証VFXが無効です: " + name);
-            CheckSandboxDependencies(source, sourceMaterial);
+            CheckSandboxDependencies(source, sourceMaterial, sourceTexture);
+            var destination = AssetDatabase.LoadAssetAtPath<GameObject>(ProductionVfx + "/" + name);
+            if (destination != null)
+                Require(destination.GetComponent<EffectLifetime>() != null &&
+                    destination.transform.Find("Particles") != null,
+                    "既存の本番VFXが#156の生成構成と異なります: " + name);
         }
         EnsureFolder(ProductionVfx);
+        string destTexture = ProductionVfx + "/" + FlashTextureName;
         string destMaterial = ProductionVfx + "/" + MaterialName;
+        CopyIfMissing(sourceTexture, destTexture);
         CopyIfMissing(sourceMaterial, destMaterial);
+        var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(destTexture);
         Material material = AssetDatabase.LoadAssetAtPath<Material>(destMaterial);
-        Require(material != null, "本番用マテリアルが無効です");
+        Require(material != null && texture != null, "本番用フラッシュ素材が無効です");
+        EditorUtility.CopySerialized(verifiedMaterial, material);
+        material.SetTexture("_BaseMap", texture);
+        EditorUtility.SetDirty(material);
+        AssetDatabase.SaveAssetIfDirty(material);
         CheckSandboxDependencies(destMaterial);
 
         var result = new GameObject[EffectNames.Length];
@@ -415,18 +506,14 @@ public static class GimmickFeedbackSetup
         {
             string source = SandboxVfx + "/" + EffectNames[i];
             string destination = ProductionVfx + "/" + EffectNames[i];
-            CopyIfMissing(source, destination);
-            var root = PrefabUtility.LoadPrefabContents(destination);
+            // 検証済みPrefabをそのまま採用し、参照先だけ本番用マテリアルに置換する。
+            var root = PrefabUtility.LoadPrefabContents(source);
             try
             {
-                bool changed = false;
                 foreach (var renderer in root.GetComponentsInChildren<ParticleSystemRenderer>(true))
-                {
-                    if (AssetDatabase.GetAssetPath(renderer.sharedMaterial) != sourceMaterial) continue;
-                    renderer.sharedMaterial = material;
-                    changed = true;
-                }
-                if (changed) Require(PrefabUtility.SaveAsPrefabAsset(root, destination) != null,
+                    if (AssetDatabase.GetAssetPath(renderer.sharedMaterial) == sourceMaterial)
+                        renderer.sharedMaterial = material;
+                Require(PrefabUtility.SaveAsPrefabAsset(root, destination) != null,
                     "本番VFXを保存できません: " + destination);
             }
             finally { PrefabUtility.UnloadPrefabContents(root); }
