@@ -1,4 +1,4 @@
-Shader "P2Hacks/ShaderTest/ToonLit"
+Shader "P2Hacks/ToonLit"
 {
     Properties
     {
@@ -361,5 +361,5 @@ Shader "P2Hacks/ShaderTest/ToonLit"
         }
     }
 
-    CustomEditor "ShaderTest.ToonLitShaderGUI"
+    CustomEditor "ToonLitShaderGUI"
 }

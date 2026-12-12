@@ -511,6 +511,8 @@ MonoBehaviour:
   _offset: {x: 0, y: 3.5, z: -12}
   _lookHeightOffset: 3.4
   _horizontalPosition: 0.68
+  _goalDoor: {fileID: 0}
+  _goalViewportRight: 0.99
   _network: {fileID: 0}
   _smallShakeAmplitude: 0.04
   _mediumShakeAmplitude: 0.08
@@ -2664,6 +2666,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ExitPoint
   _distance: 100
   _train: {fileID: 409158921}
+  _goalDoor: {fileID: 0}
+  _goalStopDistance: 2
 --- !u!4 &809962050
 Transform:
   m_ObjectHideFlags: 0
@@ -4153,6 +4157,9 @@ MonoBehaviour:
   _maxSlider: {fileID: 205076236}
   _gaugeFill: {fileID: 1040556034}
   _valueText: {fileID: 1038618430}
+  _autoCalibrationButton: {fileID: 0}
+  _autoCalibrationButtonLabel: {fileID: 0}
+  _autoCalibrationStatus: {fileID: 0}
 --- !u!114 &1140849275
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5258,6 +5265,23 @@ MonoBehaviour:
   _network: {fileID: 554302634}
   _prompt: {fileID: 1872378864}
   _progress: {fileID: 454190076}
+  _darkOverlay: {fileID: 0}
+  _promptPanel: {fileID: 0}
+  _promptFrame: {fileID: 0}
+  _voiceIndicators:
+  - {fileID: 0}
+  - {fileID: 0}
+  - {fileID: 0}
+  - {fileID: 0}
+  _crackOverlay: {fileID: 0}
+  _crack01: {fileID: 0}
+  _crack02: {fileID: 0}
+  _crack03: {fileID: 0}
+  _shatter: {fileID: 0}
+  _shatterDuration: 0.5
+  _shatterStartScale: {x: 1.12, y: 1.2}
+  _shatterEndScale: 2.5
+  _shatterAlpha: 0.7
 --- !u!114 &1715664473
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5512,7 +5536,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1605087193221859479, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_fontSize
-      value: 54
+      value: 107
+      objectReference: {fileID: 0}
+    - target: {fileID: 1605087193221859479, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
+      propertyPath: m_overflowMode
+      value: 3
       objectReference: {fileID: 0}
     - target: {fileID: 1605087193221859479, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_fontColor32.rgba
@@ -5644,7 +5672,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5984465698913115559, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_fontSize
-      value: 25.6
+      value: 60.35
+      objectReference: {fileID: 0}
+    - target: {fileID: 5984465698913115559, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
+      propertyPath: m_overflowMode
+      value: 3
       objectReference: {fileID: 0}
     - target: {fileID: 5984465698913115559, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_fontColor32.rgba

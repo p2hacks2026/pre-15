@@ -9,7 +9,7 @@ namespace ShaderTest
     internal static class ToonMaterialCopyMenu
     {
         private const string MenuPath = "Assets/ShaderTest/トゥーン検証用マテリアルを複製";
-        private const string ShaderName = "P2Hacks/ShaderTest/ToonLit";
+        private const string ShaderName = "P2Hacks/ToonLit";
         private const string SandboxFolder = "Assets/_Sandbox/ShaderTest";
         private const string MaterialsFolder = SandboxFolder + "/Materials";
 

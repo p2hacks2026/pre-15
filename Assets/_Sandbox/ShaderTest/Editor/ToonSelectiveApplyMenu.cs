@@ -22,7 +22,7 @@ namespace ShaderTest
         private const string DefaultOutputFolderName = "ToonPreview";
         private const string DefaultSceneName = "ShaderTest_Toon";
 
-        private enum ToonStyle
+        internal enum ToonStyle
         {
             Environment,
             Runner,
@@ -499,7 +499,7 @@ namespace ShaderTest
             return ToonStyle.Environment;
         }
 
-        private static void ApplyStyle(Material material, ToonStyle style, ToonPalette palette, bool scaleBump = true)
+        internal static void ApplyStyle(Material material, ToonStyle style, ToonPalette palette, bool scaleBump = true)
         {
             var settings = style switch
             {
