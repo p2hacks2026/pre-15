@@ -25,6 +25,8 @@ public sealed class StageProgressView : MonoBehaviour
     private ExitPoint _exit;
     private ChaserMonster _monster;
     private bool _isMarkerLayoutReady;
+    // 16:9の基準領域内で、マーカーとバーの間に共通の余白を取る。
+    private const float MarkerGap = 8f;
 
     private void Update()
     {
@@ -111,11 +113,15 @@ public sealed class StageProgressView : MonoBehaviour
             return;
 
         SetFixedRect(_teamMarker, new Vector2(0f, 1f), new Vector2(0.5f, 0f),
-            new Vector2(76f, 82f), new Vector2(0f, 4f));
+            new Vector2(76f, 88f), new Vector2(0f, MarkerGap));
         SetStretch(_teamIcons, Vector2.zero, Vector2.one);
         var pointer = _teamMarker.Find("Pointer") as RectTransform;
         if (pointer != null)
-            SetStretch(pointer, new Vector2(0.32f, 0.02f), new Vector2(0.68f, 0.29f));
+        {
+            // ポインターの中央を進行率のX座標に一致させ、バーから浮かせる。
+            SetFixedRect(pointer, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(28f, 18f), new Vector2(0f, 1f));
+        }
 
         if (_goalText != null)
         {
@@ -123,7 +129,7 @@ public sealed class StageProgressView : MonoBehaviour
             if (goalMarker != null && goalMarker.parent == _track)
             {
                 SetFixedRect(goalMarker, new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-                    new Vector2(174f, 112f), new Vector2(104f, -42f));
+                    new Vector2(174f, 112f), new Vector2(96f, -42f));
                 var goalIcon = goalMarker.Find("Icon") as RectTransform;
                 if (goalIcon != null)
                     SetStretch(goalIcon, new Vector2(0.25f, 0.36f), new Vector2(0.75f, 0.98f));
@@ -150,7 +156,9 @@ public sealed class StageProgressView : MonoBehaviour
             icon.sprite = _teamPositionSprite;
             icon.preserveAspect = true;
             icon.color = new Color(1f, 0.78f, 0.04f);
-            SetStretch(icon.rectTransform, new Vector2(0.18f, 0.31f), new Vector2(0.82f, 0.98f));
+            // ！とポインターを同じ中心線に固定する。子の伸縮率による位置ずれを避ける。
+            SetFixedRect(icon.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(44f, 58f), new Vector2(0f, 26f));
         }
     }
 
@@ -160,10 +168,10 @@ public sealed class StageProgressView : MonoBehaviour
 
         // 近接時は化け物だけを下段に移し、位置のX座標は進行率と一致させる。
         bool overlaps = Mathf.Abs(teamRatio - enemyRatio) * _track.rect.width < 86f;
-        float iconHeight = overlaps ? 58f : 74f;
+        float iconHeight = overlaps ? 48f : 74f;
         SetFixedRect(_enemyMarker, new Vector2(enemyRatio, overlaps ? 0f : 1f),
             new Vector2(0.5f, overlaps ? 1f : 0f), new Vector2(156f, iconHeight),
-            new Vector2(0f, overlaps ? -4f : 4f));
+            new Vector2(0f, overlaps ? -MarkerGap : MarkerGap));
 
         if (_enemyIcon != null)
         {
@@ -174,7 +182,8 @@ public sealed class StageProgressView : MonoBehaviour
         if (_enemyText == null) return;
         // ゴール付近では距離の文字だけを左へ寄せ、ゴール残距離との重なりを避ける。
         float offsetX = Mathf.Min(0f, (1f - enemyRatio) * _track.rect.width - 74f);
-        float offsetY = overlaps ? -2f : -_track.rect.height - 7f;
+        // 上段・下段ともにバーやアイコンと文字を離して表示する。
+        float offsetY = overlaps ? -4f : -_track.rect.height - MarkerGap - 7f;
         SetFixedRect(_enemyText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f),
             new Vector2(150f, 30f), new Vector2(offsetX, offsetY));
     }
