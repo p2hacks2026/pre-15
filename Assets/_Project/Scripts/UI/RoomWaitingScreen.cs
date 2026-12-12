@@ -290,6 +290,11 @@ public sealed class RoomWaitingScreen : MonoBehaviour
                 }
             }
         }
+        // CanvasGroupで隠す場合はOnDisableが呼ばれないため、測定の中断を明示する。
+        VoiceCalibrationPanel calibration = _calibrationPanel != null
+            ? _calibrationPanel.GetComponent<VoiceCalibrationPanel>()
+            : (_personalPanel != null ? _personalPanel.GetComponentInChildren<VoiceCalibrationPanel>(true) : null);
+        if (calibration != null) calibration.SetPanelVisible(_personalOpen);
         UpdateModalInput();
     }
 
