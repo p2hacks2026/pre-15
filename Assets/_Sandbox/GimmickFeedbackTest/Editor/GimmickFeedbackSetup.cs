@@ -9,7 +9,7 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
-/// <summary>#156 専用。人がUnityで実行する一時ツール。本番シーン・HUDは保存しない。</summary>
+/// <summary>#156 専用。人がUnityで実行する一時ツール。承認された本番カメラとギミック演出だけを適用する。</summary>
 public static class GimmickFeedbackSetup
 {
     private const string SourceScene = "Assets/_Project/Scenes/EscapeStage.unity";
@@ -22,6 +22,9 @@ public static class GimmickFeedbackSetup
     private const string MaterialName = "M_GimmickParticle.mat";
     private const string FlashTextureName = "T_GimmickFlash.png";
     private const string PanelFlashTextureName = "T_GimmickPanelFlash.png";
+    private const float CameraFov = 50f;
+    private const float CameraHorizontalPosition = 0.68f;
+    private const float CameraLookHeightOffset = 3.4f;
     private static readonly string[] EffectNames =
     {
         "VFX_GimmickProgress.prefab", "VFX_GimmickProgressLost.prefab",
@@ -95,16 +98,16 @@ public static class GimmickFeedbackSetup
     [MenuItem(Menu + "3 Apply to Production")]
     private static void ApplyToProduction() => Run(() =>
     {
-        // #234との競合を防ぐため、EscapeStageは参照先の取得にのみ使う。
+        // 本番シーンを開くが、他のシーン・HUDのPrefabアセットは保存しない。
         Scene scene = SceneManager.GetSceneByPath(SourceScene);
         bool openedHere = !scene.IsValid() || !scene.isLoaded;
         if (!openedHere)
-            Require(!scene.isDirty, "本番シーンに未保存の変更があります。別担当の作業を保存・上書きしないでください");
+            Require(!scene.isDirty, "本番シーンに未保存の変更があります。保存または取り消してから再実行してください");
         if (openedHere) scene = EditorSceneManager.OpenScene(SourceScene, OpenSceneMode.Additive);
-        HashSet<string> paths;
         try
         {
-            paths = CollectSpawnPrefabs(scene, StagePrefabs);
+            Require(scene.path == SourceScene && !scene.isDirty, "本番シーンが変更済みです。適用を中止しました");
+            var paths = CollectSpawnPrefabs(scene, StagePrefabs);
             foreach (Gimmick gimmick in Components<Gimmick>(scene))
             {
                 Gimmick source = PrefabUtility.GetCorrespondingObjectFromSource(gimmick);
@@ -113,37 +116,80 @@ public static class GimmickFeedbackSetup
                 ValidatePrefab(path, StagePrefabs);
                 paths.Add(path);
             }
+
+            // 素材作成の前に対象と設定を検証する。
+            SideViewCamera sideView = GetSideViewCamera(scene);
+            var cameraSetting = new SerializedObject(sideView);
+            Property(cameraSetting, "_horizontalPosition");
+            Property(cameraSetting, "_lookHeightOffset");
+            CheckSandboxDependencies(SourceScene);
+            foreach (string path in paths) CheckSandboxDependencies(path);
+
+            if (!EditorUtility.DisplayDialog("#156 本番適用",
+                "検証済みのVFXと対象ギミックPrefab " + paths.Count +
+                " 件に演出を設定します。\nEscapeStage.unityのカメラのみ調整します。" +
+                "\nFOV: 50 / Look Height Offset: 3.4 / Horizontal Position: 0.68" +
+                "\nHUD.prefab・開始演出・通信設定は変更しません。#234より先に適用することを確認してください。",
+                "適用する", "キャンセル")) return;
+
+            GameObject[] effects = CopyVerifiedVfx();
+            int changed = ApplyPrefabSet(paths, effects);
+            foreach (string path in paths) CheckSandboxDependencies(path);
+            Require(!scene.isDirty, "カメラ適用前に本番シーンの別の変更を検出しました。保存せず確認してください");
+
+            ApplyCameraTuning(scene);
+            EditorSceneManager.MarkSceneDirty(scene);
+            Require(EditorSceneManager.SaveScene(scene), "本番シーンの保存に失敗しました");
+            VerifyCameraTuning(sideView);
+            CheckSandboxDependencies(SourceScene);
+            Debug.Log("[#156] 本番適用完了: 対象Prefab " + paths.Count + "、変更 " + changed +
+                "、FOV=" + CameraFov + "、Look Height Offset=" + CameraLookHeightOffset +
+                "、Horizontal Position=" + CameraHorizontalPosition +
+                "。本番シーンのカメラ設定を保存しました。HUD.prefabは変更していません。");
         }
         finally
         {
-            if (openedHere) EditorSceneManager.CloseScene(scene, true);
+            if (openedHere && scene.IsValid() && scene.isLoaded)
+                EditorSceneManager.CloseScene(scene, true);
         }
-
-        if (!EditorUtility.DisplayDialog("#156 本番適用",
-            "検証済みのVFXと対象ギミックPrefab " + paths.Count +
-            " 件に演出を設定します。EscapeStage.unityとHUD.prefabは保存しません。担当者との編集順を確認してください。",
-            "適用する", "キャンセル")) return;
-
-        GameObject[] effects = CopyVerifiedVfx();
-        int changed = ApplyPrefabSet(paths, effects);
-        Debug.Log("[#156] 本番適用完了: 対象Prefab " + paths.Count + "、変更 " + changed +
-            "。本番シーン・HUDは未保存です。再生して確認してください。");
     });
+
+    private static SideViewCamera GetSideViewCamera(Scene scene)
+    {
+        var cameras = Components<SideViewCamera>(scene);
+        Require(cameras.Length == 1, "横視点カメラが一意に見つかりません");
+        Require(cameras[0].GetComponent<Camera>() != null, "横視点カメラにCameraがありません");
+        return cameras[0];
+    }
+
+    private static void ApplyCameraTuning(Scene scene)
+    {
+        SideViewCamera sideView = GetSideViewCamera(scene);
+        Camera camera = sideView.GetComponent<Camera>();
+        camera.fieldOfView = CameraFov;
+        PrefabUtility.RecordPrefabInstancePropertyModifications(camera);
+
+        var setting = new SerializedObject(sideView);
+        Property(setting, "_horizontalPosition").floatValue = CameraHorizontalPosition;
+        Property(setting, "_lookHeightOffset").floatValue = CameraLookHeightOffset;
+        setting.ApplyModifiedPropertiesWithoutUndo();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(sideView);
+        VerifyCameraTuning(sideView);
+    }
+
+    private static void VerifyCameraTuning(SideViewCamera sideView)
+    {
+        var setting = new SerializedObject(sideView);
+        Require(Mathf.Approximately(sideView.GetComponent<Camera>().fieldOfView, CameraFov) &&
+            Mathf.Approximately(Property(setting, "_horizontalPosition").floatValue, CameraHorizontalPosition) &&
+            Mathf.Approximately(Property(setting, "_lookHeightOffset").floatValue, CameraLookHeightOffset),
+            "カメラ設定が一致しません");
+    }
 
     private static void ApplySandboxTuning(Scene scene)
     {
-        // 本番のシーン・HUDは変更せず、検証シーン内のインスタンスだけに設定する。
-        var cameras = Components<SideViewCamera>(scene);
-        Require(cameras.Length == 1, "横視点カメラが一意に見つかりません");
-        var camera = cameras[0].GetComponent<Camera>();
-        Require(camera != null, "横視点カメラにCameraがありません");
-        camera.fieldOfView = 50f;
-        PrefabUtility.RecordPrefabInstancePropertyModifications(camera);
-        var cameraSetting = new SerializedObject(cameras[0]);
-        Property(cameraSetting, "_horizontalPosition").floatValue = 0.68f;
-        Property(cameraSetting, "_lookHeightOffset").floatValue = 3.4f;
-        cameraSetting.ApplyModifiedPropertiesWithoutUndo();
-        PrefabUtility.RecordPrefabInstancePropertyModifications(cameras[0]);
+        // Sandboxと本番のカメラ設定を同じ値にする。
+        ApplyCameraTuning(scene);
 
         foreach (var view in Components<GimmickPanelView>(scene))
         {
