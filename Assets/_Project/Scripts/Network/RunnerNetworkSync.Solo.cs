@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Text.RegularExpressions;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -51,8 +52,24 @@ public sealed partial class RunnerNetworkSync
         return Enum.IsDefined(typeof(SoloPlacementMode), value) ? (SoloPlacementMode)value : SoloPlacementMode.Random;
     }
 
-    public static string[] LoadSoloPlacementKeys() =>
-        UnityEditor.EditorPrefs.GetString(PlacementKeysKey, "").Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+    public static string[] LoadSoloPlacementKeys()
+    {
+        string[] keys = UnityEditor.EditorPrefs.GetString(PlacementKeysKey, "")
+            .Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        // 旧名称で保存した候補も、同じGUID・ローカルIDで引き続き選択できる。
+        for (int i = 0; i < keys.Length; i++)
+        {
+            int separator = keys[i].LastIndexOf(':');
+            if (separator < 0) continue;
+            string name = Uri.UnescapeDataString(keys[i].Substring(separator + 1));
+            keys[i] = keys[i].Substring(0, separator + 1) +
+                Uri.EscapeDataString(NormalizeSoloPlacementName(name));
+        }
+        return keys;
+    }
+
+    private static string NormalizeSoloPlacementName(string name) =>
+        Regex.Replace(name ?? "", @"^Gimmick_Laser_224_(?:[0-9]{2}|K[0-9]{2})_", "Gimmick_Laser_");
 
     // 候補の並び替えで別のギミックを選ばないよう、PrefabのGUID・ローカルID・候補名で保存する。
     public static string GetSoloPlacementKey(GimmickSpawnEntry entry)
@@ -60,7 +77,7 @@ public sealed partial class RunnerNetworkSync
         if (entry == null || entry.Prefab == null ||
             !UnityEditor.AssetDatabase.TryGetGUIDAndLocalFileIdentifier(entry.Prefab, out string guid, out long localId))
             return "";
-        return guid + ":" + localId + ":" + Uri.EscapeDataString(entry.Name ?? "");
+        return guid + ":" + localId + ":" + Uri.EscapeDataString(NormalizeSoloPlacementName(entry.Name));
     }
 
     public bool TrySetSoloPlacement(SoloPlacementMode mode, IReadOnlyList<int> entryIndices)

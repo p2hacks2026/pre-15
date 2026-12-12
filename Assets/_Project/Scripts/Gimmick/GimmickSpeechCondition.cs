@@ -46,30 +46,49 @@ public class GimmickSpeechCondition : GimmickConditionNode
     internal bool MatchesSpeakerAndWord(in GimmickContext context, GimmickEvaluationContext shared, out string reason)
     {
         reason = null;
-        if (context.Speaker == null) { reason = "話者が不明です"; return false; }
+        if (context.Speaker == null)
+        {
+            reason = "話者が不明です";
+            return false;
+        }
         if (GimmickText.Normalize(Word).Length > 0 &&
             GimmickText.Normalize(context.Text) != GimmickText.Normalize(Word))
-        { reason = "言葉が違います"; return false; }
+        {
+            reason = "言葉が違います";
+            return false;
+        }
 
         RunnerIdentity identity = context.LeaderSwitch != null ? context.LeaderSwitch.GetIdentity(context.Speaker) : null;
         if (_speakerMode == SpeakerMode.Color && (identity == null || !SameColor(identity.Color, _requiredColor)))
-        { reason = "担当色が違います"; return false; }
+        {
+            reason = "担当色が違います";
+            return false;
+        }
         if (_speakerMode == SpeakerMode.CallWord && (identity == null ||
             (GimmickText.Normalize(identity.CallWord) != GimmickText.Normalize(SpeakerKey) &&
              GimmickText.Normalize(identity.PlayerName) != GimmickText.Normalize(SpeakerKey))))
-        { reason = "担当者が違います"; return false; }
+        {
+            reason = "担当者が違います";
+            return false;
+        }
         if (_speakerMode == SpeakerMode.Role || _speakerMode == SpeakerMode.ExceptRole)
         {
             if (shared == null || !shared.IsRoleReady(SpeakerKey) ||
                 (_speakerMode == SpeakerMode.Role ? !shared.HasRole(SpeakerKey, context.Speaker) :
                     shared.HasRole(SpeakerKey, context.Speaker)))
-            { reason = "担当する役割が違います"; return false; }
+            {
+                reason = "担当する役割が違います";
+                return false;
+            }
         }
 
         RunnerMember leader = context.LeaderSwitch != null ? context.LeaderSwitch.Leader : null;
         if (_position != PositionMode.Any && (leader == null ||
             (_position == PositionMode.Leader ? leader != context.Speaker : leader == context.Speaker)))
-        { reason = "列の位置が違います"; return false; }
+        {
+            reason = "列の位置が違います";
+            return false;
+        }
 
         return true;
     }
@@ -80,7 +99,10 @@ public class GimmickSpeechCondition : GimmickConditionNode
         float percent = context.Passion * 100f;
         bool isLoud = percent >= context.LoudThresholdPercent;
         if ((_volume == VolumeRequirement.Loud && !isLoud) || (_volume == VolumeRequirement.Normal && isLoud))
-        { reason = VolumeMismatchReason; return false; }
+        {
+            reason = VolumeMismatchReason;
+            return false;
+        }
         return true;
     }
 
@@ -95,10 +117,16 @@ public class GimmickSpeechCondition : GimmickConditionNode
         if (!Enum.IsDefined(typeof(SpeakerMode), _speakerMode) ||
             !Enum.IsDefined(typeof(PositionMode), _position) ||
             !Enum.IsDefined(typeof(VolumeRequirement), _volume))
-        { error = "発話条件の種類が不正です"; return false; }
+        {
+            error = "発話条件の種類が不正です";
+            return false;
+        }
         if ((_speakerMode == SpeakerMode.CallWord || _speakerMode == SpeakerMode.Role ||
              _speakerMode == SpeakerMode.ExceptRole) && string.IsNullOrWhiteSpace(SpeakerKey))
-        { error = "担当者の指定が空です"; return false; }
+        {
+            error = "担当者の指定が空です";
+            return false;
+        }
         return true;
     }
 }

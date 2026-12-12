@@ -619,7 +619,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7988694326097840098}
   m_Layer: 0
-  m_Name: UI206GaugeOutline
+  m_Name: GaugeOutline
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -732,7 +732,7 @@ GameObject:
   - component: {fileID: 2195333058669822944}
   - component: {fileID: 4879861144921072697}
   m_Layer: 0
-  m_Name: UI206SettingsFooter
+  m_Name: SettingsFooter
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -807,7 +807,7 @@ GameObject:
   - component: {fileID: 9010655608368826956}
   - component: {fileID: 2253152139875207587}
   m_Layer: 0
-  m_Name: UI206TitleLine
+  m_Name: TitleLine
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -933,7 +933,7 @@ GameObject:
   - component: {fileID: 7966742713004740034}
   - component: {fileID: 8079823274380599673}
   m_Layer: 0
-  m_Name: UI206OuterMatte
+  m_Name: OuterMatte
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1098,7 +1098,7 @@ GameObject:
   - component: {fileID: 2095891534200728938}
   - component: {fileID: 1182235246170159500}
   m_Layer: 0
-  m_Name: UI206MicHelp
+  m_Name: MicHelp
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1233,7 +1233,7 @@ GameObject:
   m_Component:
   - component: {fileID: 8959048003640698683}
   m_Layer: 0
-  m_Name: UI206ButtonArt
+  m_Name: ButtonArt
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2034,7 +2034,7 @@ GameObject:
   m_Component:
   - component: {fileID: 5608589038877038765}
   m_Layer: 0
-  m_Name: UI206HandleArt
+  m_Name: HandleArt
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2209,7 +2209,7 @@ GameObject:
   - component: {fileID: 1579625261717703319}
   - component: {fileID: 7796819333738931393}
   m_Layer: 0
-  m_Name: UI206MicValue
+  m_Name: MicValue
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2346,7 +2346,7 @@ GameObject:
   - component: {fileID: 7086970609837979886}
   - component: {fileID: 3795424054222147826}
   m_Layer: 0
-  m_Name: UI206SoundHeading
+  m_Name: SoundHeading
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2483,7 +2483,7 @@ GameObject:
   - component: {fileID: 4391985935989214993}
   - component: {fileID: 8898565123837982759}
   m_Layer: 0
-  m_Name: UI206MicHeading
+  m_Name: MicHeading
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2695,7 +2695,7 @@ GameObject:
   - component: {fileID: 1355621033960549219}
   - component: {fileID: 350396939411337038}
   m_Layer: 0
-  m_Name: UI206ThresholdValue
+  m_Name: ThresholdValue
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2973,7 +2973,7 @@ GameObject:
   - component: {fileID: 1447455005111140229}
   - component: {fileID: 4130015056133870320}
   m_Layer: 0
-  m_Name: UI206MicHeadingLine
+  m_Name: MicHeadingLine
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3659,7 +3659,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6457756737039316383}
   m_Layer: 0
-  m_Name: UI206HandleArt
+  m_Name: HandleArt
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3696,7 +3696,7 @@ GameObject:
   - component: {fileID: 1772011659723128240}
   - component: {fileID: 6907372443525113168}
   m_Layer: 0
-  m_Name: UI206MicStatus
+  m_Name: MicStatus
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3865,7 +3865,7 @@ GameObject:
   - component: {fileID: 6568378439112697411}
   - component: {fileID: 3111596237059294066}
   m_Layer: 0
-  m_Name: UI206SoundHeadingLine
+  m_Name: SoundHeadingLine
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4077,7 +4077,7 @@ GameObject:
   - component: {fileID: 6471352113427670805}
   - component: {fileID: 5097319939447164189}
   m_Layer: 0
-  m_Name: UI206ThresholdHelp
+  m_Name: ThresholdHelp
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4214,7 +4214,7 @@ GameObject:
   - component: {fileID: 8951693768238345511}
   - component: {fileID: 5352955388856508882}
   m_Layer: 0
-  m_Name: UI206VolumeValue
+  m_Name: VolumeValue
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

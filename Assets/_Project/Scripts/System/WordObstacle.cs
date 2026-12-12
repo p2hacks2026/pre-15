@@ -194,7 +194,7 @@ public class WordObstacle : MonoBehaviour
             return false;
         }
 
-        if (Normalize(word) != Normalize(_word))
+        if (SpeechText.Normalize(word) != SpeechText.Normalize(_word))
         {
             Debug.Log("[障害物] 開きません: 言葉が違います(「" + word + "」)");
             return false;
@@ -240,26 +240,5 @@ public class WordObstacle : MonoBehaviour
         return Mathf.Abs(a.r - b.r) < ColorTolerance
             && Mathf.Abs(a.g - b.g) < ColorTolerance
             && Mathf.Abs(a.b - b.b) < ColorTolerance;
-    }
-
-    private static string Normalize(string word)
-    {
-        if (string.IsNullOrEmpty(word))
-        {
-            return "";
-        }
-
-        var builder = new System.Text.StringBuilder(word.Length);
-        foreach (char c in word)
-        {
-            if (char.IsWhiteSpace(c) || c == '！' || c == '!')
-            {
-                continue;
-            }
-
-            builder.Append(c);
-        }
-
-        return builder.ToString();
     }
 }

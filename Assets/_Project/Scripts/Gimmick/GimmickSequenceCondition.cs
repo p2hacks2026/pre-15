@@ -23,10 +23,16 @@ public sealed class GimmickSequenceCondition : GimmickConditionGroup
     {
         if (!base.Validate(out error)) return false;
         if (Children.Count < 2)
-        { error = "順序条件には子条件が2個以上必要です"; return false; }
+        {
+            error = "順序条件には子条件が2個以上必要です";
+            return false;
+        }
         if (float.IsNaN(_maxInputIntervalSeconds) || float.IsInfinity(_maxInputIntervalSeconds) ||
             _maxInputIntervalSeconds < 0f)
-        { error = "最大発話間隔が不正です"; return false; }
+        {
+            error = "最大発話間隔が不正です";
+            return false;
+        }
         error = null;
         return true;
     }

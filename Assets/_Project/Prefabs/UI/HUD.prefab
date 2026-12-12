@@ -3712,9 +3712,13 @@ MonoBehaviour:
   _maxColor: {r: 0.7490196, g: 0.121568635, b: 0.121568635, a: 0.8235294}
   _pulseRate: 1.6
   _fadeSpeed: 2
+  _noticeClip: {fileID: 0}
+  _noticeVolume: 0.18
   _approachClip: {fileID: 0}
+  _approachVolume: 0.6
   _heartbeatClip: {fileID: 0}
-  _volume: 0.6
+  _heartbeatStartTime: 10
+  _heartbeatVolume: 0.65
 --- !u!1 &2528855472249732275
 GameObject:
   m_ObjectHideFlags: 0
@@ -4061,7 +4065,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2898423837448730935}
   m_Layer: 0
-  m_Name: UI206GimmickPanel
+  m_Name: GimmickPanel
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8226,7 +8230,7 @@ GameObject:
   - component: {fileID: 3708417706481939823}
   - component: {fileID: 2021183246130581639}
   m_Layer: 0
-  m_Name: UI206GimmickSafeArea
+  m_Name: GimmickSafeArea
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -11599,7 +11603,7 @@ GameObject:
   - component: {fileID: 2375126172332105956}
   - component: {fileID: 9029122817552083449}
   m_Layer: 0
-  m_Name: UI206Gameplay
+  m_Name: Gameplay
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
