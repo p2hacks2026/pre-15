@@ -6118,10 +6118,6 @@ PrefabInstance:
       propertyPath: m_AnchorMin.y
       value: 0.039999984
       objectReference: {fileID: 0}
-    - target: {fileID: 3273661305187668989, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
-      propertyPath: m_Enabled
-      value: 1
-      objectReference: {fileID: 0}
     - target: {fileID: 4349725801403952187, guid: 91974576c2c19d74bbd482a784bceb79, type: 3}
       propertyPath: m_AdditionalShaderChannelsFlag
       value: 25
