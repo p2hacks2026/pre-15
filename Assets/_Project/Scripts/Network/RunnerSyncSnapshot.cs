@@ -8,9 +8,9 @@ using UnityEngine;
 /// <summary>列の全状態。配列の順序が先頭からの並び順を表す。</summary>
 public sealed class RunnerSyncSnapshot
 {
-    private const byte FormatVersion = 10;
-    // 最大32条件に残り時間が付く場合も、4人分の名前と合わせて収まる。
-    public const int BufferSize = 1200;
+    private const byte FormatVersion = 12;
+    // 最大32条件の残り時間・回数色と4人分の名前を収容する。
+    public const int BufferSize = 1400;
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
     public struct Member
@@ -20,6 +20,7 @@ public sealed class RunnerSyncSnapshot
         public Color Color;
         public FixedString64Bytes PlayerName;
         public FixedString64Bytes CallWord;
+        public byte RunMotion;
     }
 
     public GameRuleSettings RuleSettings { get; }
@@ -84,11 +85,13 @@ public sealed class RunnerSyncSnapshot
             writer.WriteValueSafe((byte)progress.NodeId);
             writer.WriteValueSafe((ushort)progress.Current);
             writer.WriteValueSafe((byte)((progress.IsActive ? 1 : 0) | (progress.IsComplete ? 2 : 0) |
-                (progress.HasTiming ? 4 : 0) | (progress.IsAccepting ? 8 : 0) | (progress.IsInitialWait ? 16 : 0)));
+                (progress.HasTiming ? 4 : 0) | (progress.IsAccepting ? 8 : 0) | (progress.IsInitialWait ? 16 : 0) |
+                (progress.CountColors != 0 ? 32 : 0)));
             writer.WriteValueSafe(progress.Elapsed);
             writer.WriteValueSafe((byte)progress.SpeakerCount);
             writer.WriteValueSafe((byte)progress.SpokenMask);
             if (progress.HasTiming) writer.WriteValueSafe(progress.TimingRemaining);
+            if (progress.CountColors != 0) writer.WriteValueSafe(progress.CountColors);
         }
         writer.WriteValueSafe(RoundId);
         writer.WriteValueSafe((byte)GamePhase);
@@ -109,6 +112,7 @@ public sealed class RunnerSyncSnapshot
             writer.WriteValueSafe(member.Color.a);
             WriteString(ref writer, member.PlayerName);
             WriteString(ref writer, member.CallWord);
+            writer.WriteValueSafe(member.RunMotion);
         }
     }
 
@@ -156,14 +160,17 @@ public sealed class RunnerSyncSnapshot
                 bool isInitialWait = (flags & 16) != 0;
                 float timingRemaining = 0f;
                 if (hasTiming) reader.ReadValueSafe(out timingRemaining);
-                if (progressId > 63 || nodeId >= GimmickNodeProgress.MaxNodes || flags > 31 || (flags & 3) == 3 ||
+                uint countColors = 0;
+                if ((flags & 32) != 0) reader.ReadValueSafe(out countColors);
+                if (progressId > 63 || nodeId >= GimmickNodeProgress.MaxNodes || flags > 63 || (flags & 3) == 3 ||
                     (!hasTiming && (isAccepting || isInitialWait)) || (isAccepting && isInitialWait) ||
                     !IsFinite(timingRemaining) || timingRemaining < 0f ||
                     !IsFinite(elapsed) || elapsed < 0f || speakers > capacity ||
                     (spokenMask >> capacity) != 0 || BitCount(spokenMask) > speakers ||
+                    !GimmickNodeProgress.ValidateCountColors(countColors, current, capacity) ||
                     !progressIds.Add((progressId, nodeId))) return false;
                 var item = new GimmickNodeProgress(nodeId, current, (flags & 1) != 0, (flags & 2) != 0, elapsed, speakers, spokenMask,
-                    hasTiming, isAccepting, isInitialWait, timingRemaining);
+                    hasTiming, isAccepting, isInitialWait, timingRemaining, countColors);
                 if (!item.HasProgress) return false;
                 progress.Add((progressId, item));
                 // 突破済みの進捗は最終結果として受理する。ただしルート成立が必須。
@@ -220,13 +227,14 @@ public sealed class RunnerSyncSnapshot
                 reader.ReadValueSafe(out float a);
                 if (!TryReadString(ref reader, out FixedString64Bytes name) ||
                     !TryReadString(ref reader, out FixedString64Bytes word)) return false;
-                if (joinNumber < 1 || !ids.Add(clientId) || !numbers.Add(joinNumber) ||
+                reader.ReadValueSafe(out byte runMotion);
+                if (runMotion >= UserSettingsStore.RunMotionCount || joinNumber < 1 || !ids.Add(clientId) || !numbers.Add(joinNumber) ||
                     !IsColorChannel(r) || !IsColorChannel(g) || !IsColorChannel(b) || !IsColorChannel(a) ||
                     name.Length == 0 || word.Length == 0 || !names.Add(name.ToString()) || !words.Add(word.ToString())) return false;
                 members[i] = new Member
                 {
                     ClientId = clientId, JoinNumber = joinNumber,
-                    Color = new Color(r, g, b, a), PlayerName = name, CallWord = word
+                    Color = new Color(r, g, b, a), PlayerName = name, CallWord = word, RunMotion = runMotion
                 };
             }
             if (!ids.Contains(NetworkManager.ServerClientId) || reader.Position != reader.Length) return false;

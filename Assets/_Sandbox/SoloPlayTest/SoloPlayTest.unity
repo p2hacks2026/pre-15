@@ -509,8 +509,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SideViewCamera
   _train: {fileID: 409158921}
   _offset: {x: 0, y: 3.5, z: -12}
-  _lookHeightOffset: 2
-  _horizontalPosition: 0.6
+  _lookHeightOffset: 3.4
+  _horizontalPosition: 0.68
   _network: {fileID: 0}
   _smallShakeAmplitude: 0.04
   _mediumShakeAmplitude: 0.08
@@ -560,7 +560,7 @@ Camera:
     height: 1
   near clip plane: 0.3
   far clip plane: 1000
-  field of view: 55
+  field of view: 50
   orthographic: 0
   orthographic size: 5
   m_Depth: -1
@@ -674,8 +674,8 @@ RectTransform:
   - {fileID: 705013563}
   m_Father: {fileID: 708391290}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.065, y: 0.575}
-  m_AnchorMax: {x: 0.935, y: 0.82}
+  m_AnchorMin: {x: 0.065, y: 0.615}
+  m_AnchorMax: {x: 0.935, y: 0.83}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0, y: 0}
@@ -3898,8 +3898,8 @@ RectTransform:
   - {fileID: 45764499}
   m_Father: {fileID: 708391290}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.065, y: 0.16499999}
-  m_AnchorMax: {x: 0.935, y: 0.54499996}
+  m_AnchorMin: {x: 0.065, y: 0.325}
+  m_AnchorMax: {x: 0.935, y: 0.595}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 1, y: 0}

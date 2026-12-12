@@ -25,7 +25,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     private int _latencySendSession;
     private int _latencyJudgeSession;
 
-    private const string SnapshotMessage = "RunnerSync.Snapshot.v4";
+    private const string SnapshotMessage = "RunnerSync.Snapshot.v5";
     private readonly GameRuleSettingsStore _ruleSettings = new GameRuleSettingsStore();
     private const string VoiceMessage = "RunnerSync.Voice.v2";
     private const string PresentationMessage = "RunnerSync.GimmickPresentation.v1";
@@ -49,7 +49,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         (_pendingDefaultNames.Count == 0 && _pendingNameChecks.Count == 0 && _members.Values.All(member =>
             SpeechVocabularyRegistry.IsPlayerName(member.PlayerName.ToString())));
 
-    private const string ReadyMessage = "RunnerSync.Ready.v3";
+    private const string ReadyMessage = "RunnerSync.Ready.v4";
     private const string PlacementMessage = "RunnerSync.Placement.v2";
     private const string PlacementAckMessage = "RunnerSync.PlacementAck.v2";
     private const float PlacementTimeout = 30f;
@@ -111,6 +111,29 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     {
         if (!CanEditRuleSettings || !_ruleSettings.TryUpdate(settings)) return false;
         _hasPendingSnapshot = true;
+        return true;
+    }
+
+    /// <summary>個人設定の操作はロビーで本人の同期が完了している場合に限る。</summary>
+    public bool CanEditRunMotion => _hasConnection && !_isStarted && !_isStarting && !_isEnding &&
+        _members.TryGetValue(LocalClientId, out var member) &&
+        (IsHost || (HasSnapshot && member.RunMotion == UserSettingsStore.LoadRunMotion()));
+
+    public int LocalRunMotion => IsHost && _members.TryGetValue(LocalClientId, out var member)
+        ? member.RunMotion : UserSettingsStore.LoadRunMotion();
+
+    public bool TrySetLocalRunMotion(int index)
+    {
+        if (!CanEditRunMotion || index < 0 || index >= UserSettingsStore.RunMotionCount) return false;
+        if (IsHost)
+        {
+            if (!TryApplyRunMotion(LocalClientId, index)) return false;
+            // ソロの擬似参加者は端末本人の設定を上書きしない。
+            if (LocalClientId == NetworkManager.ServerClientId) UserSettingsStore.SaveRunMotion(index);
+            return true;
+        }
+        if (!SendLocalRunMotion(index)) return false;
+        UserSettingsStore.SaveRunMotion(index);
         return true;
     }
 
@@ -258,14 +281,13 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         }
         else
         {
-            if (!HasSnapshot && _messageManager != null && Time.unscaledTime >= _nextReadyTime)
+            if (!_isStarted && !_isStarting && !_isEnding && _messageManager != null &&
+                Time.unscaledTime >= _nextReadyTime)
             {
-                // ホストの受信ハンドラーが登録されるまで再試行する。
-                using (var writer = new FastBufferWriter(1, Allocator.Temp))
-                {
-                    writer.WriteValueSafe((byte)1);
-                    _messageManager.SendNamedMessage(ReadyMessage, NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
-                }
+                int desired = UserSettingsStore.LoadRunMotion();
+                // 初回参加時と選択番号が反映されるまで、同じ値を再送する。
+                if (!HasSnapshot || (_members.TryGetValue(LocalClientId, out var local) && local.RunMotion != desired))
+                    SendLocalRunMotion(desired);
                 _nextReadyTime = Time.unscaledTime + ReadyInterval;
             }
             SendPlacementAckWhenReady();
@@ -666,11 +688,40 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     {
         if (!IsHost || senderId == NetworkManager.ServerClientId || !_members.ContainsKey(senderId) ||
             !_networkManager.ConnectedClientsIds.Contains(senderId)) return;
-        if (!reader.TryBeginRead(1)) return;
+        if (!reader.TryBeginRead(2)) return;
         reader.ReadValueSafe(out byte version);
-        if (version != 1 || reader.Position != reader.Length) return;
-        _readyClients.Add(senderId);
+        reader.ReadValueSafe(out byte index);
+        if (version != 2 || reader.Position != reader.Length || !TryApplyRunMotion(senderId, index)) return;
+        if (_readyClients.Add(senderId)) _hasPendingSnapshot = true;
+    }
+
+    // 既存の参加準備メッセージに選択番号を載せる。送信者IDはホスト側で確定する。
+    private bool SendLocalRunMotion(int index)
+    {
+        if (IsHost || !_hasConnection || _messageManager == null ||
+            index < 0 || index >= UserSettingsStore.RunMotionCount) return false;
+        using (var writer = new FastBufferWriter(2, Allocator.Temp))
+        {
+            writer.WriteValueSafe((byte)2);
+            writer.WriteValueSafe((byte)index);
+            _messageManager.SendNamedMessage(ReadyMessage, NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
+        }
+        _nextReadyTime = Time.unscaledTime + ReadyInterval;
+        return true;
+    }
+
+    private bool TryApplyRunMotion(ulong clientId, int index)
+    {
+        if (!IsHost || _isStarted || _isStarting || _isEnding ||
+            index < 0 || index >= UserSettingsStore.RunMotionCount ||
+            !_members.TryGetValue(clientId, out var data)) return false;
+        if (data.RunMotion == index) return true;
+        data.RunMotion = (byte)index;
+        _members[clientId] = data;
+        if (TryGetMember(clientId, out RunnerMember member))
+            member.GetComponent<RunnerAnimation>()?.SetRunMotion(index);
         _hasPendingSnapshot = true;
+        return true;
     }
 
     public bool TryGetMember(ulong clientId, out RunnerMember member) =>
@@ -942,7 +993,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         var data = new RunnerSyncSnapshot.Member
         {
             ClientId = clientId, JoinNumber = joinNumber, Color = color,
-            PlayerName = new FixedString64Bytes(_voiceSync != null ? $"未登録{joinNumber}" : $"プレイヤー{joinNumber}"), CallWord = new FixedString64Bytes(callWord)
+            PlayerName = new FixedString64Bytes(_voiceSync != null ? $"未登録{joinNumber}" : $"プレイヤー{joinNumber}"), CallWord = new FixedString64Bytes(callWord),
+            RunMotion = (byte)(clientId == NetworkManager.ServerClientId ? UserSettingsStore.LoadRunMotion() : 0)
         };
         _members.Add(clientId, data);
         _colorSlots.Add(clientId, colorSlot);
@@ -963,6 +1015,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         identity.Assign(data.Color, data.CallWord.ToString());
         member.gameObject.name = identity.PlayerName;
         _localMembers.Add(data.ClientId, member);
+        member.GetComponent<RunnerAnimation>()?.SetRunMotion(data.RunMotion);
         // 自分のキャラクターにだけ頭上の△マークを付ける。
         if (data.ClientId == LocalClientId) LocalPlayerMarker.Attach(member);
     }
@@ -1200,7 +1253,14 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
                 identity.SetPlayerName(data.PlayerName.ToString());
                 identity.Assign(data.Color, data.CallWord.ToString());
                 identity.gameObject.name = identity.PlayerName;
+                if (previous.RunMotion != data.RunMotion)
+                    _localMembers[data.ClientId].GetComponent<RunnerAnimation>()?.SetRunMotion(data.RunMotion);
                 changed = true;
+            }
+            else if (previous.RunMotion != data.RunMotion)
+            {
+                _members[data.ClientId] = data;
+                _localMembers[data.ClientId].GetComponent<RunnerAnimation>()?.SetRunMotion(data.RunMotion);
             }
         }
         var joined = snapshot.Members.OrderBy(member => member.JoinNumber).Select(member => _localMembers[member.ClientId]).ToList();

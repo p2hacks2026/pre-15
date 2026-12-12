@@ -51,6 +51,22 @@ public sealed class GimmickConditionExtras : MonoBehaviour
     private int _tickIndex;
     private IReadOnlyList<GimmickConditionNode> _nodes;
     private IReadOnlyList<GimmickNodeProgress> _progress;
+    private readonly Dictionary<int, bool> _previousChecks = new();
+    private readonly Dictionary<int, int> _checkOffsets = new();
+    private readonly Dictionary<int, float> _checkAnimations = new();
+    private readonly List<int> _finishedChecks = new();
+    private bool _hasRailSnapshot;
+    private bool _railHadReaction;
+    private float _reactionScale = 1.6f;
+    private float _reactionAngle = 30f;
+    private float _reactionSeconds = 0.7f;
+
+    internal void ConfigureReaction(float scale, float angle, float duration)
+    {
+        _reactionScale = scale;
+        _reactionAngle = angle;
+        _reactionSeconds = duration;
+    }
 
     /// <summary>パネルの下側に表示用のUIを作る。文字のフォントは fontSource に合わせる。</summary>
     public static GimmickConditionExtras Create(RectTransform panel, TMP_Text fontSource)
@@ -151,6 +167,14 @@ public sealed class GimmickConditionExtras : MonoBehaviour
 
     public void Hide()
     {
+        if (_railHadReaction && _rail != null && _rail.gameObject.activeInHierarchy)
+            _rail.ForceMeshUpdate();
+        _previousChecks.Clear();
+        _checkOffsets.Clear();
+        _checkAnimations.Clear();
+        _finishedChecks.Clear();
+        _hasRailSnapshot = false;
+        _railHadReaction = false;
         if (_railRoot != null) _railRoot.SetActive(false);
         for (int i = 0; i < MaxRows; i++)
             if (_rows[i].Root != null) _rows[i].Root.SetActive(false);
@@ -224,10 +248,13 @@ public sealed class GimmickConditionExtras : MonoBehaviour
         if (compound)
         {
             _text.Clear();
+            _checkOffsets.Clear();
             _tickIndex = 0;
             AppendRail(_nodes[0], true, describeColor);
             string rail = _text.ToString();
             if (_rail.text != rail) _rail.text = rail;
+            _hasRailSnapshot = true;
+            UpdateRailReaction(now);
         }
 
         _rowCount = 0;
@@ -275,7 +302,7 @@ public sealed class GimmickConditionExtras : MonoBehaviour
         var state = id < _progress.Count ? _progress[id] : default;
         if (node.Children.Count == 0)
         {
-            AppendChip(node, state, describeColor);
+            AppendChip(id, node, state, describeColor);
             return;
         }
         string separator = node is GimmickOrCondition ? "  または  " :
@@ -292,12 +319,22 @@ public sealed class GimmickConditionExtras : MonoBehaviour
         if (wrap) _text.Append(" ]");
     }
 
-    private void AppendChip(GimmickConditionNode node, GimmickNodeProgress state, Func<Color, string> describeColor)
+    private void AppendChip(int id, GimmickConditionNode node, GimmickNodeProgress state, Func<Color, string> describeColor)
     {
         var speech = node as GimmickSpeechCondition;
         bool done = state.IsComplete;
         bool current = !done && IsCurrentLeaf(node);
-        if (done) _text.Append("<alpha=#88>✓ ");
+        _previousChecks.TryGetValue(id, out bool wasDone);
+        _previousChecks[id] = done;
+        if (!done) _checkAnimations.Remove(id);
+        if (done)
+        {
+            _text.Append("<alpha=#88>");
+            _checkOffsets[id] = _text.Length;
+            _text.Append("✓ ");
+            if (_hasRailSnapshot && !wasDone && _reactionSeconds > 0f)
+                _checkAnimations[id] = Time.unscaledTime;
+        }
         else if (current) _text.Append("<b>▶ ");
         else _text.Append("<alpha=#B0>－ ");
         string word = speech != null && speech.Word.Length > 0 ? speech.Word : "発話";
@@ -321,6 +358,42 @@ public sealed class GimmickConditionExtras : MonoBehaviour
         if (!done && node.HasPeopleCondition && _gimmick != null)
             _text.Append(" ").Append(state.SpeakerCount).Append("/").Append(node.RequiredPeople(_gimmick.ParticipantCount)).Append("人");
         _text.Append(current ? "</b>" : "").Append("<alpha=#FF>");
+    }
+
+    // リッチテキストの並び・行間は変えず、対応するチェック記号の頂点だけを動かす。
+    private void UpdateRailReaction(float now)
+    {
+        if (_rail == null || (!_railHadReaction && _checkAnimations.Count == 0)) return;
+        _rail.ForceMeshUpdate();
+        _finishedChecks.Clear();
+        foreach (var pair in _checkAnimations)
+        {
+            float elapsed = now - pair.Value;
+            if (_reactionSeconds <= 0f || elapsed >= _reactionSeconds ||
+                !_checkOffsets.TryGetValue(pair.Key, out int offset))
+            {
+                _finishedChecks.Add(pair.Key);
+                continue;
+            }
+            UiIconReaction.Sample(elapsed / _reactionSeconds, _reactionScale, _reactionAngle,
+                out float factor, out float rotation);
+            var info = _rail.textInfo;
+            for (int i = 0; i < info.characterCount; i++)
+            {
+                var glyph = info.characterInfo[i];
+                if (glyph.index != offset || !glyph.isVisible) continue;
+                var vertices = info.meshInfo[glyph.materialReferenceIndex].vertices;
+                int first = glyph.vertexIndex;
+                Vector3 center = (vertices[first] + vertices[first + 2]) * 0.5f;
+                Quaternion turn = Quaternion.Euler(0f, 0f, rotation);
+                for (int corner = 0; corner < 4; corner++)
+                    vertices[first + corner] = center + turn * ((vertices[first + corner] - center) * factor);
+                break;
+            }
+        }
+        foreach (int id in _finishedChecks) _checkAnimations.Remove(id);
+        _rail.UpdateVertexData(TMP_VertexDataUpdateFlags.Vertices);
+        _railHadReaction = _checkAnimations.Count > 0;
     }
 
     private bool IsMine(GimmickSpeechCondition speech) =>

@@ -198,6 +198,7 @@ GameObject:
   - component: {fileID: 7111244941167476001}
   - component: {fileID: 6837984967527798475}
   - component: {fileID: 3142215916575926621}
+  - component: {fileID: 7558426509298786492}
   m_Layer: 0
   m_Name: Gimmick_Laser_224_48_StopReleaseGo_31
   m_TagString: Untagged
@@ -435,6 +436,64 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GimmickSequenceView
   _label: {fileID: 311398673645236715}
+--- !u!114 &7558426509298786492
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7479215912227731123}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e1f03ab80f53c3544904e700b841aef8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GimmickPresentationEffect
+  _onWaiting:
+    _animator: {fileID: 0}
+    _trigger: 
+    _effectPrefab: {fileID: 0}
+    _effectTarget: {fileID: 0}
+    _soundClip: {fileID: 0}
+    _volume: 1
+    _isSpatial: 0
+    _isLoopSound: 0
+  _onProgressChanged:
+    _animator: {fileID: 0}
+    _trigger: 
+    _effectPrefab: {fileID: 8518514536812013523, guid: 80972370f35e64449876bb4b9b213534, type: 3}
+    _effectTarget: {fileID: 0}
+    _soundClip: {fileID: 0}
+    _volume: 1
+    _isSpatial: 0
+    _isLoopSound: 0
+  _onConditionCompleted:
+    _animator: {fileID: 0}
+    _trigger: 
+    _effectPrefab: {fileID: 9153588622629271969, guid: 50cd4885b64c1e644be7f3d25b3e4f8a, type: 3}
+    _effectTarget: {fileID: 0}
+    _soundClip: {fileID: 0}
+    _volume: 1
+    _isSpatial: 0
+    _isLoopSound: 0
+  _conditionNodeId: -1
+  _onResolved:
+    _animator: {fileID: 0}
+    _trigger: 
+    _effectPrefab: {fileID: 6761817746090363753, guid: 02d401b15df8d27429ddb43511b45c61, type: 3}
+    _effectTarget: {fileID: 0}
+    _soundClip: {fileID: 0}
+    _volume: 1
+    _isSpatial: 0
+    _isLoopSound: 0
+  _onReset:
+    _animator: {fileID: 0}
+    _trigger: 
+    _effectPrefab: {fileID: 0}
+    _effectTarget: {fileID: 0}
+    _soundClip: {fileID: 0}
+    _volume: 1
+    _isSpatial: 0
+    _isLoopSound: 0
 --- !u!1001 &211028267711020276
 PrefabInstance:
   m_ObjectHideFlags: 0
