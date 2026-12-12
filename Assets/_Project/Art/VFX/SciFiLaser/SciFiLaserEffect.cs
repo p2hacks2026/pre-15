@@ -51,6 +51,8 @@ namespace Pre15.Vfx
         private LineRenderer _beam;
         private MeshRenderer _impact;
         private Mesh _impactMesh;
+        private MeshRenderer _impactFlare;
+        private Mesh _impactFlareMesh;
         private MaterialPropertyBlock _properties;
         private RaycastHit[] _hitBuffer;
         private Renderer _appliedLamp;
@@ -121,11 +123,15 @@ namespace Pre15.Vfx
             }
             if (_impactMesh != null)
                 DestroyVisual(_impactMesh);
+            if (_impactFlareMesh != null)
+                DestroyVisual(_impactFlareMesh);
 
             _visualRoot = null;
             _beam = null;
             _impact = null;
             _impactMesh = null;
+            _impactFlare = null;
+            _impactFlareMesh = null;
         }
 
         private void Refresh()
@@ -157,13 +163,15 @@ namespace Pre15.Vfx
                 CreateVisuals();
 
             if (_beam.sharedMaterial != _glowMaterial)
-            {
                 _beam.sharedMaterial = _glowMaterial;
+            if (_impact.sharedMaterial != _glowMaterial)
                 _impact.sharedMaterial = _glowMaterial;
-            }
+            if (_impactFlare.sharedMaterial != _glowMaterial)
+                _impactFlare.sharedMaterial = _glowMaterial;
 
             SetGlow(_beam, 0f, _beamColor, _beamCoreColor, power);
-            SetGlow(_impact, 1f, _beamColor * 0.74f, _beamCoreColor * 0.72f, power);
+            SetGlow(_impact, 1f, _beamColor, _beamCoreColor, power);
+            SetGlow(_impactFlare, 2f, _beamColor, _beamCoreColor, power);
             _beam.widthMultiplier = _beamWidth * Mathf.Lerp(0.35f, 1f, power);
             if (!_visualRoot.activeSelf)
                 _visualRoot.SetActive(true);
@@ -244,17 +252,51 @@ namespace Pre15.Vfx
             _beam.textureMode = LineTextureMode.Stretch;
             ConfigureVisual(_beam);
 
-            var impactObject = new GameObject("Surface Glow") { hideFlags = HideFlags.HideAndDontSave };
-            impactObject.transform.SetParent(_visualRoot.transform, false);
-            impactObject.layer = gameObject.layer;
-            _impact = impactObject.AddComponent<MeshRenderer>();
-            ConfigureVisual(_impact);
-            _impactMesh = new Mesh { name = "Sci-Fi Laser Impact Quad", hideFlags = HideFlags.HideAndDontSave };
-            _impactMesh.MarkDynamic();
-            _impactMesh.vertices = new Vector3[4];
-            _impactMesh.uv = new[] { Vector2.zero, Vector2.right, Vector2.one, Vector2.up };
-            _impactMesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-            impactObject.AddComponent<MeshFilter>().sharedMesh = _impactMesh;
+            _impact = CreateGlowMesh("Surface Glow", 1, out _impactMesh);
+            _impactFlare = CreateGlowMesh("Impact Flare", 2, out _impactFlareMesh);
+        }
+
+        // 初期状態でも面積を持つ四角形を生成し、UV・三角形を明示的に設定する。
+        private MeshRenderer CreateGlowMesh(string objectName, int quadCount, out Mesh mesh)
+        {
+            var glowObject = new GameObject(objectName) { hideFlags = HideFlags.HideAndDontSave };
+            glowObject.transform.SetParent(_visualRoot.transform, false);
+            glowObject.layer = gameObject.layer;
+            var renderer = glowObject.AddComponent<MeshRenderer>();
+            ConfigureVisual(renderer);
+            renderer.allowOcclusionWhenDynamic = false;
+            renderer.enabled = false;
+
+            mesh = new Mesh { name = "Sci-Fi Laser " + objectName, hideFlags = HideFlags.HideAndDontSave };
+            mesh.MarkDynamic();
+            var vertices = new Vector3[quadCount * 4];
+            var uv = new Vector2[quadCount * 4];
+            var triangles = new int[quadCount * 6];
+            for (int i = 0; i < quadCount; i++)
+            {
+                int v = i * 4;
+                int t = i * 6;
+                vertices[v] = new Vector3(-0.5f, -0.5f, 0f);
+                vertices[v + 1] = new Vector3(0.5f, -0.5f, 0f);
+                vertices[v + 2] = new Vector3(0.5f, 0.5f, 0f);
+                vertices[v + 3] = new Vector3(-0.5f, 0.5f, 0f);
+                uv[v] = Vector2.zero;
+                uv[v + 1] = Vector2.right;
+                uv[v + 2] = Vector2.one;
+                uv[v + 3] = Vector2.up;
+                triangles[t] = v;
+                triangles[t + 1] = v + 1;
+                triangles[t + 2] = v + 2;
+                triangles[t + 3] = v;
+                triangles[t + 4] = v + 2;
+                triangles[t + 5] = v + 3;
+            }
+            mesh.vertices = vertices;
+            mesh.uv = uv;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+            glowObject.AddComponent<MeshFilter>().sharedMesh = mesh;
+            return renderer;
         }
 
         private static void ConfigureVisual(Renderer target)
@@ -286,9 +328,10 @@ namespace Pre15.Vfx
 
             _beam.SetPosition(0, origin);
             _beam.SetPosition(1, hasHit ? hit.point : ray.GetPoint(_beamLength));
-            _impact.enabled = hasHit;
             if (hasHit)
                 PlaceImpact(hit);
+            _impact.enabled = hasHit;
+            _impactFlare.enabled = hasHit;
         }
 
 #if UNITY_EDITOR
@@ -357,23 +400,42 @@ namespace Pre15.Vfx
         }
 
         private readonly Vector3[] _impactVertices = new Vector3[4];
+        private readonly Vector3[] _flareVertices = new Vector3[8];
 
         private void PlaceImpact(RaycastHit hit)
         {
-            // 接地面に沿ってワールド単位で描くことで、Tripo モデルのスケールに左右されません。
+            // ワールド座標から頂点を作り、親の非均一スケールの影響を避ける。
             Vector3 normal = hit.normal;
             Vector3 reference = Mathf.Abs(normal.y) < 0.95f ? Vector3.up : Vector3.right;
-            Vector3 tangent = Vector3.Cross(normal, reference).normalized * (_impactDiameter * 0.5f);
+            Vector3 tangent = Vector3.Cross(normal, reference).normalized;
             Vector3 bitangent = Vector3.Cross(normal, tangent);
+            float halfDiameter = _impactDiameter * 0.5f;
             Vector3 center = hit.point + normal * _impactSurfaceOffset;
-            Transform surface = _impact.transform;
 
-            _impactVertices[0] = surface.InverseTransformPoint(center - tangent - bitangent);
-            _impactVertices[1] = surface.InverseTransformPoint(center + tangent - bitangent);
-            _impactVertices[2] = surface.InverseTransformPoint(center + tangent + bitangent);
-            _impactVertices[3] = surface.InverseTransformPoint(center - tangent + bitangent);
+            WriteQuad(_impactVertices, 0, _impact.transform, center,
+                tangent * halfDiameter, bitangent * halfDiameter);
             _impactMesh.SetVertices(_impactVertices);
             _impactMesh.RecalculateBounds();
+
+            // 床面と直交する2枚の発光面。横視点でも着弾を確認できる。
+            float halfHeight = _impactDiameter * 0.22f;
+            Vector3 flareCenter = center + normal * halfHeight;
+            Vector3 flareUp = normal * halfHeight;
+            WriteQuad(_flareVertices, 0, _impactFlare.transform, flareCenter,
+                tangent * halfDiameter, flareUp);
+            WriteQuad(_flareVertices, 4, _impactFlare.transform, flareCenter,
+                bitangent * halfDiameter, flareUp);
+            _impactFlareMesh.SetVertices(_flareVertices);
+            _impactFlareMesh.RecalculateBounds();
+        }
+
+        private static void WriteQuad(Vector3[] vertices, int index, Transform surface,
+            Vector3 center, Vector3 halfRight, Vector3 halfUp)
+        {
+            vertices[index] = surface.InverseTransformPoint(center - halfRight - halfUp);
+            vertices[index + 1] = surface.InverseTransformPoint(center + halfRight - halfUp);
+            vertices[index + 2] = surface.InverseTransformPoint(center + halfRight + halfUp);
+            vertices[index + 3] = surface.InverseTransformPoint(center - halfRight + halfUp);
         }
 
         private void DestroyVisual(Object visual)
