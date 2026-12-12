@@ -20,8 +20,7 @@ public sealed class GimmickPanelView : MonoBehaviour
     [SerializeField] private Image _exclamation;
     [SerializeField] private Image _check;
     [SerializeField] private RectTransform _checkSlot;
-    [SerializeField] private Vector2 _approachMin = new Vector2(0.57f, 0.59f);
-    [SerializeField] private Vector2 _approachMax = new Vector2(0.87f, 0.80f);
+    // 従来の待機位置を固定表示の基準として使用する。Prefabの設定名は維持する。
     [SerializeField] private Vector2 _waitingMin = new Vector2(0.32f, 0.58f);
     [SerializeField] private Vector2 _waitingMax = new Vector2(0.68f, 0.84f);
     [SerializeField, Min(0f)] private float _completedSeconds = 0.85f;
@@ -52,6 +51,11 @@ public sealed class GimmickPanelView : MonoBehaviour
     private Transform _peopleFrame;
     private Transform _countFrame;
     private GimmickConditionExtras _extras;
+    private RawImage _flash;
+    private Color _flashColor;
+    private float _flashStartedAt;
+    private float _flashSeconds;
+    private float _flashPeak;
     private static readonly Color Complete = Color.white;
     private static readonly Color Pending = new Color(0.28f, 0.30f, 0.33f);
 
@@ -62,6 +66,7 @@ public sealed class GimmickPanelView : MonoBehaviour
             _peopleFrame = _panel.Find("LeftConditionFrame");
             _countFrame = _panel.Find("RightConditionFrame");
             _extras = GimmickConditionExtras.Create(_panel, _conditionText);
+            Place();
             _panel.gameObject.SetActive(false);
         }
         // 既存の右上の！画像を回数表示として利用する。透明な親Imageは除外する。
@@ -83,6 +88,7 @@ public sealed class GimmickPanelView : MonoBehaviour
             return;
         }
         _reaction.Tick(Time.unscaledDeltaTime);
+        TickFlash();
         if (_isComplete && Time.unscaledTime >= _completeUntil) Clear();
         if (!_isComplete && _current == null) Clear();
         if (_hasVolume && !_isComplete) RefreshVolume();
@@ -104,7 +110,7 @@ public sealed class GimmickPanelView : MonoBehaviour
         _isComplete = false;
         if (_current != gimmick) ResetIndicatorHistory();
         _current = gimmick;
-        Place(isWaiting);
+        // 接近・停止で位置やサイズを切り替えない。
         _panel.gameObject.SetActive(true);
         if (_check != null) _check.gameObject.SetActive(false);
         RefreshCondition(gimmick, conditionText, false);
@@ -117,7 +123,6 @@ public sealed class GimmickPanelView : MonoBehaviour
         _isComplete = true;
         if (_extras != null) _extras.Hide();
         _completeUntil = Time.unscaledTime + _completedSeconds;
-        Place(true);
         // 最後に計測した声量を残す。成功を理由に声量を100%へ書き換えない。
         RefreshCondition(gimmick, "", true);
         if (_conditionText != null) _conditionText.gameObject.SetActive(false);
@@ -145,6 +150,7 @@ public sealed class GimmickPanelView : MonoBehaviour
     private void ResetIndicatorHistory()
     {
         _reaction.ResetAll();
+        ResetFlash();
         _hasIndicatorSnapshot = false;
         _indicatorLeaf = null;
         _previousCount = _previousPeople = _previousSpokenMask = 0;
@@ -162,22 +168,77 @@ public sealed class GimmickPanelView : MonoBehaviour
         if (_panel != null && _panel.gameObject.activeSelf) _panel.gameObject.SetActive(false);
     }
 
-    private void Place(bool waiting)
+    private void Place()
     {
-        // 既存Prefabの基準アンカーを保持し、配置時にだけ相対的に拡大する。
-        Vector2 min = waiting ? _waitingMin : _approachMin;
-        Vector2 max = waiting ? _waitingMax : _approachMax;
-        Vector2 center = (min + max) * 0.5f + new Vector2(0f, 0.03f);
-        Vector2 half = Vector2.Scale((max - min) * 0.5f, new Vector2(1.25f, 1.10f));
-        // 手順・時間バーを表示する複合条件は下側の余裕も確保する。
-        if (waiting && _current != null && _current.HasConditionTree &&
-            _current.GetConditionNodes().Count > 1)
-            center.y += 0.035f;
-        center.x = Mathf.Clamp(center.x, half.x + 0.02f, 0.98f - half.x);
+        // 画面上部中央に固定する。初回表示・停止・突破成功で同じアンカーを使う。
+        Vector2 center = new Vector2(0.5f, (_waitingMin.y + _waitingMax.y) * 0.5f + 0.03f);
+        Vector2 half = Vector2.Scale((_waitingMax - _waitingMin) * 0.5f, new Vector2(1.25f, 1.10f));
         center.y = Mathf.Clamp(center.y, half.y + 0.02f, 0.85f - half.y);
         _panel.anchorMin = center - half;
         _panel.anchorMax = center + half;
         _panel.offsetMin = _panel.offsetMax = Vector2.zero;
+    }
+
+    // 既存の確定済み演出から呼ばれる。現在表示しているギミックだけに反応する。
+    internal bool TryPlayFlash(Gimmick source, Texture texture, Color color, Vector2 coverage,
+        float duration, float opacity)
+    {
+        if (!isActiveAndEnabled || source == null || source != _current || _panel == null ||
+            !_panel.gameObject.activeInHierarchy || texture == null || duration <= 0f || opacity <= 0f ||
+            _network == null || !_network.IsPlaying || _round != _network.RoundId) return false;
+
+        // 進捗・個別成立・全成立が連続しても重ねず、強い方の演出を優先する。
+        if (_flash != null && _flash.gameObject.activeSelf &&
+            Time.unscaledTime - _flashStartedAt < _flashSeconds && _flashPeak > opacity) return true;
+        if (_flash == null)
+        {
+            var root = new GameObject("GimmickPanelBackFlash", typeof(RectTransform), typeof(RawImage));
+            root.transform.SetParent(_panel, false);
+            root.transform.SetAsFirstSibling();
+            _flash = root.GetComponent<RawImage>();
+            _flash.raycastTarget = false;
+            _flash.maskable = false;
+        }
+
+        // パネル背景より先に描画する。枠の外側まで柔らかく発光させる。
+        Vector2 half = new Vector2(Mathf.Max(1f, coverage.x), Mathf.Max(1f, coverage.y)) * 0.5f;
+        RectTransform rect = _flash.rectTransform;
+        rect.anchorMin = Vector2.one * 0.5f - half;
+        rect.anchorMax = Vector2.one * 0.5f + half;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
+        rect.localScale = Vector3.one;
+        rect.localRotation = Quaternion.identity;
+        _flash.texture = texture;
+        _flashColor = color;
+        _flashPeak = Mathf.Clamp01(opacity);
+        _flashSeconds = duration;
+        _flashStartedAt = Time.unscaledTime;
+        _flash.color = new Color(color.r, color.g, color.b, _flashPeak);
+        _flash.gameObject.SetActive(true);
+        return true;
+    }
+
+    private void TickFlash()
+    {
+        if (_flash == null || !_flash.gameObject.activeSelf) return;
+        float t = (Time.unscaledTime - _flashStartedAt) / Mathf.Max(0.001f, _flashSeconds);
+        if (t >= 1f)
+        {
+            ResetFlash();
+            return;
+        }
+        float alpha = _flashPeak * (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t)));
+        _flash.color = new Color(_flashColor.r, _flashColor.g, _flashColor.b, alpha);
+    }
+
+    private void ResetFlash()
+    {
+        _flashPeak = 0f;
+        if (_flash != null)
+        {
+            _flash.color = Color.clear;
+            _flash.gameObject.SetActive(false);
+        }
     }
 
     // 画像自体のアスペクト比とリアクション用のScaleは維持し、親の枠を広げる。

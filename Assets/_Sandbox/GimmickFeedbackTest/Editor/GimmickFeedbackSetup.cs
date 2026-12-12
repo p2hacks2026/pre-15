@@ -21,6 +21,7 @@ public static class GimmickFeedbackSetup
     private const string Menu = "Tools/Gimmick Feedback/";
     private const string MaterialName = "M_GimmickParticle.mat";
     private const string FlashTextureName = "T_GimmickFlash.png";
+    private const string PanelFlashTextureName = "T_GimmickPanelFlash.png";
     private static readonly string[] EffectNames =
     {
         "VFX_GimmickProgress.prefab", "VFX_GimmickProgressLost.prefab",
@@ -139,7 +140,7 @@ public static class GimmickFeedbackSetup
         camera.fieldOfView = 50f;
         PrefabUtility.RecordPrefabInstancePropertyModifications(camera);
         var cameraSetting = new SerializedObject(cameras[0]);
-        Property(cameraSetting, "_horizontalPosition").floatValue = 0.60f;
+        Property(cameraSetting, "_horizontalPosition").floatValue = 0.68f;
         Property(cameraSetting, "_lookHeightOffset").floatValue = 3.4f;
         cameraSetting.ApplyModifiedPropertiesWithoutUndo();
         PrefabUtility.RecordPrefabInstancePropertyModifications(cameras[0]);
@@ -283,9 +284,9 @@ public static class GimmickFeedbackSetup
     }
 
     // 柔らかい円形フラッシュのアルファを生成する。既存の画像素材は変更しない。
-    private static Texture2D GetOrCreateFlashTexture()
+    private static Texture2D GetOrCreateFlashTexture(string name, bool broad)
     {
-        string path = SandboxVfx + "/" + FlashTextureName;
+        string path = SandboxVfx + "/" + name;
         if (AssetDatabase.LoadAssetAtPath<Texture2D>(path) == null)
         {
             const int size = 128;
@@ -301,7 +302,9 @@ public static class GimmickFeedbackSetup
                         float radius = Mathf.Sqrt(dx * dx + dy * dy);
                         float halo = Mathf.Clamp01(1f - radius);
                         float core = Mathf.Clamp01(1f - radius / 0.38f);
-                        float alpha = Mathf.Clamp01(0.68f * halo * halo + 0.42f * core);
+                        // 背面用は中心から外側まで広がる柔らかい分布にする。
+                        float alpha = broad ? Mathf.Pow(Mathf.Clamp01(1f - radius * radius), 2f) :
+                            Mathf.Clamp01(0.68f * halo * halo + 0.42f * core);
                         pixels[y * size + x] = new Color32(255, 255, 255,
                             (byte)Mathf.RoundToInt(alpha * 255f));
                     }
@@ -330,7 +333,8 @@ public static class GimmickFeedbackSetup
     private static GameObject[] CreateSandboxVfx()
     {
         EnsureFolder(SandboxVfx);
-        Texture2D texture = GetOrCreateFlashTexture();
+        Texture2D texture = GetOrCreateFlashTexture(FlashTextureName, false);
+        Texture2D panelTexture = GetOrCreateFlashTexture(PanelFlashTextureName, true);
         string path = SandboxVfx + "/" + MaterialName;
         Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
         Require(shader != null, "URPのParticle Unlitシェーダーが見つかりません");
@@ -362,15 +366,15 @@ public static class GimmickFeedbackSetup
         var orange = new Color(1f, 0.48f, 0.18f, 1f);
         return new[]
         {
-            CreateVfx(0, material, green, 0.30f, 1.7f, 0.70f),
+            CreateVfx(0, material, green, 0.30f, 1.65f, 0.12f, panelTexture),
             CreateVfx(1, material, orange, 0.30f, 1.7f, 0.70f),
-            CreateVfx(2, material, green, 0.50f, 2.4f, 0.90f),
-            CreateVfx(3, material, green, 0.80f, 3.4f, 1.00f)
+            CreateVfx(2, material, green, 0.50f, 1.8f, 0.25f, panelTexture),
+            CreateVfx(3, material, green, 0.80f, 1.95f, 0.40f, panelTexture)
         };
     }
 
     private static GameObject CreateVfx(int index, Material material, Color color, float seconds,
-        float size, float strength)
+        float size, float strength, Texture2D panelTexture = null)
     {
         string path = SandboxVfx + "/" + EffectNames[index];
         var existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -385,29 +389,64 @@ public static class GimmickFeedbackSetup
             Property(lifeSetting, "_lifetime").floatValue = seconds + 0.05f;
             lifeSetting.ApplyModifiedPropertiesWithoutUndo();
 
-            // 旧素材のParticlesを流用する。新しいPrefab参照や子の重複は作らない。
             Transform emitter = root.transform.Find("Particles");
-            if (emitter == null)
+            if (panelTexture != null)
             {
-                Require(isNew, "生成済みVFXの発光用オブジェクトが見つかりません: " + path);
-                emitter = new GameObject("Particles").transform;
-                emitter.SetParent(root.transform, false);
+                // 既存の演出PrefabのGUIDと参照を保ったまま、旧3D発光を無効化する。
+                if (emitter != null) emitter.gameObject.SetActive(false);
+                var flash = root.GetComponent<GimmickPanelFlash>();
+                if (flash == null) flash = root.AddComponent<GimmickPanelFlash>();
+                var settings = new SerializedObject(flash);
+                Property(settings, "_texture").objectReferenceValue = panelTexture;
+                Property(settings, "_color").colorValue = color;
+                Property(settings, "_coverage").vector2Value = new Vector2(size, size);
+                Property(settings, "_duration").floatValue = seconds;
+                Property(settings, "_opacity").floatValue = strength;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                flash.enabled = true;
             }
-            emitter.localPosition = new Vector3(0f, 1.4f, -0.20f);
-            emitter.localRotation = Quaternion.identity;
-            emitter.localScale = Vector3.one;
-            var particle = emitter.GetComponent<ParticleSystem>();
-            if (particle == null) particle = emitter.gameObject.AddComponent<ParticleSystem>();
-            ConfigureFlash(particle, material, color, seconds, size, strength);
+            else
+            {
+                // 未適用の進捗減少用素材は従来の警告フラッシュを維持する。
+                if (emitter == null)
+                {
+                    emitter = new GameObject("Particles").transform;
+                    emitter.SetParent(root.transform, false);
+                }
+                emitter.gameObject.SetActive(true);
+                emitter.localPosition = new Vector3(0f, 1.4f, -0.20f);
+                emitter.localRotation = Quaternion.identity;
+                emitter.localScale = Vector3.one;
+                var particle = emitter.GetComponent<ParticleSystem>();
+                if (particle == null) particle = emitter.gameObject.AddComponent<ParticleSystem>();
+                ConfigureFlash(particle, material, color, seconds, size, strength);
+            }
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
             Require(prefab != null, "VFXを保存できません: " + path);
-            return prefab;
         }
         finally
         {
             if (isNew) Object.DestroyImmediate(root);
             else PrefabUtility.UnloadPrefabContents(root);
         }
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+        var saved = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        Require(saved != null, "VFXを再読み込みできません: " + path);
+        if (panelTexture != null)
+        {
+            var flash = saved.GetComponent<GimmickPanelFlash>();
+            var old = saved.transform.Find("Particles");
+            Require(flash != null && flash.enabled && (old == null || !old.gameObject.activeSelf),
+                "背面フラッシュへの切り替えが保存されていません: " + path);
+            var settings = new SerializedObject(flash);
+            Require(Property(settings, "_texture").objectReferenceValue == panelTexture &&
+                Mathf.Approximately(Property(settings, "_opacity").floatValue, strength) &&
+                Property(settings, "_coverage").vector2Value == new Vector2(size, size),
+                "背面フラッシュの設定が保存されていません: " + path);
+            Debug.Log("[#156] 背面フラッシュ更新: " + EffectNames[index] +
+                " 範囲=" + size + "倍、アルファ=" + strength);
+        }
+        return saved;
     }
 
     private static void ConfigureFlash(ParticleSystem particle, Material material, Color color,
@@ -470,31 +509,48 @@ public static class GimmickFeedbackSetup
     {
         string sourceMaterial = SandboxVfx + "/" + MaterialName;
         string sourceTexture = SandboxVfx + "/" + FlashTextureName;
+        string sourcePanelTexture = SandboxVfx + "/" + PanelFlashTextureName;
         var verifiedMaterial = AssetDatabase.LoadAssetAtPath<Material>(sourceMaterial);
-        Require(verifiedMaterial != null && AssetDatabase.LoadAssetAtPath<Texture2D>(sourceTexture) != null,
-            "先にSandboxでフラッシュVFXを作成してください");
+        Require(verifiedMaterial != null && AssetDatabase.LoadAssetAtPath<Texture2D>(sourceTexture) != null &&
+            AssetDatabase.LoadAssetAtPath<Texture2D>(sourcePanelTexture) != null,
+            "先にSandboxで背面フラッシュVFXを作成してください");
         CheckSandboxDependencies(sourceTexture);
+        CheckSandboxDependencies(sourcePanelTexture);
         CheckSandboxDependencies(sourceMaterial, sourceTexture);
         foreach (string name in EffectNames)
         {
             string source = SandboxVfx + "/" + name;
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>(source);
             Require(asset != null && asset.GetComponent<EffectLifetime>() != null, "検証VFXが無効です: " + name);
-            CheckSandboxDependencies(source, sourceMaterial, sourceTexture);
+            CheckSandboxDependencies(source, sourceMaterial, sourceTexture, sourcePanelTexture);
+            if (name != EffectNames[1])
+            {
+                var flash = asset.GetComponent<GimmickPanelFlash>();
+                Require(flash != null && flash.enabled, "背面フラッシュを先に適用してください: " + name);
+                var old = asset.transform.Find("Particles");
+                Require(old == null || !old.gameObject.activeSelf, "旧フラッシュが有効です: " + name);
+                Require(Property(new SerializedObject(flash), "_texture").objectReferenceValue ==
+                    AssetDatabase.LoadAssetAtPath<Texture2D>(sourcePanelTexture),
+                    "背面フラッシュの画像参照が異なります: " + name);
+            }
             var destination = AssetDatabase.LoadAssetAtPath<GameObject>(ProductionVfx + "/" + name);
             if (destination != null)
                 Require(destination.GetComponent<EffectLifetime>() != null &&
-                    destination.transform.Find("Particles") != null,
+                    (destination.transform.Find("Particles") != null ||
+                     destination.GetComponent<GimmickPanelFlash>() != null),
                     "既存の本番VFXが#156の生成構成と異なります: " + name);
         }
         EnsureFolder(ProductionVfx);
         string destTexture = ProductionVfx + "/" + FlashTextureName;
+        string destPanelTexture = ProductionVfx + "/" + PanelFlashTextureName;
         string destMaterial = ProductionVfx + "/" + MaterialName;
         CopyIfMissing(sourceTexture, destTexture);
+        CopyIfMissing(sourcePanelTexture, destPanelTexture);
         CopyIfMissing(sourceMaterial, destMaterial);
         var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(destTexture);
+        var panelTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(destPanelTexture);
         Material material = AssetDatabase.LoadAssetAtPath<Material>(destMaterial);
-        Require(material != null && texture != null, "本番用フラッシュ素材が無効です");
+        Require(material != null && texture != null && panelTexture != null, "本番用フラッシュ素材が無効です");
         EditorUtility.CopySerialized(verifiedMaterial, material);
         material.SetTexture("_BaseMap", texture);
         EditorUtility.SetDirty(material);
@@ -513,6 +569,13 @@ public static class GimmickFeedbackSetup
                 foreach (var renderer in root.GetComponentsInChildren<ParticleSystemRenderer>(true))
                     if (AssetDatabase.GetAssetPath(renderer.sharedMaterial) == sourceMaterial)
                         renderer.sharedMaterial = material;
+                var flash = root.GetComponent<GimmickPanelFlash>();
+                if (flash != null)
+                {
+                    var settings = new SerializedObject(flash);
+                    Property(settings, "_texture").objectReferenceValue = panelTexture;
+                    settings.ApplyModifiedPropertiesWithoutUndo();
+                }
                 Require(PrefabUtility.SaveAsPrefabAsset(root, destination) != null,
                     "本番VFXを保存できません: " + destination);
             }
