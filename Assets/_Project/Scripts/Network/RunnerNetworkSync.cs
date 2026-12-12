@@ -251,14 +251,12 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         for (int i = 0; i < _session.MaxPlayers; i++)
         {
             if (!_leaderSwitch.TryGetColorEntry(i, out Color color, out string word) ||
-                Encoding.UTF8.GetByteCount(word) > 61 || !words.Add(NormalizeWord(word)) || !colors.Add(color)) return false;
+                Encoding.UTF8.GetByteCount(word) > 61 || !words.Add(SpeechText.Normalize(word)) || !colors.Add(color)) return false;
             for (int channel = 0; channel < 4; channel++)
                 if (float.IsNaN(color[channel]) || color[channel] < 0f || color[channel] > 1f) return false;
         }
         return true;
     }
-
-    private static string NormalizeWord(string word) => new string(word.Where(c => !char.IsWhiteSpace(c) && c != '！' && c != '!').ToArray());
 
     private void LateUpdate()
     {

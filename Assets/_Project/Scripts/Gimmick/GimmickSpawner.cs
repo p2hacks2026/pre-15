@@ -142,7 +142,7 @@ public class GimmickSpawner : MonoBehaviour
                     float current = GimmickDifficultyCalculator.CalculateDifficulty(profile, progress);
                     details.Add($"{item.Id + 1}: {entry.Name} (難易度 {entry.Difficulty} / {current:F2})");
                 }
-                Debug.Log("[#188] " + difficulty + " / " + string.Join(" | ", details), this);
+                Debug.Log("[ギミック難易度] " + difficulty + " / " + string.Join(" | ", details), this);
             }
 #endif
         }

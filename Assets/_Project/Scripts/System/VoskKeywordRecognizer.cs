@@ -536,7 +536,7 @@ public class VoskKeywordRecognizer
         int count = tokens.Length;
         if (count < 2 || count > MaxSplitTokens) return false;
 
-        string fullWord = RemoveIgnoredCharacters(result.text);
+        string fullWord = SpeechText.Normalize(result.text);
         if (fullWord.Length == 0 || _recognitionWords.Contains(fullWord)) return false;
 
         // 日本語の単語分割に対応しつつ、Voskが返した単語境界より細かくは分けない。
@@ -553,7 +553,7 @@ public class VoskKeywordRecognizer
                 token.start < 0f || token.end <= token.start || token.start < previousEnd)
                 return false;
 
-            words[i] = RemoveIgnoredCharacters(token.word);
+            words[i] = SpeechText.Normalize(token.word);
             if (words[i].Length == 0) return false;
             fullText.Append(words[i]);
             previousEnd = token.end;
@@ -646,7 +646,7 @@ public class VoskKeywordRecognizer
     /// <summary>認識時と同じ単語分割で、指定の語彙を使えるか検証する。</summary>
     public static bool CanRecognizePhrase(IntPtr model, string word)
     {
-        string normalized = RemoveIgnoredCharacters(word);
+        string normalized = SpeechText.Normalize(word);
         return model != IntPtr.Zero && normalized.Length != 0 && TokenizePhrase(model, normalized) != null;
     }
 
@@ -661,7 +661,7 @@ public class VoskKeywordRecognizer
         var phrases = new List<string>();
         foreach (string word in _words)
         {
-            string normalized = RemoveIgnoredCharacters(word);
+            string normalized = SpeechText.Normalize(word);
             string tokenized = normalized.Length == 0 ? null : TokenizePhrase(model, normalized);
             if (tokenized == null)
             {
@@ -718,27 +718,6 @@ public class VoskKeywordRecognizer
         }
 
         return best[0];
-    }
-
-    private static string RemoveIgnoredCharacters(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return "";
-        }
-
-        var builder = new System.Text.StringBuilder(text.Length);
-        foreach (char c in text)
-        {
-            if (char.IsWhiteSpace(c) || c == '！' || c == '!')
-            {
-                continue;
-            }
-
-            builder.Append(c);
-        }
-
-        return builder.ToString();
     }
 
     private static float ToDbfs(short[] pcm)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 /// <summary>
 /// 担当色の割り当てと先頭交代（ロジック）。オフラインの割り当てを維持し、通信時は受信した担当情報を使う。
@@ -11,10 +12,23 @@ public class LeaderSwitch : MonoBehaviour
     public class LeaderColorEntry
     {
         [Tooltip("担当色")]
-        public Color Color = Color.white;
+        [FormerlySerializedAs("Color")]
+        [SerializeField] private Color _color = UnityEngine.Color.white;
 
         [Tooltip("色の呼び方")]
-        public string CallWord = "";
+        [FormerlySerializedAs("CallWord")]
+        [SerializeField] private string _callWord = "";
+
+        public Color Color => _color;
+        public string CallWord => _callWord;
+
+        public LeaderColorEntry() { }
+
+        public LeaderColorEntry(Color color, string callWord)
+        {
+            _color = color;
+            _callWord = callWord;
+        }
     }
 
     private const int MaxMembers = 4;
@@ -23,10 +37,10 @@ public class LeaderSwitch : MonoBehaviour
     [Tooltip("担当色の表。列に入った順に上から割り当てる（仮: 赤・青・黄・緑）")]
     [SerializeField] private List<LeaderColorEntry> _colors = new List<LeaderColorEntry>
     {
-        new LeaderColorEntry { Color = new Color(0.9f, 0.2f, 0.2f), CallWord = "あか" },
-        new LeaderColorEntry { Color = new Color(0.2f, 0.4f, 0.9f), CallWord = "あお" },
-        new LeaderColorEntry { Color = new Color(0.95f, 0.85f, 0.2f), CallWord = "きいろ" },
-        new LeaderColorEntry { Color = new Color(0.2f, 0.75f, 0.35f), CallWord = "みどり" },
+        new LeaderColorEntry(new Color(0.9f, 0.2f, 0.2f), "あか"),
+        new LeaderColorEntry(new Color(0.2f, 0.4f, 0.9f), "あお"),
+        new LeaderColorEntry(new Color(0.95f, 0.85f, 0.2f), "きいろ"),
+        new LeaderColorEntry(new Color(0.2f, 0.75f, 0.35f), "みどり"),
     };
 
     [Header("参照")]
@@ -83,16 +97,16 @@ public class LeaderSwitch : MonoBehaviour
     }
 
     /// <summary>既存の呼び方・名前の表に含まれるか。</summary>
-    public bool IsCallWord(string word) => _membersByWord.ContainsKey(Normalize(word));
+    public bool IsCallWord(string word) => _membersByWord.ContainsKey(SpeechText.Normalize(word));
 
     /// <summary>登録済みのプレイヤー名による呼びかけか。</summary>
     public bool IsNameCallWord(string word)
     {
-        string key = Normalize(word);
+        string key = SpeechText.Normalize(word);
         return key.Length > 0 &&
             _membersByWord.TryGetValue(key, out RunnerMember member) &&
             _identities.TryGetValue(member, out RunnerIdentity identity) &&
-            key == Normalize(identity.PlayerName);
+            key == SpeechText.Normalize(identity.PlayerName);
     }
 
     /// <summary>発話による交代は現在の先頭だけが指示できる。</summary>
@@ -114,7 +128,7 @@ public class LeaderSwitch : MonoBehaviour
 
     public bool TrySwitchTo(string word)
     {
-        if (_train == null || !_train.HasLocalAuthority || !_membersByWord.TryGetValue(Normalize(word), out RunnerMember member))
+        if (_train == null || !_train.HasLocalAuthority || !_membersByWord.TryGetValue(SpeechText.Normalize(word), out RunnerMember member))
             return false;
         if (Leader == member) return false;
         _train.MoveToFront(member);
@@ -131,7 +145,7 @@ public class LeaderSwitch : MonoBehaviour
         if (_colors == null || index < 0 || index >= _colors.Count || _colors[index] == null) return false;
         color = _colors[index].Color;
         callWord = _colors[index].CallWord ?? "";
-        return Normalize(callWord).Length > 0;
+        return SpeechText.Normalize(callWord).Length > 0;
     }
 
     /// <summary>通信時の対応表だけを更新する。色・名前を上書きしない。</summary>
@@ -192,7 +206,7 @@ public class LeaderSwitch : MonoBehaviour
 
     private void Register(string word, RunnerMember member)
     {
-        string key = Normalize(word);
+        string key = SpeechText.Normalize(word);
         if (key.Length == 0) return;
         if (_membersByWord.TryGetValue(key, out RunnerMember existing) && existing != member)
         {
@@ -205,17 +219,5 @@ public class LeaderSwitch : MonoBehaviour
     private void HandleHeard(VoiceHeard heard)
     {
         TrySwitchTo(heard.Text);
-    }
-
-    private static string Normalize(string word)
-    {
-        if (string.IsNullOrEmpty(word)) return "";
-        var builder = new System.Text.StringBuilder(word.Length);
-        foreach (char c in word)
-        {
-            if (char.IsWhiteSpace(c) || c == '！' || c == '!') continue;
-            builder.Append(c);
-        }
-        return builder.ToString();
     }
 }
