@@ -70,6 +70,9 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     private string _registeredPlacementMessage;
     // ランダム配置: ホストは抽選した計画、ゲストは受信した計画を、開始・リスタートまで保持する。
     private GimmickPlacementPlan _pendingPlan;
+    // 配置の抽選時点の参加者を保持し、開始直前に退出した場合も同じ基準で補正する。
+    private IReadOnlyList<RunnerSyncSnapshot.Member> _plannedRoster;
+    private ulong _plannedRosterRound;
     private bool _isPlanAcked;
     private ulong _awaitingPlacementRound;
     private readonly HashSet<ulong> _placementAcks = new();
@@ -179,6 +182,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
 #endif
         _session.HasSession && !_session.IsBusy;
     public int PlayerCount => _members.Count;
+    /// <summary>ゲーム継続時に退出者と残り人数を通知する。</summary>
+    public event Action<string, int> PlayerDeparted;
     internal IReadOnlyCollection<ulong> GoalParticipants => _members.Keys;
 
     internal bool TryProcessGoalWord(ulong clientId, GimmickContext context,
@@ -412,8 +417,10 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         _readyClients.Remove(clientId);
         _connectionOrder.Remove(clientId);
         if (!IsHost || clientId == NetworkManager.ServerClientId) return;
+        var previous = CanAcceptVoiceInput ? JoinedMembers : null;
         RemoveMember(clientId);
         ApplyHostRoster();
+        NotifyDepartures(previous);
         _hasPendingSnapshot = true;
         if (_isStarted && _members.Count < MinPlayers) BeginReturnToLobby();
     }
@@ -426,10 +433,12 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         foreach (ulong id in _pendingApprovals.Keys.ToArray())
             if (connected.Contains(id) || Time.unscaledTime - _pendingApprovals[id] > timeout) _pendingApprovals.Remove(id);
 
+        IReadOnlyList<RunnerSyncSnapshot.Member> previous = null;
         bool changed = false;
         foreach (ulong id in _members.Keys.ToArray())
         {
             if (connected.Contains(id)) continue;
+            if (previous == null && CanAcceptVoiceInput) previous = JoinedMembers;
             RemoveMember(id);
             _connectionOrder.Remove(id);
             changed = true;
@@ -462,6 +471,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         if (changed)
         {
             ApplyHostRoster();
+            NotifyDepartures(previous);
             _hasPendingSnapshot = true;
         }
     }
@@ -556,6 +566,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             return;
         }
         _pendingPlan = plan;
+        _plannedRoster = _lastSnapshot?.Members ?? JoinedMembers;
+        _plannedRosterRound = plan.RoundId;
         _isPlanAcked = false;
         if (_voiceSync.WaitsForRecognizer) _voiceSync.WarmUpRecognizer();
     }
@@ -629,6 +641,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         if (!generated) return (false, "配置を決められません: " + error);
 
         // 配置通知より前に、確定した参加者名を全端末へ送る。
+        _plannedRoster = JoinedMembers;
+        _plannedRosterRound = roundId;
         SendSnapshot();
         _pendingPlan = plan;
         _awaitingPlacementRound = roundId;
@@ -695,6 +709,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     private void FailPlacement()
     {
         _pendingPlan = null;
+        _plannedRoster = null;
+        _plannedRosterRound = 0;
         _awaitingPlacementRound = 0;
         _placementAcks.Clear();
         _placementRejects.Clear();
@@ -1113,7 +1129,43 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             if (!order.Contains(member)) order.Add(member);
         _leaderSwitch.RefreshNetworkIdentities(joined);
         _train.ApplyNetworkRoster(joined, order, _train.Order.Count == 0);
+        if (CanAcceptVoiceInput && _members.Count >= MinPlayers)
+            _voiceSync?.RefreshRoster(JoinedMembers);
     }
+
+    private void NotifyDepartures(IReadOnlyList<RunnerSyncSnapshot.Member> previous)
+    {
+        if (previous == null || _members.Count < MinPlayers || _isEnding) return;
+        foreach (var member in previous)
+        {
+            if (_members.ContainsKey(member.ClientId)) continue;
+            string name = member.PlayerName.ToString();
+            if (string.IsNullOrWhiteSpace(name)) name = member.CallWord.ToString();
+            PlayerDeparted?.Invoke(name, _members.Count);
+        }
+    }
+
+#if UNITY_EDITOR
+    /// <summary>ソロ検証専用。実通信を使わずゲストの退出を再現する。</summary>
+    public bool TryRemoveSoloGuest(ulong clientId)
+    {
+        if (!IsSoloMode || !IsHost || !CanAcceptVoiceInput || _isStarting ||
+            clientId == NetworkManager.ServerClientId || !_members.ContainsKey(clientId)) return false;
+        var previous = JoinedMembers;
+        RemoveMember(clientId);
+        _connectionOrder.Remove(clientId);
+        if (_soloSpeakerId == clientId) TrySelectSoloSpeaker(NetworkManager.ServerClientId);
+        ApplyHostRoster();
+        NotifyDepartures(previous);
+        if (_members.Count < MinPlayers)
+        {
+            ResetHostLobby();
+            RestoreSoloTimeScale();
+        }
+        _hasPendingSnapshot = true;
+        return true;
+    }
+#endif
 
     private RunnerSyncSnapshot BuildSnapshot()
     {
@@ -1296,6 +1348,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         bool isFirst = !HasSnapshot;
         bool isNewRound = _gameSync != null && (isFirst || snapshot.RoundId != _lastSnapshot.RoundId);
         bool wasStopped = _lastSnapshot == null || _lastSnapshot.IsStopped;
+        bool wasStarted = _isStarted;
+        var previousRoster = !isNewRound && CanAcceptVoiceInput ? _lastSnapshot?.Members : null;
         if (isNewRound)
         {
             ClearAllLoud();
@@ -1349,6 +1403,20 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         _isStarted = snapshot.IsStarted;
         _lastSnapshot = snapshot;
         _train.ApplyNetworkRoster(joined, order, isFirst || isNewRound);
+        bool activeRound = snapshot.IsStarted && (snapshot.GamePhase == RunnerGameSync.Phase.Playing ||
+            snapshot.GamePhase == RunnerGameSync.Phase.AwaitingVoice);
+        if (activeRound && _members.Count >= MinPlayers && (changed || isNewRound || !wasStarted))
+        {
+            // 参加者情報はホスト確定のスナップショットを使用。進捗の反映より先に条件を補正する。
+            var baseline = _plannedRosterRound == snapshot.RoundId ? _plannedRoster : null;
+            _voiceSync?.RefreshRoster(snapshot.Members, baseline);
+            if (baseline != null)
+            {
+                _plannedRoster = null;
+                _plannedRosterRound = 0;
+            }
+            NotifyDepartures(previousRoster);
+        }
         if (HasPlacement) ApplyPendingPlacement(snapshot);
         ApplyPendingPresentationEvents(snapshot);
         if (_voiceSync != null) _voiceSync.ApplyProgress(snapshot.GimmickProgress);
@@ -1437,6 +1505,9 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         _startCondition.Reset();
         _ruleSettings.TryLock();
         _isStarted = true;
+        _voiceSync?.RefreshRoster(JoinedMembers, _plannedRosterRound == RoundId ? _plannedRoster : null);
+        _plannedRoster = null;
+        _plannedRosterRound = 0;
         if (_gameSync != null)
         {
             _train.Stop(this);
@@ -1445,6 +1516,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         else _train.Resume(this);
         _hasPendingSnapshot = true;
         StatusMessage = _gameSync != null ? _gameSync.StateLabel : "開始済み";
+        // 最初の参加者一覧を退出後の一覧より先に送る。
+        SendSnapshot();
     }
 
     /// <summary>認証済みの話者の開始用発話をホストで記録する。</summary>
@@ -1612,6 +1685,10 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             .Select(data => _localMembers[data.ClientId]).ToList();
         _train.ApplyNetworkRoster(joined, joined, true);
         _isStarted = playing;
+        if (playing) _voiceSync.RefreshRoster(JoinedMembers,
+            _pendingPlan != null && _plannedRosterRound == _pendingPlan.RoundId ? _plannedRoster : null);
+        _plannedRoster = null;
+        _plannedRosterRound = 0;
         if (playing) _ruleSettings.TryLock();
         else _ruleSettings.Unlock();
         if (playing && _pendingPlan != null) _voiceSync.ApplyPlan(_pendingPlan);
@@ -1628,6 +1705,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             _gameSync.ResetHostRound(playing);
         _hasPendingSnapshot = true;
         StatusMessage = _gameSync.StateLabel;
+        SendSnapshot();
     }
 
     public void SetPaused(bool paused)
@@ -1679,6 +1757,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         if (_voiceSync != null) _voiceSync.ResetSession();
         if (_voiceSync != null) _voiceSync.CancelWarmUp();
         _pendingPlan = null;
+        _plannedRoster = null;
+        _plannedRosterRound = 0;
         _isPlanAcked = false;
         _awaitingPlacementRound = 0;
         _placementAcks.Clear();

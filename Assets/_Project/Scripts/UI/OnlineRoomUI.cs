@@ -32,8 +32,8 @@ public sealed class OnlineRoomUI : MonoBehaviour
         !_network.IsSoloMode &&
 #endif
         !HasRoom && !IsBusy && !_settings.IsOpen;
-    private bool CanLeave => _isConfigured && HasSession && !IsBusy &&
-        (!HasLiveRoom || _game.State != RunnerGameSync.Phase.Playing);
+    private bool CanLeave => _isConfigured && HasSession && !IsBusy;
+    public bool CanLeaveDuringGame => CanLeave && HasLiveRoom && _network.CanAcceptVoiceInput;
 
     private void Awake()
     {
@@ -214,7 +214,8 @@ public sealed class OnlineRoomUI : MonoBehaviour
         string status = "ソロ検証（通信なし）\n" + _network.StatusMessage;
         if (!string.IsNullOrEmpty(_operationError)) status += "\n" + _operationError;
         if (_settings.IsOpen) _settings.Close();
-        _title.RefreshOnline(false, false, status);
+        // ソロ退出後もタイトルへ戻す。オンライン接続はソロ設定中は無効のまま。
+        _title.RefreshOnline(!_network.IsConnected, false, status);
         _waiting.SetVisible(isWaiting);
         if (isWaiting)
         {
