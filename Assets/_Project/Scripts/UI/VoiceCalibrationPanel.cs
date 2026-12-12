@@ -12,11 +12,11 @@ public class VoiceCalibrationPanel : MonoBehaviour
 {
     private const float SliderMinDbfs = -60f;
     private const float SliderMaxDbfs = 0f;
-    private const double QuietEnd = 1.0;
-    private const double NormalStart = 2.0;
-    private const double NormalEnd = 5.0;
-    private const double LoudStart = 6.0;
-    private const double LoudEnd = 9.0;
+    private const double QuietEnd = 4.0;
+    private const double NormalStart = 5.0;
+    private const double NormalEnd = 9.0;
+    private const double LoudStart = 10.0;
+    private const double LoudEnd = 14.0;
     private const double SampleTimeout = 0.65;
 
     [Tooltip("声の入口（空ならシーンから探す）")]
@@ -162,6 +162,7 @@ public class VoiceCalibrationPanel : MonoBehaviour
             if (!_panelVisible || _voiceInput == null || !_voiceInput.IsMeterPreviewActive ||
                 (now - _lastBlockEndTicks) / (double)Stopwatch.Frequency > SampleTimeout)
             {
+                Debug.LogWarning("[#246 自動声量調整] マイク入力が中断しました / " + _autoCalibration.GetDiagnostics(), this);
                 FinishCalibration("マイク入力が中断しました\nもう一度お試しください");
                 yield break;
             }
@@ -184,18 +185,24 @@ public class VoiceCalibrationPanel : MonoBehaviour
         if (!_isCalibrating) yield break;
 
         if (!_autoCalibration.TryCalculate(_voiceInput.VoiceThresholdDbfs, _voiceInput.LoudThresholdPercent,
-            out float min, out float max, out string failureReason))
+            out float min, out float max, out float threshold, out string failureReason, out string diagnostics))
         {
+            Debug.LogWarning("[#246 自動声量調整] 失敗: " + failureReason + " / " + diagnostics, this);
             FinishCalibration(failureReason + "\nもう一度お試しください");
             yield break;
         }
 
         if (!ApplyRange(min, max))
         {
+            Debug.LogWarning("[#246 自動声量調整] 設定を反映できませんでした / " + diagnostics, this);
             FinishCalibration("設定を反映できませんでした\nもう一度お試しください");
             yield break;
         }
 
+        // 全測定の成功と声量範囲の適用を確認した後にだけ、発話検出しきい値を変更・保存する。
+        _voiceInput.SetVoiceThreshold(threshold);
+        UserSettingsStore.SaveVoiceThresholdDbfs(threshold);
+        Debug.Log("[#246 自動声量調整] 成功: " + diagnostics, this);
         FinishCalibration("調整完了\n設定を保存しました");
     }
 
@@ -219,6 +226,7 @@ public class VoiceCalibrationPanel : MonoBehaviour
     {
         if (_isCalibrating)
         {
+            Debug.LogWarning("[#246 自動声量調整] マイクが再接続されました / " + _autoCalibration.GetDiagnostics(), this);
             CancelAutoCalibration();
             _calibrationMessage = "マイクが再接続されました\nもう一度お試しください";
             RefreshAutoCalibrationUI();
