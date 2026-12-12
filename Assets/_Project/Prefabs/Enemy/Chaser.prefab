@@ -205,6 +205,9 @@ MonoBehaviour:
   _referenceSpeed: 3
   _minWalkPlaybackSpeed: 0.5
   _speedBlendTime: 0.2
+  _attackAnimator: {fileID: 3773648627400212209}
+  _attackClip: {fileID: -623603649343465320, guid: 171c89782eb715a419ccba37d23d2c7f, type: 3}
+  _attackPlaybackSpeed: 1
 --- !u!1001 &7292494134484714336
 PrefabInstance:
   m_ObjectHideFlags: 0

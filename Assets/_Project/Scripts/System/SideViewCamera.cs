@@ -49,6 +49,9 @@ public class SideViewCamera : MonoBehaviour
     private float _shakeTime;
     private ulong _shakeRoundId;
     private Vector4 _ghostParams;
+    private bool _hasPresentationPose;
+    private Vector3 _presentationPosition;
+    private Quaternion _presentationRotation;
 
     private void Awake()
     {
@@ -120,8 +123,31 @@ public class SideViewCamera : MonoBehaviour
         return new Vector3(x, y, 0f) * _shakeAmplitude;
     }
 
+    public void SetPresentationPose(Vector3 position, Quaternion rotation)
+    {
+        _hasPresentationPose = true;
+        _presentationPosition = position;
+        _presentationRotation = rotation;
+        ResetShake();
+        ClampAtGoal(ref position, rotation);
+        transform.SetPositionAndRotation(position, rotation);
+    }
+
+    public void ClearPresentationPose()
+    {
+        _hasPresentationPose = false;
+        ResetShake();
+    }
+
     private void LateUpdate()
     {
+        if (_hasPresentationPose)
+        {
+            Vector3 presentationPosition = _presentationPosition;
+            ClampAtGoal(ref presentationPosition, _presentationRotation);
+            transform.SetPositionAndRotation(presentationPosition, _presentationRotation);
+            return;
+        }
         if (_train == null)
         {
             ResetShake();
