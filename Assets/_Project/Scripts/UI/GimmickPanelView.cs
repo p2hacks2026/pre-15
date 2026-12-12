@@ -56,6 +56,7 @@ public sealed class GimmickPanelView : MonoBehaviour
     private float _flashStartedAt;
     private float _flashSeconds;
     private float _flashPeak;
+    private bool _isFailureFlash;
     private static readonly Color Complete = Color.white;
     private static readonly Color Pending = new Color(0.28f, 0.30f, 0.33f);
 
@@ -181,7 +182,17 @@ public sealed class GimmickPanelView : MonoBehaviour
 
     // 既存の確定済み演出から呼ばれる。現在表示しているギミックだけに反応する。
     internal bool TryPlayFlash(Gimmick source, Texture texture, Color color, Vector2 coverage,
-        float duration, float opacity)
+        float duration, float opacity) => PlayFlash(source, texture, color, coverage, duration, opacity, false);
+
+    internal bool TryPlayFailureFlash(int gimmickId, Texture texture)
+    {
+        if (_current == null || _current.GimmickId != gimmickId || !_current.IsWaiting || _current.IsResolved ||
+            _isComplete) return false;
+        return PlayFlash(_current, texture, new Color(1f, .04f, .04f), new Vector2(1.95f, 1.95f), .4f, .2f, true);
+    }
+
+    private bool PlayFlash(Gimmick source, Texture texture, Color color, Vector2 coverage,
+        float duration, float opacity, bool isFailure)
     {
         if (!isActiveAndEnabled || source == null || source != _current || _panel == null ||
             !_panel.gameObject.activeInHierarchy || texture == null || duration <= 0f || opacity <= 0f ||
@@ -189,7 +200,12 @@ public sealed class GimmickPanelView : MonoBehaviour
 
         // 進捗・個別成立・全成立が連続しても重ねず、強い方の演出を優先する。
         if (_flash != null && _flash.gameObject.activeSelf &&
-            Time.unscaledTime - _flashStartedAt < _flashSeconds && _flashPeak > opacity) return true;
+            Time.unscaledTime - _flashStartedAt < _flashSeconds)
+        {
+            // 緑の進捗・成功は赤より優先し、発光を重ねない。
+            if (isFailure && !_isFailureFlash) return true;
+            if (isFailure == _isFailureFlash && _flashPeak > opacity) return true;
+        }
         if (_flash == null)
         {
             var root = new GameObject("GimmickPanelBackFlash", typeof(RectTransform), typeof(RawImage));
@@ -210,6 +226,7 @@ public sealed class GimmickPanelView : MonoBehaviour
         rect.localRotation = Quaternion.identity;
         _flash.texture = texture;
         _flashColor = color;
+        _isFailureFlash = isFailure;
         _flashPeak = Mathf.Clamp01(opacity);
         _flashSeconds = duration;
         _flashStartedAt = Time.unscaledTime;
@@ -234,6 +251,7 @@ public sealed class GimmickPanelView : MonoBehaviour
     private void ResetFlash()
     {
         _flashPeak = 0f;
+        _isFailureFlash = false;
         if (_flash != null)
         {
             _flash.color = Color.clear;
