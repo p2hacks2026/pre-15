@@ -33,12 +33,26 @@ public sealed class GimmickPanelView : MonoBehaviour
     private VoiceAbilityInput _voice;
     private LeaderSwitch _leader;
     private ulong _round;
-    private static readonly Color Complete = new Color(0.40f, 1f, 0.73f);
-    private static readonly Color Pending = new Color(0.54f, 0.59f, 0.65f);
+    private Image[] _countMarks;
+    private Transform _peopleFrame;
+    private Transform _countFrame;
+    private static readonly Color Complete = Color.white;
+    private static readonly Color Pending = new Color(0.28f, 0.30f, 0.33f);
 
     private void Awake()
     {
-        if (_panel != null) _panel.gameObject.SetActive(false);
+        if (_panel != null)
+        {
+            _peopleFrame = _panel.Find("LeftConditionFrame");
+            _countFrame = _panel.Find("RightConditionFrame");
+            _panel.gameObject.SetActive(false);
+        }
+        // 既存の右上の！画像を回数表示として利用する。透明な親Imageは除外する。
+        var marks = new List<Image>();
+        if (_exclamation != null)
+            foreach (Image image in _exclamation.GetComponentsInChildren<Image>(true))
+                if (image != _exclamation && image.sprite != null) marks.Add(image);
+        _countMarks = marks.ToArray();
     }
 
     private void Update()
@@ -165,9 +179,18 @@ public sealed class GimmickPanelView : MonoBehaviour
         if (volume == VolumeRequirement.Normal) detail.Add("普通の声のみ");
         _hasVolume = volume != VolumeRequirement.Any;
         if (_volumeRoot != null) _volumeRoot.SetActive(_hasVolume);
-        if (_exclamation != null) _exclamation.gameObject.SetActive(volume == VolumeRequirement.Loud);
-        SetIndicators(_people, people, spoken);
-        SetIndicators(_segments, required > 1 && required <= 10 ? required : 0, current, true);
+        // 人数は左上、回数は右上、大声条件は声量バーと閾値で表示する。
+        bool hasPeople = simple && people > 0;
+        bool hasCount = simple && (required > 1 || required == 0);
+        bool showCountMarks = hasCount && required > 0 && _countMarks != null &&
+                              required <= _countMarks.Length;
+        if (_peopleFrame != null) _peopleFrame.gameObject.SetActive(hasPeople);
+        if (_countFrame != null) _countFrame.gameObject.SetActive(showCountMarks);
+        if (_exclamation != null) _exclamation.gameObject.SetActive(showCountMarks);
+        SetIndicators(_people, hasPeople ? people : 0, spoken);
+        SetIndicators(_countMarks, showCountMarks ? required : 0, current);
+        // 旧来の下側の回数バーは使用せず、右下の装飾はそのまま残す。
+        SetIndicators(_segments, 0, 0);
         float left = _hasVolume ? 0.25f : 0.12f;
         float right = 0.88f;
         if (_conditionText != null)
@@ -178,7 +201,7 @@ public sealed class GimmickPanelView : MonoBehaviour
             _conditionText.fontStyle = simple ? FontStyles.Bold : FontStyles.Normal;
             _conditionText.fontSizeMin = simple ? 26f : 15f;
             _conditionText.fontSizeMax = simple ? 88f : 43f;
-            _conditionText.overflowMode = TextOverflowModes.Overflow;
+            _conditionText.overflowMode = simple ? TextOverflowModes.Ellipsis : TextOverflowModes.Overflow;
             SetRect(_conditionText.rectTransform, left, simple ? 0.39f : 0.17f, right, 0.76f);
         }
         if (_stateText != null)
@@ -191,9 +214,11 @@ public sealed class GimmickPanelView : MonoBehaviour
         if (_progressText != null)
         {
             var counts = new List<string>();
-            if (simple && (required > 1 || required == 0))
+            // 既存の！の数を超える回数・無制限の条件は数値で正確に表示する。
+            if (hasCount && !showCountMarks)
                 counts.Add(Mathf.Max(0, current) + "/" + (required == 0 ? "∞" : required.ToString()) + " 回");
-            if (simple && people > 0) counts.Add(Mathf.Min(spoken, people) + "/" + people + " 人");
+            if (hasPeople && (_people == null || people > _people.Length))
+                counts.Add(Mathf.Min(Mathf.Max(0, spoken), people) + "/" + people + " 人");
             _progressText.text = string.Join("    ", counts);
             _progressText.gameObject.SetActive(counts.Count > 0);
             SetRect(_progressText.rectTransform, left, 0.12f, right, 0.27f);
@@ -237,7 +262,7 @@ public sealed class GimmickPanelView : MonoBehaviour
         rect.offsetMin = rect.offsetMax = Vector2.zero;
     }
 
-    private static void SetIndicators(Image[] icons, int required, int current, bool centered = false)
+    private static void SetIndicators(Image[] icons, int required, int current)
     {
         if (icons == null) return;
         int visible = Mathf.Min(Mathf.Max(0, required), icons.Length);
@@ -246,13 +271,7 @@ public sealed class GimmickPanelView : MonoBehaviour
             var icon = icons[i];
             if (icon == null) continue;
             icon.gameObject.SetActive(i < visible);
-            if (centered && i < visible)
-            {
-                float width = 1f / icons.Length;
-                float x = (1f - width * visible) * 0.5f + i * width;
-                SetRect(icon.rectTransform, x, 0f, x + width * 0.86f, 1f);
-            }
-            icon.color = i < current ? Complete : Pending;
+            icon.color = i < Mathf.Max(0, current) ? Complete : Pending;
         }
     }
 }
