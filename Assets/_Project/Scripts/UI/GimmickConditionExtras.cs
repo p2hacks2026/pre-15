@@ -57,9 +57,9 @@ public sealed class GimmickConditionExtras : MonoBehaviour
     private readonly List<int> _finishedChecks = new();
     private bool _hasRailSnapshot;
     private bool _railHadReaction;
-    private float _reactionScale = 1.3f;
-    private float _reactionAngle = 15f;
-    private float _reactionSeconds = 0.6f;
+    private float _reactionScale = 1.6f;
+    private float _reactionAngle = 30f;
+    private float _reactionSeconds = 0.7f;
 
     internal void ConfigureReaction(float scale, float angle, float duration)
     {

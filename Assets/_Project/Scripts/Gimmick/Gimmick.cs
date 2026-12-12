@@ -76,7 +76,7 @@ public class Gimmick : MonoBehaviour
         if (HasConditionTree) return Evaluator.GetProgress();
         if (Progress == null) return Array.Empty<GimmickNodeProgress>();
         return new[] { new GimmickNodeProgress(0, Progress.Current, Progress.Current > 0 && !Progress.IsComplete,
-            Progress.IsComplete, 0f, 0) };
+            Progress.IsComplete, 0f, 0, countColors: Progress is CountCondition count ? count.CountColors : 0u) };
     }
 
     public void ApplyRemoteProgress(IReadOnlyList<GimmickNodeProgress> progress)
@@ -89,8 +89,11 @@ public class Gimmick : MonoBehaviour
         else
         {
             int current = 0;
-            foreach (var item in progress) if (item.NodeId == 0) { current = item.Current; break; }
-            ApplyRemoteProgress(current);
+            uint countColors = 0;
+            foreach (var item in progress)
+                if (item.NodeId == 0) { current = item.Current; countColors = item.CountColors; break; }
+            if (Progress is CountCondition count) count.ApplyRemote(current, countColors);
+            else ApplyRemoteProgress(current);
         }
     }
 

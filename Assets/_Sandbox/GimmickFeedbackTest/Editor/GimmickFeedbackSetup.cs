@@ -83,6 +83,7 @@ public static class GimmickFeedbackSetup
         int changed = ApplyPrefabSet(paths, effects);
         foreach (Gimmick gimmick in fixedGimmicks)
             if (ApplyEffects(gimmick, effects)) changed++;
+        ApplySandboxTuning(scene);
         EditorSceneManager.MarkSceneDirty(scene);
         Require(EditorSceneManager.SaveScene(scene), "検証シーンを保存できません");
         Debug.Log("[#156] Sandbox適用完了: 対象Prefab " + paths.Count + "、固定配置 " +
@@ -126,6 +127,34 @@ public static class GimmickFeedbackSetup
         Debug.Log("[#156] 本番適用完了: 対象Prefab " + paths.Count + "、変更 " + changed +
             "。本番シーン・HUDは未保存です。再生して確認してください。");
     });
+
+    private static void ApplySandboxTuning(Scene scene)
+    {
+        // 本番のシーン・HUDは変更せず、検証シーン内のインスタンスだけに設定する。
+        var cameras = Components<SideViewCamera>(scene);
+        Require(cameras.Length == 1, "横視点カメラが一意に見つかりません");
+        var camera = cameras[0].GetComponent<Camera>();
+        Require(camera != null, "横視点カメラにCameraがありません");
+        camera.fieldOfView = 50f;
+        PrefabUtility.RecordPrefabInstancePropertyModifications(camera);
+        var cameraSetting = new SerializedObject(cameras[0]);
+        Property(cameraSetting, "_horizontalPosition").floatValue = 0.48f;
+        cameraSetting.ApplyModifiedPropertiesWithoutUndo();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(cameras[0]);
+
+        foreach (var view in Components<GimmickPanelView>(scene))
+        {
+            var setting = new SerializedObject(view);
+            Property(setting, "_reactionScale").floatValue = 1.6f;
+            Property(setting, "_reactionAngle").floatValue = 30f;
+            Property(setting, "_reactionSeconds").floatValue = 0.7f;
+            Property(setting, "_completeReactionScale").floatValue = 1.9f;
+            Property(setting, "_completeReactionAngle").floatValue = 35f;
+            Property(setting, "_completeReactionSeconds").floatValue = 0.8f;
+            setting.ApplyModifiedPropertiesWithoutUndo();
+            PrefabUtility.RecordPrefabInstancePropertyModifications(view);
+        }
+    }
 
     private static void Run(Action action)
     {
@@ -276,10 +305,10 @@ public static class GimmickFeedbackSetup
         var orange = new Color(1f, 0.48f, 0.18f, 1f);
         return new[]
         {
-            CreateVfx(0, material, cyan, 0.30f, 12, 0.055f, 0.16f, 1.6f),
-            CreateVfx(1, material, orange, 0.30f, 12, 0.055f, 0.16f, 1.6f),
-            CreateVfx(2, material, cyan, 0.50f, 24, 0.075f, 0.25f, 2.4f),
-            CreateVfx(3, material, white, 0.80f, 44, 0.10f, 0.38f, 3.2f)
+            CreateVfx(0, material, cyan, 0.30f, 12, 0.11f, 0.288f, 2.88f),
+            CreateVfx(1, material, orange, 0.30f, 12, 0.11f, 0.288f, 2.88f),
+            CreateVfx(2, material, cyan, 0.50f, 24, 0.15f, 0.45f, 4.32f),
+            CreateVfx(3, material, white, 0.80f, 44, 0.20f, 0.684f, 5.76f)
         };
     }
 
@@ -288,7 +317,25 @@ public static class GimmickFeedbackSetup
     {
         string path = SandboxVfx + "/" + EffectNames[index];
         var existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-        if (existing != null) return existing; // 再実行時に人の調整を上書きしない。
+        if (existing != null)
+        {
+            // #156で生成済みのVFXを再制作せず、承認された大きさ・拡散だけを更新する。
+            var contents = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                var emitter = contents.transform.Find("Particles");
+                var particle = emitter != null ? emitter.GetComponent<ParticleSystem>() : null;
+                Require(particle != null, "生成済みVFXの粒子が見つかりません: " + path);
+                var main = particle.main;
+                main.startSize = new ParticleSystem.MinMaxCurve(size * 0.55f, size);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(speed * 0.35f, speed);
+                var shape = particle.shape;
+                shape.radius = radius;
+                Require(PrefabUtility.SaveAsPrefabAsset(contents, path) != null, "VFXを更新できません: " + path);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(contents); }
+            return AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        }
         var root = new GameObject(Path.GetFileNameWithoutExtension(path));
         try
         {

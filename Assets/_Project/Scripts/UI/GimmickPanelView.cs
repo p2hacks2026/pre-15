@@ -26,17 +26,20 @@ public sealed class GimmickPanelView : MonoBehaviour
     [SerializeField] private Vector2 _waitingMax = new Vector2(0.68f, 0.84f);
     [SerializeField, Min(0f)] private float _completedSeconds = 0.85f;
     [Header("条件達成リアクション")]
-    [SerializeField, Min(1f)] private float _reactionScale = 1.3f;
-    [SerializeField, Min(0f)] private float _reactionAngle = 15f;
-    [SerializeField, Min(0f)] private float _reactionSeconds = 0.6f;
-    [SerializeField, Min(1f)] private float _completeReactionScale = 1.5f;
-    [SerializeField, Min(0f)] private float _completeReactionAngle = 20f;
-    [SerializeField, Min(0f)] private float _completeReactionSeconds = 0.75f;
+    [SerializeField, Min(1f)] private float _reactionScale = 1.6f;
+    [SerializeField, Min(0f)] private float _reactionAngle = 30f;
+    [SerializeField, Min(0f)] private float _reactionSeconds = 0.7f;
+    [SerializeField, Min(1f)] private float _completeReactionScale = 1.9f;
+    [SerializeField, Min(0f)] private float _completeReactionAngle = 35f;
+    [SerializeField, Min(0f)] private float _completeReactionSeconds = 0.8f;
     private readonly UiIconReaction _reaction = new();
     private bool _hasIndicatorSnapshot;
     private GimmickSpeechCondition _indicatorLeaf;
     private int _previousCount;
     private int _previousPeople;
+    private int _previousSpokenMask;
+    private uint _previousCountColors;
+    private readonly List<int> _peopleColorSlots = new();
     private Gimmick _current;
     private float _completeUntil;
     private bool _isComplete;
@@ -143,7 +146,9 @@ public sealed class GimmickPanelView : MonoBehaviour
         _reaction.ResetAll();
         _hasIndicatorSnapshot = false;
         _indicatorLeaf = null;
-        _previousCount = _previousPeople = 0;
+        _previousCount = _previousPeople = _previousSpokenMask = 0;
+        _previousCountColors = 0;
+        _peopleColorSlots.Clear();
     }
 
     private void Clear()
@@ -165,7 +170,8 @@ public sealed class GimmickPanelView : MonoBehaviour
 
     private void RefreshCondition(Gimmick gimmick, string fallback, bool completed)
     {
-        int required = 0, current = 0, people = 0, spoken = 0;
+        int required = 0, current = 0, people = 0, spoken = 0, spokenMask = 0;
+        uint countColors = 0;
         VolumeRequirement volume = VolumeRequirement.Any;
         var detail = new List<string>();
         string word = fallback ?? "";
@@ -188,6 +194,8 @@ public sealed class GimmickPanelView : MonoBehaviour
             // 減少条件の達成度は、下の時間バーに「達成度」として出す。
             if (speech is GimmickDecayCondition) required = 1;
             spoken = state.SpeakerCount;
+            spokenMask = state.SpokenMask;
+            countColors = state.CountColors;
             volume = speech.Volume;
             word = speech.Word.Length > 0 ? speech.Word : "発話";
             if (speech.Speaker == GimmickSpeechCondition.SpeakerMode.Color)
@@ -220,7 +228,13 @@ public sealed class GimmickPanelView : MonoBehaviour
                 if (color != null) { speakerColor = color.RequiredColor; detail.Add(DescribeColor(color.RequiredColor)); }
                 if (leader != null) detail.Add("先頭");
                 var progress = gimmick.Progress;
-                if (progress != null) { required = progress.Required; current = progress.Current; }
+                if (progress != null)
+                {
+                    required = progress.Required;
+                    current = progress.Current;
+                    var values = gimmick.GetNodeProgress();
+                    if (values.Count > 0) countColors = values[0].CountColors;
+                }
                 if (condition != null) volume = condition.Requirement;
             }
         }
@@ -240,13 +254,20 @@ public sealed class GimmickPanelView : MonoBehaviour
         // 初回表示・別条件への切り替えはスナップショットとして扱う。
         // 人数アイコンは既存の人数表示であり、プレイヤー固有の担当色とは区別する。
         bool sameLeaf = _hasIndicatorSnapshot && ReferenceEquals(_indicatorLeaf, leaf);
-        if (!sameLeaf) _reaction.ResetAll();
-        SetIndicators(_people, hasPeople ? people : 0, spoken, _previousPeople, sameLeaf);
-        SetIndicators(_countMarks, showCountMarks ? required : 0, current, _previousCount, sameLeaf);
+        if (!sameLeaf)
+        {
+            _reaction.ResetAll();
+            _peopleColorSlots.Clear();
+        }
+        SetPeopleIndicators(hasPeople ? people : 0, spoken, spokenMask, sameLeaf);
+        SetIndicators(_countMarks, showCountMarks ? required : 0, current, _previousCount,
+            sameLeaf, countColors, _previousCountColors);
         _indicatorLeaf = leaf;
         _hasIndicatorSnapshot = true;
         _previousPeople = spoken;
+        _previousSpokenMask = spokenMask;
         _previousCount = current;
+        _previousCountColors = countColors;
         // 旧来の下側の回数バーは使用せず、右下の装飾はそのまま残す。
         SetIndicators(_segments, 0, 0, 0, false);
         float left = _hasVolume ? 0.25f : 0.12f;
@@ -320,7 +341,42 @@ public sealed class GimmickPanelView : MonoBehaviour
         rect.offsetMin = rect.offsetMax = Vector2.zero;
     }
 
-    private void SetIndicators(Image[] icons, int required, int current, int previous, bool animate)
+    private Color SpeakerColor(int index)
+    {
+        if (index < 0) return Complete;
+        if (_leader == null) _leader = FindAnyObjectByType<LeaderSwitch>();
+        return _leader != null && _leader.TryGetColorEntry(index, out Color color, out _)
+            ? color : Complete;
+    }
+
+    private void SetPeopleIndicators(int required, int current, int mask, bool animate)
+    {
+        // 人数枠は発話済みの色を一度ずつ並べ、既存の枠をできるだけ動かさない。
+        _peopleColorSlots.RemoveAll(index => (mask & (1 << index)) == 0);
+        for (int index = 0; index < GimmickConditionNode.MaxPeople; index++)
+            if ((mask & (1 << index)) != 0 && !_peopleColorSlots.Contains(index))
+                _peopleColorSlots.Add(index);
+        if (_people == null) return;
+        int visible = Mathf.Min(Mathf.Max(0, required), _people.Length);
+        for (int i = 0; i < _people.Length; i++)
+        {
+            Image icon = _people[i];
+            if (icon == null) continue;
+            bool wasVisible = icon.gameObject.activeSelf;
+            bool isVisible = i < visible;
+            bool isDone = i < current;
+            int colorIndex = i < _peopleColorSlots.Count ? _peopleColorSlots[i] : -1;
+            bool isNew = colorIndex >= 0 ? (_previousSpokenMask & (1 << colorIndex)) == 0 : i >= _previousPeople;
+            if (!isVisible || !isDone) _reaction.Stop(icon.rectTransform);
+            icon.gameObject.SetActive(isVisible);
+            icon.color = isDone ? SpeakerColor(colorIndex) : Pending;
+            if (animate && wasVisible && isVisible && isDone && isNew)
+                _reaction.Play(icon.rectTransform, _reactionScale, _reactionAngle, _reactionSeconds);
+        }
+    }
+
+    private void SetIndicators(Image[] icons, int required, int current, int previous, bool animate,
+        uint colors = 0, uint previousColors = 0)
     {
         if (icons == null) return;
         int visible = Mathf.Min(Mathf.Max(0, required), icons.Length);
@@ -331,10 +387,13 @@ public sealed class GimmickPanelView : MonoBehaviour
             bool wasVisible = icon.gameObject.activeSelf;
             bool isVisible = i < visible;
             bool isDone = i < Mathf.Max(0, current);
+            int index = GimmickNodeProgress.DecodeCountColor(colors, i);
+            bool isNew = i >= Mathf.Max(0, previous) ||
+                index != GimmickNodeProgress.DecodeCountColor(previousColors, i);
             if (!isVisible || !isDone) _reaction.Stop(icon.rectTransform);
             icon.gameObject.SetActive(isVisible);
-            icon.color = isDone ? Complete : Pending;
-            if (animate && wasVisible && isVisible && isDone && i >= Mathf.Max(0, previous))
+            icon.color = isDone ? SpeakerColor(index) : Pending;
+            if (animate && wasVisible && isVisible && isDone && isNew)
                 _reaction.Play(icon.rectTransform, _reactionScale, _reactionAngle, _reactionSeconds);
         }
     }
