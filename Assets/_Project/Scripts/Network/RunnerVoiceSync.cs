@@ -209,6 +209,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         }
 
         _slots = SortSlots(_fixedSlots);
+        if (GetComponent<RunnerGameSync>() != null) words.Add(GameStartCondition.Word);
         foreach (string word in words)
             if (!_vocabulary.RegisterKeyword(word)) return false;
         _voiceInput.SetRecognitionWords(_vocabulary.GetRecognitionWords());
@@ -468,7 +469,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     /// <summary>発話ごとに番号を増やし、認識した言葉だけを送る。</summary>
     public bool SubmitLocalUtterance(string word, float passion)
     {
-        if (!_isConfigured || _network == null || !_network.IsConnected || !_network.IsPlaying ||
+        if (!_isConfigured || _network == null || !_network.IsConnected || !_network.CanAcceptVoiceInput ||
             _network.IsEnding || _lastLocalSequence == ulong.MaxValue ||
             !RunnerVoiceRequest.IsValid(_lastLocalSequence + 1, word, passion)) return false;
         _lastLocalSequence++;
@@ -480,7 +481,7 @@ public sealed class RunnerVoiceSync : MonoBehaviour
     public bool ProcessRequest(ulong clientId, ulong sequence, string word, float passion, RunnerMember speaker)
     {
         using var profile = VoskKeywordRecognizer.IsLatencyMeasurementEnabled ? ActionJudge.Auto() : default;
-        if (!_isConfigured || _network == null || !_network.IsHost || !_network.IsPlaying || _network.IsEnding ||
+        if (!_isConfigured || _network == null || !_network.IsHost || !_network.CanAcceptVoiceInput || _network.IsEnding ||
             !_train.HasLocalAuthority || !_network.TryGetMember(clientId, out RunnerMember actualSpeaker) ||
             actualSpeaker != speaker || !RunnerVoiceRequest.IsValid(sequence, word, passion)) return false;
         if (_lastSequenceByClient.TryGetValue(clientId, out ulong last) && sequence <= last)
@@ -490,6 +491,9 @@ public sealed class RunnerVoiceSync : MonoBehaviour
         }
         _lastSequenceByClient[clientId] = sequence;
         Debug.Log("[発話同期] 話者: " + speaker.name + " / #" + sequence + " / " + word + " (" + (passion * 100f).ToString("F0") + "%)", this);
+
+        // 開始待機中の発話は開始条件だけに使い、交代・ギミックへ渡さない。
+        if (_network.IsAwaitingStartVoice) return _network.TryAcceptStartWord(clientId, word);
 
         // 一つの発話を二つの操作に使わない。呼びかけを優先し、残りは停止中の障害物へ渡す。
         if (_leaderSwitch.IsCallWord(word))

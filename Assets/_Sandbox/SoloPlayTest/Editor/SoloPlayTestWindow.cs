@@ -102,7 +102,7 @@ public sealed class SoloPlayTestWindow : EditorWindow
         }
         if (network.SoloMicrophoneEnabled)
             EditorGUILayout.LabelField("音声認識", network.SoloRecognizerReady ? "準備完了" :
-                network.IsPlaying || network.IsStarting ? "準備中" : "停止中");
+                network.CanAcceptVoiceInput || network.IsStarting ? "準備中" : "停止中");
 
         using (new EditorGUI.DisabledScope(busy))
         {
@@ -133,11 +133,17 @@ public sealed class SoloPlayTestWindow : EditorWindow
         }
 
         EditorGUILayout.Space();
-        DrawPresets(network, !busy && network.IsPlaying);
+        if (network.IsAwaitingStartVoice)
+        {
+            EditorGUILayout.LabelField("開始条件", $"{network.StartVoiceCount} / {network.PlayerCount}");
+            using (new EditorGUI.DisabledScope(busy))
+                if (DrawButton(GameStartCondition.Word + "！")) SubmitWord(network, GameStartCondition.Word);
+        }
+        DrawPresets(network, !busy && network.CanAcceptVoiceInput);
         if (network.IsConnected)
         {
             _word = EditorGUILayout.TextField("自由入力", _word);
-            using (new EditorGUI.DisabledScope(busy || !network.IsPlaying || !RunnerVoiceRequest.IsValid(1, _word)))
+            using (new EditorGUI.DisabledScope(busy || !network.CanAcceptVoiceInput || !RunnerVoiceRequest.IsValid(1, _word)))
                 if (DrawButton("発話")) SubmitWord(network, _word);
 
             EditorGUILayout.Space();
@@ -428,7 +434,7 @@ public sealed class SoloPlayTestWindow : EditorWindow
 
     private void SubmitWord(RunnerNetworkSync network, string word)
     {
-        if (network == null || !network.IsPlaying || network.IsStarting) return;
+        if (network == null || !network.CanAcceptVoiceInput || network.IsStarting) return;
         bool changed = network.TrySubmitSoloUtterance(word);
         _message = changed ? $"「{word}」: 判定に成功しました。" :
             $"「{word}」: 状態変化なし。発話条件・Consoleを確認してください。";
