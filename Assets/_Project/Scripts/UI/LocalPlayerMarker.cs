@@ -8,10 +8,11 @@ using UnityEngine;
 public class LocalPlayerMarker : MonoBehaviour
 {
     private const int TextureSize = 64;
+    private const float HeadClearance = 0.22f;
 
     private static Sprite s_triangleSprite;
 
-    [Tooltip("キャラクターの足元からマークの中心までの高さ（m）")]
+    [Tooltip("キャラクターの足元からマークの中心までの最低高さ（m）")]
     [SerializeField, Min(0f)] private float _height = 2.2f;
     [Tooltip("マークの大きさ（m）")]
     [SerializeField, Min(0.05f)] private float _size = 0.5f;
@@ -21,6 +22,8 @@ public class LocalPlayerMarker : MonoBehaviour
     [SerializeField, Min(0f)] private float _bobAmplitude = 0.08f;
 
     private Transform _icon;
+    private SpriteRenderer _iconRenderer;
+    private Renderer[] _modelRenderers;
 
     /// <summary>指定したプレイヤーの子に△マークを付ける。すでに付いていればそれを返す。</summary>
     public static LocalPlayerMarker Attach(RunnerMember member)
@@ -48,11 +51,15 @@ public class LocalPlayerMarker : MonoBehaviour
         _icon = icon.transform;
 
         SpriteRenderer sr = icon.AddComponent<SpriteRenderer>();
+        _iconRenderer = sr;
         sr.sprite = GetTriangleSprite();
         sr.color = _color;
         sr.sortingOrder = 100;
         // スプライトの元サイズ(1m)を指定の大きさにそろえる。
         _icon.localScale = Vector3.one * _size;
+        // 主人公のモデルだけを取得し、波紋や他の頭上UIを高さ計算に含めない。
+        Transform model = transform.parent != null ? transform.parent.Find("Model") : null;
+        _modelRenderers = model != null ? model.GetComponentsInChildren<Renderer>(true) : null;
         UpdatePose();
     }
 
@@ -63,15 +70,32 @@ public class LocalPlayerMarker : MonoBehaviour
 
     private void UpdatePose()
     {
-        // 親の回転・拡大に影響されず、頭上に置いてカメラの向きにそろえる。
-        float bob = _bobAmplitude > 0f ? Mathf.Sin(Time.time * 4f) * _bobAmplitude : 0f;
-        transform.position = transform.parent.position + Vector3.up * (_height + bob);
-
+        if (transform.parent == null) return;
+        // 頭上に置いてカメラの向きにそろえる。
         Camera cam = Camera.main;
         if (cam != null)
         {
             transform.rotation = cam.transform.rotation;
         }
+
+        Vector3 basePosition = transform.parent.position;
+        float centerY = basePosition.y + _height;
+        float halfHeight = _iconRenderer != null
+            ? _iconRenderer.bounds.extents.y : _size * 0.5f;
+        if (_modelRenderers != null)
+        {
+            foreach (Renderer item in _modelRenderers)
+            {
+                if (item == null || !item.enabled || !item.gameObject.activeInHierarchy ||
+                    !(item is MeshRenderer || item is SkinnedMeshRenderer)) continue;
+                // モデルの最上端に対して、△の下端が揺れの最低位置でも離れるようにする。
+                centerY = Mathf.Max(centerY,
+                    item.bounds.max.y + halfHeight + HeadClearance + _bobAmplitude);
+            }
+        }
+        float bob = _bobAmplitude > 0f ? Mathf.Sin(Time.time * 4f) * _bobAmplitude : 0f;
+        basePosition.y = centerY + bob;
+        transform.position = basePosition;
     }
 
     // 下向きの△を実行時に1枚だけ生成して使い回す（外部アセット・シェーダー不要）。

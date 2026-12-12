@@ -13,17 +13,24 @@ MonoBehaviour:
   m_Name: GimmickPlacementSettings
   m_EditorClassIdentifier: Assembly-CSharp::GimmickPlacementSettings
   _entries:
-  - _name: Door_Color
-    _prefab: {fileID: 8167179850315956297, guid: 0d4154b0c0b0b754e8854c4f3d38ca11, type: 3}
-    _weight: 3
-    _difficulty: 2
+  - _name: Gimmick_Laser_224_01_Basic
+    _prefab: {fileID: 298107841238176987, guid: fc2b6f537e95d7340a4414b728cf22d7, type: 3}
+    _weight: 1
+    _difficulty: 1
     _maxCount: 0
-    _words: []
-    _usePlayerColor: 1
-    _wordNodeId: -1
+    _words:
+    - "\u3072\u3089\u3051"
+    - "\u304B\u3044\u3058\u3087"
+    - "\u3068\u3063\u3071"
+    - "\u3059\u3059\u3081"
+    - "\u304D\u3069\u3046"
+    - "\u3068\u307E\u308C"
+    - "\u3044\u304F\u305E"
+    _usePlayerColor: 0
+    _wordNodeId: 0
     _colorNodeId: -1
-  - _name: Door_Shout
-    _prefab: {fileID: 443364633076294167, guid: cd8d1449b8d6eba458515b25aa9a99bc, type: 3}
+  - _name: Gimmick_Laser_224_02_Shout
+    _prefab: {fileID: 8113243404237191835, guid: d9616fb6e2b0b6c4e9730baabdda4d02, type: 3}
     _weight: 1
     _difficulty: 1
     _maxCount: 0
@@ -31,8 +38,28 @@ MonoBehaviour:
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_WordLoud
-    _prefab: {fileID: 4266385356542572092, guid: e8227933c80f22942adc83f329080205, type: 3}
+  - _name: Gimmick_Laser_224_03_Choice
+    _prefab: {fileID: 5259418850805395151, guid: f4e72b5d1c0868a479dcf26f8f86e9c0, type: 3}
+    _weight: 1
+    _difficulty: 1
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_04_WordLoud
+    _prefab: {fileID: 5888890659101583766, guid: f09967263c8cdaf4f8402414052b926d, type: 3}
+    _weight: 1
+    _difficulty: 2
+    _maxCount: 0
+    _words:
+    - "\u3068\u3063\u3071"
+    - "\u3044\u304F\u305E"
+    _usePlayerColor: 0
+    _wordNodeId: 0
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_05_NormalVoice
+    _prefab: {fileID: 2656772878464757398, guid: f7b543f8b30e0f748aed3efe6ea0a7c2, type: 3}
     _weight: 1
     _difficulty: 2
     _maxCount: 0
@@ -40,8 +67,26 @@ MonoBehaviour:
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_Repeat
-    _prefab: {fileID: 7109684903828578688, guid: 497d495bc6c349d409463813756ba963, type: 3}
+  - _name: Gimmick_Laser_224_06_Leader
+    _prefab: {fileID: 1776369024783374326, guid: 2debf3c789f10db42b6f19666e38d94e, type: 3}
+    _weight: 1
+    _difficulty: 2
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_07_Color
+    _prefab: {fileID: 3929513000581747905, guid: 382cb7d14e021784fa6835e768e47631, type: 3}
+    _weight: 1
+    _difficulty: 2
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 1
+    _wordNodeId: -1
+    _colorNodeId: 0
+  - _name: Gimmick_Laser_224_08_Repeat
+    _prefab: {fileID: 4842060214281101116, guid: 3083ac01f9d562e41a92049e2cdc7216, type: 3}
     _weight: 1
     _difficulty: 3
     _maxCount: 0
@@ -49,8 +94,129 @@ MonoBehaviour:
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_RepeatLoud
-    _prefab: {fileID: 4489704069669243751, guid: f6fe0478756003d4dab03a263653e528, type: 3}
+  - _name: Gimmick_Laser_224_09_ShoutRepeat
+    _prefab: {fileID: 8019900021426933641, guid: 77e0e9912d700c64293b6a24000eea3e, type: 3}
+    _weight: 1
+    _difficulty: 3
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_10_PowerOn
+    _prefab: {fileID: 3555894698592111710, guid: f33e1705b1c3ab649a8dcde286b349ac, type: 3}
+    _weight: 1
+    _difficulty: 3
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_11_Support
+    _prefab: {fileID: 2200810489662701074, guid: 6219bbb790ecfec4bacf724cc9a5eabb, type: 3}
+    _weight: 1
+    _difficulty: 3
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_43_ReadyGo
+    _prefab: {fileID: 4436722109365572039, guid: eacdd3847d3c740419eb2c8cc89a0f8c, type: 3}
+    _weight: 1
+    _difficulty: 3
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_12_ColorLoud
+    _prefab: {fileID: 1314962777206452712, guid: 8e85b428b10198b44a14f924b1812bbe, type: 3}
+    _weight: 1.5
+    _difficulty: 4
+    _maxCount: 0
+    _words:
+    - "\u3068\u3063\u3071"
+    - "\u3044\u304F\u305E"
+    _usePlayerColor: 1
+    _wordNodeId: 0
+    _colorNodeId: 0
+  - _name: Gimmick_Laser_224_13_ColorRepeat
+    _prefab: {fileID: 7774359728186610250, guid: db0d2acd454ba1641a903b23b7fd72ae, type: 3}
+    _weight: 1.5
+    _difficulty: 4
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 1
+    _wordNodeId: -1
+    _colorNodeId: 0
+  - _name: Gimmick_Laser_224_14_ColorChoice_12
+    _prefab: {fileID: 6910064546796841009, guid: 1ba1ed0cb816246459265426ba8a1ed5, type: 3}
+    _weight: 0.25
+    _difficulty: 4
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_14_ColorChoice_13
+    _prefab: {fileID: 2499151787792019241, guid: ba9dc90e0b9cad047b029d438e670c95, type: 3}
+    _weight: 0.25
+    _difficulty: 4
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_14_ColorChoice_23
+    _prefab: {fileID: 8083596111662757746, guid: 36a653a24096c6343b367968edad3571, type: 3}
+    _weight: 0.25
+    _difficulty: 4
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_14_ColorChoice_14
+    _prefab: {fileID: 6873346788396963729, guid: 8ebd2a93795130d438abc3807d326273, type: 3}
+    _weight: 0.25
+    _difficulty: 4
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_14_ColorChoice_24
+    _prefab: {fileID: 2284814073191562702, guid: 8ca30286ab1f1184fbd5533796e244f2, type: 3}
+    _weight: 0.25
+    _difficulty: 4
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_14_ColorChoice_34
+    _prefab: {fileID: 4496678112813515204, guid: 0929e9df1ed39594e8c8050de3b02fc4, type: 3}
+    _weight: 0.25
+    _difficulty: 4
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_15_People2
+    _prefab: {fileID: 6895475838433658427, guid: 87a866ca3e6d25543bbc83e0ba833939, type: 3}
+    _weight: 1
+    _difficulty: 4
+    _maxCount: 0
+    _words:
+    - "\u3059\u3059\u3081"
+    - "\u3072\u3089\u3051"
+    _usePlayerColor: 0
+    _wordNodeId: 0
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_16_TimingStop
+    _prefab: {fileID: 4709910019332443218, guid: f3db042c922f28d4b90caba77b2773c1, type: 3}
     _weight: 1
     _difficulty: 4
     _maxCount: 0
@@ -58,8 +224,188 @@ MonoBehaviour:
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_PeopleAll
-    _prefab: {fileID: 8177946740571265300, guid: 37c18b373ee10f948892946955bea9e8, type: 3}
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_12
+    _prefab: {fileID: 6275201708707879580, guid: b42ef6c5e735206418d059f8f38ccec7, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_21
+    _prefab: {fileID: 7209352913229696792, guid: 67908e3385ff8454c801d7996bca46b3, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_13
+    _prefab: {fileID: 485911275892986590, guid: 47438342ca4310b4cae80e7b478aef60, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_31
+    _prefab: {fileID: 8479220028268046590, guid: 994024bf7a9dadf439b70609a8474e2a, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_23
+    _prefab: {fileID: 2129951608292355731, guid: 11633a3386c9fb9478c16cf582b0d877, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_32
+    _prefab: {fileID: 8443533935050544157, guid: 67f232a29008cf44fa9141c469ed7dbf, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_14
+    _prefab: {fileID: 2583243858874130261, guid: 23cb4e761a7663d4181a8944356d1681, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_41
+    _prefab: {fileID: 7407842653242938251, guid: 1d8352a71fdd2d147a23fc2bd9c5605f, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_24
+    _prefab: {fileID: 6900994744627084179, guid: c1344705228b17c4ab269a6f219fd02e, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_42
+    _prefab: {fileID: 7418312295049702255, guid: d48e26ab4388db84a9131cbe458c8213, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_34
+    _prefab: {fileID: 5102340417809401639, guid: a32033deb1311c1419009bf86307fbe5, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_17_ColorPowerOn_43
+    _prefab: {fileID: 7382576394254943575, guid: f23f2fc4549c59144a7bf6a99ff3f76a, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_18_PersonalPowerOn_1
+    _prefab: {fileID: 5182150269879804494, guid: f643dc4d711059b45a455a64f078aa62, type: 3}
+    _weight: 0.375
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_18_PersonalPowerOn_2
+    _prefab: {fileID: 658070513386697660, guid: dbcf75311336f904bb41722f390cce1d, type: 3}
+    _weight: 0.375
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_18_PersonalPowerOn_3
+    _prefab: {fileID: 7518081898772795663, guid: 32ebf477e61045347882324848b422ad, type: 3}
+    _weight: 0.375
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_18_PersonalPowerOn_4
+    _prefab: {fileID: 1106785826806036594, guid: 81211449eb7ac0043bd1e8b5a530d05f, type: 3}
+    _weight: 0.375
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_19_VoiceSwitch_1
+    _prefab: {fileID: 2415091826844280713, guid: b7558f2b8a7b3784e8387d34e8decb94, type: 3}
+    _weight: 0.375
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_19_VoiceSwitch_2
+    _prefab: {fileID: 877030902328247882, guid: 34d2c00803bb4604f8150dd1a828e827, type: 3}
+    _weight: 0.375
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_19_VoiceSwitch_3
+    _prefab: {fileID: 2638626058442189903, guid: 6b924a94617239a4e8dd80349d1864f2, type: 3}
+    _weight: 0.375
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_19_VoiceSwitch_4
+    _prefab: {fileID: 5414846670317566905, guid: d38d4f2a8326c2a40a8f923c9d442c20, type: 3}
+    _weight: 0.375
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_20_AllLoud
+    _prefab: {fileID: 7050605701817537648, guid: 99d5bf5bd4fd8d147b4398e274b6c3e5, type: 3}
     _weight: 1
     _difficulty: 5
     _maxCount: 0
@@ -67,80 +413,1396 @@ MonoBehaviour:
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_People2
-    _prefab: {fileID: 8762517118805725749, guid: 87dc6be763d540140b2d59ec89b7440c, type: 3}
-    _weight: 1
-    _difficulty: 4
-    _maxCount: 0
-    _words: []
-    _usePlayerColor: 0
-    _wordNodeId: -1
-    _colorNodeId: -1
-  - _name: Door_People2Count3
-    _prefab: {fileID: 4626599186203116655, guid: 4b231e0df3270584ebb7b75dcea0e08d, type: 3}
-    _weight: 1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_12
+    _prefab: {fileID: 1718027177116885482, guid: 7d60dc6e00ab34849a70dcef3d19a897, type: 3}
+    _weight: 0.125
     _difficulty: 5
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_PeopleGroup
-    _prefab: {fileID: 4352341426486136264, guid: a0ab29e0830b7ff41a237b2003873656, type: 3}
-    _weight: 1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_21
+    _prefab: {fileID: 6634630329990587972, guid: effa8e0c55dec6349bd5668d14747f96, type: 3}
+    _weight: 0.125
     _difficulty: 5
     _maxCount: 0
     _words: []
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_MultiWord
-    _prefab: {fileID: 4023725637706999194, guid: 59e063394c9361e40a8152e71bf16044, type: 3}
-    _weight: 1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_13
+    _prefab: {fileID: 5837445996877841806, guid: cc781bfdb5e6d344b8a102575d94ae42, type: 3}
+    _weight: 0.125
     _difficulty: 5
-    _maxCount: 1
+    _maxCount: 0
     _words: []
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_MultiWord3
-    _prefab: {fileID: 4023725637706999194, guid: d488b514ed4cb784980c9951491a0195, type: 3}
+  - _name: Gimmick_Laser_224_45_ColorGoReply_31
+    _prefab: {fileID: 7248902944778549447, guid: f4511128650f8234f8d50565b8666171, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_23
+    _prefab: {fileID: 4662730941878396624, guid: 85f78b688dab5be49a02919c37125ca9, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_32
+    _prefab: {fileID: 2043363229600494725, guid: 111e6d8ed26ab144bb8cb72fdb546ea2, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_14
+    _prefab: {fileID: 5895458952732192550, guid: 3cc1d066dab4c3241909625801b56bad, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_41
+    _prefab: {fileID: 6043200558105216434, guid: 7f33de54df7e4f949b6519d53c5c07fd, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_24
+    _prefab: {fileID: 9213644437067149785, guid: ad268510f5e49124ab1fddb125abeba8, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_42
+    _prefab: {fileID: 373738180999942845, guid: 0947ab65617228b4c9579c13f0e00ac8, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_34
+    _prefab: {fileID: 2378024611581322773, guid: 2882b7a7afe9e4544b40bdc09b87d7a7, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_45_ColorGoReply_43
+    _prefab: {fileID: 6655409112285507429, guid: 564e113ee4c09224eb9eadb96b8f03eb, type: 3}
+    _weight: 0.125
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_12
+    _prefab: {fileID: 5363826949260810307, guid: 44282da4360cb144d9513a8dd6176ffc, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_21
+    _prefab: {fileID: 6503938806552161162, guid: 089a37c8dd84736458846f82ec2c32f1, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_13
+    _prefab: {fileID: 965755036716016186, guid: bf4e7526e43697b428b6f4707bd0611d, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_31
+    _prefab: {fileID: 4410057075902878822, guid: 0c82d4481593a72498a06c92445e8227, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_23
+    _prefab: {fileID: 1787289340556397074, guid: c102624c04deac749aaf98c2728f19a6, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_32
+    _prefab: {fileID: 8949517787409165702, guid: 5da95101987392d4eb2e82965807e454, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_14
+    _prefab: {fileID: 459921577076787325, guid: d861179e4f422ef4a9ccdaeb580e9f37, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_41
+    _prefab: {fileID: 6147375907422094138, guid: 55c6d749d11897147878639332231072, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_24
+    _prefab: {fileID: 3050887876098172255, guid: 5c8c7c88ffe4b1f4999ee412c4f48e26, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_42
+    _prefab: {fileID: 5055042197725923533, guid: 382918bd326fe5247ad433d78c42c003, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_34
+    _prefab: {fileID: 324319679642784364, guid: 9210cbaec1efa3147ba46751988a95e1, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_21_Rescue_43
+    _prefab: {fileID: 152303329754519574, guid: a39ca8cfe17624544810480cc661234e, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_12
+    _prefab: {fileID: 7499584475689902855, guid: e3969a0fe1a2ddd459369f453fbe6b59, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_21
+    _prefab: {fileID: 7390424543600103516, guid: 42180f35ef9d106429f63c31df3d5cda, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_13
+    _prefab: {fileID: 5725435649103420947, guid: 654a8cda5119f554a85bf1452cbbda62, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_31
+    _prefab: {fileID: 6777412490693930571, guid: 653e3a54ba0940345af6c37b474af644, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_23
+    _prefab: {fileID: 3700281049310942258, guid: f6d991c5962efa541b513b1ae6b3a71e, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_32
+    _prefab: {fileID: 1943998240339195526, guid: 413e44292d9f6f846a5cb8f0301a127d, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_14
+    _prefab: {fileID: 2468440645159541468, guid: 2c2d57dba9328ec4499859e8f7cd0325, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_41
+    _prefab: {fileID: 2333787801216177064, guid: b1f9f182b6aefb04e8df22c806098a3a, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_24
+    _prefab: {fileID: 4216689410853003228, guid: 43e1c35ea58f0b44e8da2f13196a988d, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_42
+    _prefab: {fileID: 1155642407148014879, guid: 482530e4220297a4cbafa7931e0d5abe, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_34
+    _prefab: {fileID: 9091713526662743850, guid: f8539dcdb1abc1f42b9343981e8cdae1, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_22_Reply_43
+    _prefab: {fileID: 4527928117913335175, guid: 6ff79ba9ce278714997f4c54c6d87b02, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_23_TwoColorRepeat_12
+    _prefab: {fileID: 7138820588149890551, guid: 943e976d4eb820948aafae359332211d, type: 3}
+    _weight: 0.25
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_23_TwoColorRepeat_13
+    _prefab: {fileID: 5154404459189177160, guid: 24c47b1c46cd8d34a83af6181ea5f711, type: 3}
+    _weight: 0.25
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_23_TwoColorRepeat_23
+    _prefab: {fileID: 2282321292047467740, guid: 43c7f19a0a0b9034087e9733971ac786, type: 3}
+    _weight: 0.25
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_23_TwoColorRepeat_14
+    _prefab: {fileID: 6507735897780687646, guid: 5ea7720671834e24e860be8e7c5d384c, type: 3}
+    _weight: 0.25
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_23_TwoColorRepeat_24
+    _prefab: {fileID: 4353543480097093929, guid: f411d3741d8eccd45a73aca38884fe3b, type: 3}
+    _weight: 0.25
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_23_TwoColorRepeat_34
+    _prefab: {fileID: 9169307188458133835, guid: b5f96d5601e19664a9ff63ca25902e30, type: 3}
+    _weight: 0.25
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_24_Recruit
+    _prefab: {fileID: 632973693887749781, guid: 69cb2c0c946cb6c40a07a7f6d465503b, type: 3}
     _weight: 1
     _difficulty: 6
-    _maxCount: 1
+    _maxCount: 0
     _words: []
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_DynamicRole
-    _prefab: {fileID: 8167179850315956297, guid: fc27a599b3d6f124bbb834f4f0d1b147, type: 3}
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_12
+    _prefab: {fileID: 7983587357708720871, guid: eb14b6ad12dc58346a6504f4d6c9d30c, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_21
+    _prefab: {fileID: 5754063945079887211, guid: 14730f01d7c81ed48b2d184538d60d81, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_13
+    _prefab: {fileID: 7859953689390363594, guid: c9c614ba23517d443bc36f7fd1ed793f, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_31
+    _prefab: {fileID: 730989589601869035, guid: 5ae275b928babca4881daf3896b51e76, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_23
+    _prefab: {fileID: 4564962096641695458, guid: bbfdfea9310d2834c876b05147ecded5, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_32
+    _prefab: {fileID: 7190246451567523015, guid: ef4dda1c13190d7409153725f4590d9c, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_14
+    _prefab: {fileID: 1130924336902292100, guid: 9a3ddbfa3ac62124a8bc16c0935a32b3, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_41
+    _prefab: {fileID: 3161915827986947348, guid: 40269530881dc364cb59a76ef3ab2541, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_24
+    _prefab: {fileID: 8492840893765842804, guid: 36969c701dc971546b2e26d6b820388d, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_42
+    _prefab: {fileID: 912526982080846598, guid: e8b2d7a8371b3434a8d4764c2fe07ecf, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_34
+    _prefab: {fileID: 7970824709437521366, guid: 1277f468107c9b3449f91c3449aa7065, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_46_ColorReadyGo_43
+    _prefab: {fileID: 3284978216496610180, guid: 8777f02a861522441967f6f08ea61cd5, type: 3}
+    _weight: 0.125
+    _difficulty: 6
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_123
+    _prefab: {fileID: 8212381607863241525, guid: 6df5f8910a676b545aa3daa5b4dea89f, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_231
+    _prefab: {fileID: 628036708984274318, guid: 95e9feed8f5da4c468478b960b0823d3, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_312
+    _prefab: {fileID: 7661994110326939742, guid: 201da8c7a4dbe42459f9e32f23012cf5, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_124
+    _prefab: {fileID: 5439029865342669912, guid: 5d654aafdbeffae49812665e412c1202, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_241
+    _prefab: {fileID: 6871360030173376341, guid: 8e73fd87771bfd94daff47999d3fd6b4, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_412
+    _prefab: {fileID: 344022998700282194, guid: bd13332f3ced9644188b8290be808398, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_134
+    _prefab: {fileID: 633447036705085858, guid: 90d24148907482f47b2367854ef8cb70, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_341
+    _prefab: {fileID: 6698262715426332417, guid: 7cbaca51f28131046858cc0446bc2436, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_413
+    _prefab: {fileID: 4802465654577489546, guid: 6fd5ae26c8f3502489f5a454ca243d5b, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_234
+    _prefab: {fileID: 6135982712182132860, guid: 628b941c87e3f5740a6591f95ed54af1, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_342
+    _prefab: {fileID: 1748038439487603577, guid: 1d6aa7831c150244b96b2f5b2f921dd8, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_25_ThreeColorPower_423
+    _prefab: {fileID: 7429259220062218853, guid: 9e78e1c0da8278e4c80ca9a74ab17315, type: 3}
+    _weight: 0.125
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_26_ColorTimingLoud
+    _prefab: {fileID: 92484261338213767, guid: 836ef955291b7b6468f0d9948bafa855, type: 3}
+    _weight: 1.5
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 1
+    _wordNodeId: -1
+    _colorNodeId: 1
+  - _name: Gimmick_Laser_224_27_ColorCharge
+    _prefab: {fileID: 2415055571410051206, guid: 1775679f65b4d464ea4ce1d76f7d0af8, type: 3}
+    _weight: 1.5
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 1
+    _wordNodeId: -1
+    _colorNodeId: 1
+  - _name: Gimmick_Laser_224_28_DynamicRescue
+    _prefab: {fileID: 4393549671410328530, guid: 3b9e9c6fdb77f724d9adb1d5fca625e9, type: 3}
     _weight: 1
     _difficulty: 7
-    _maxCount: 1
+    _maxCount: 0
     _words: []
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_ProgressDecay
-    _prefab: {fileID: 8167179850315956297, guid: e454985f5badb0942956d54ce13740fa, type: 3}
-    _weight: 1
+  - _name: Gimmick_Laser_224_47_ColorGoAll
+    _prefab: {fileID: 1765115929129503109, guid: fff8f503beb174342bece9def337d5a3, type: 3}
+    _weight: 1.5
     _difficulty: 7
-    _maxCount: 1
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 1
+    _wordNodeId: -1
+    _colorNodeId: 1
+  - _name: Gimmick_Laser_224_29_ColorCommand_12
+    _prefab: {fileID: 7812068477722315461, guid: 52bc326392484ce44b884135565da2eb, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
     _words: []
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_Timing
-    _prefab: {fileID: 7109684903828578688, guid: 8960dba23853cd74fb76013b81e151b3, type: 3}
+  - _name: Gimmick_Laser_224_29_ColorCommand_21
+    _prefab: {fileID: 8025292420092513927, guid: 0ded816225b96674e8a523475ed1c92b, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_29_ColorCommand_13
+    _prefab: {fileID: 455996808347853478, guid: abd3e441a885ef346b75f6a20c065bbe, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_29_ColorCommand_31
+    _prefab: {fileID: 1598316626565005143, guid: d2055f1ab680184488913152f7058b7d, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_29_ColorCommand_23
+    _prefab: {fileID: 8016804007751371967, guid: 609d6d90acb1813409b2124ff807c32e, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_29_ColorCommand_32
+    _prefab: {fileID: 192226315408821288, guid: 779d3315de35ef9479571ed47140f6b1, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_29_ColorCommand_14
+    _prefab: {fileID: 7142326502336205519, guid: 57b0edebd007d404789efa0eb3742f0b, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_29_ColorCommand_41
+    _prefab: {fileID: 5610617330654337418, guid: 6b30187cf868925499d1844e3328ed22, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_29_ColorCommand_24
+    _prefab: {fileID: 491269761713577820, guid: c2ce735637eb9d8448106a8f16a0ac37, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_29_ColorCommand_42
+    _prefab: {fileID: 2700692898686100835, guid: dd533d7e0677ff940ba300fe802db8eb, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_29_ColorCommand_34
+    _prefab: {fileID: 6429041261725396648, guid: fba07215b5666494c8e82ec15bc55af4, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_29_ColorCommand_43
+    _prefab: {fileID: 419399627265467280, guid: c1716d302477ed847b60f5b3af420934, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_30_TwoCharge_12
+    _prefab: {fileID: 1350900047251802797, guid: 3d4eab5a25e83aa42870cf68979683b1, type: 3}
+    _weight: 0.25
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_30_TwoCharge_13
+    _prefab: {fileID: 2992446914355620386, guid: b568c40d5a2fd9640b05ed139ee51d07, type: 3}
+    _weight: 0.25
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_30_TwoCharge_23
+    _prefab: {fileID: 6634575463331729345, guid: cdcd5910fd7c5db4d8e6b133ebe35ed8, type: 3}
+    _weight: 0.25
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_30_TwoCharge_14
+    _prefab: {fileID: 327275965075337114, guid: 45f2263706b7f5f4485907cb170bc8df, type: 3}
+    _weight: 0.25
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_30_TwoCharge_24
+    _prefab: {fileID: 7005346826481267427, guid: daae21803bebe0541a6c31b88985fea4, type: 3}
+    _weight: 0.25
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_30_TwoCharge_34
+    _prefab: {fileID: 8731780168932365655, guid: 64b2262ea9c30364691c2dabfea843dc, type: 3}
+    _weight: 0.25
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_31_FastPower_1
+    _prefab: {fileID: 4783801938220434149, guid: 8c77dfde2b555dc478480e4d247e1f75, type: 3}
+    _weight: 0.375
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_31_FastPower_2
+    _prefab: {fileID: 6381220135996047403, guid: 752a6acf89256334a8265f22ab5dcfd6, type: 3}
+    _weight: 0.375
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_31_FastPower_3
+    _prefab: {fileID: 2392765394201730561, guid: 84e1b9755ec88ee48bebc52372aac62b, type: 3}
+    _weight: 0.375
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_31_FastPower_4
+    _prefab: {fileID: 8637446743734595718, guid: f6ad399c0e22874448018d6d0a76e0b3, type: 3}
+    _weight: 0.375
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_32_AllSync
+    _prefab: {fileID: 4224308464974043239, guid: 7c436546d74144243a495092f933baf5, type: 3}
     _weight: 1
     _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_12
+    _prefab: {fileID: 2012955887558548674, guid: 6017fe9bcddd9374882651d76384941d, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_21
+    _prefab: {fileID: 6792842071160259212, guid: 0d4321fb2165b6f4db710e27dc7ca4ca, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_13
+    _prefab: {fileID: 9154470181025668841, guid: a08355b336e571543a835c03f48f13f7, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_31
+    _prefab: {fileID: 3132147480196306410, guid: 5893da9815c77bc4499339d8a74116a4, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_23
+    _prefab: {fileID: 8836229864144957996, guid: f2ed4c98d2c217f4793b35b872c4afb5, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_32
+    _prefab: {fileID: 6752336535232912184, guid: 53665b7cbdd4ac44ea2b9e1fa869a2e2, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_14
+    _prefab: {fileID: 5735213999724339844, guid: 18624d2f33a246644a1b2edd4d841b73, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_41
+    _prefab: {fileID: 8412501576725148127, guid: 325bbff3ab7486944a387b08e4c55f2c, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_24
+    _prefab: {fileID: 5465312560051782612, guid: 71af7fa917bd82643a1de3bf078b56a8, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_42
+    _prefab: {fileID: 6589754079495252038, guid: 4008b6e8bc60654488dec2e9dcadb8ab, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_34
+    _prefab: {fileID: 1337737073504199718, guid: d0a2234d118751043a3ac477532f7756, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_48_StopReleaseGo_43
+    _prefab: {fileID: 5452805553694355903, guid: c3455c92a21724444b448c9648c6a05e, type: 3}
+    _weight: 0.125
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_12
+    _prefab: {fileID: 856954543156120726, guid: 153ab15ab5abe7a4b8cf3b20173ff406, type: 3}
+    _weight: 0.125
+    _difficulty: 9
     _maxCount: 1
     _words: []
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_Parallel
-    _prefab: {fileID: 7109684903828578688, guid: bf675a60145cff241b7d065e76ed55ea, type: 3}
+  - _name: Gimmick_Laser_224_33_MaintainRelease_21
+    _prefab: {fileID: 2419737300981818643, guid: 03657f97792b73544b0e9fe4985fe87e, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_13
+    _prefab: {fileID: 2397091268502592993, guid: 71aad6875f2f4f74d9ad0e1a9d3e5d24, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_31
+    _prefab: {fileID: 3511767983430577690, guid: 1c8ffd2031b693644a97c91dec35a216, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_23
+    _prefab: {fileID: 1113166683656981187, guid: 577b419fc798e99439f4e0e28c6c7836, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_32
+    _prefab: {fileID: 3783528172578569709, guid: fc48883bf93a0ee468cc6680765d783a, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_14
+    _prefab: {fileID: 4494098206591354070, guid: 2c5eed7de0a51d3428f8280fad1cfc38, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_41
+    _prefab: {fileID: 6051461669858997050, guid: dd79d69a2f5a01e4a933854c0c6618a6, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_24
+    _prefab: {fileID: 1480885045252819037, guid: fd512bde989cc3f418c21d6f7df4a3bc, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_42
+    _prefab: {fileID: 2751596290162150789, guid: d3dab44dbed79a5439610abc0bb237e2, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_34
+    _prefab: {fileID: 6959173771401667144, guid: e4bcea4f6f5d4524b96bf573cad57cc6, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_33_MaintainRelease_43
+    _prefab: {fileID: 6003220966524264014, guid: ceb7521d77c7210409fcc3cee73e6fd6, type: 3}
+    _weight: 0.125
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_34_TwoMaintain_12
+    _prefab: {fileID: 815576462242185313, guid: bd030530de9ecd1478a75d75ede660c9, type: 3}
+    _weight: 0.25
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_34_TwoMaintain_13
+    _prefab: {fileID: 2994075070032530433, guid: 8d44af1380cc98840824264da96b707b, type: 3}
+    _weight: 0.25
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_34_TwoMaintain_23
+    _prefab: {fileID: 7180970334342358811, guid: c2decf06dd9834f4e92547a8ed1247e7, type: 3}
+    _weight: 0.25
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_34_TwoMaintain_14
+    _prefab: {fileID: 2171889665122186652, guid: 75c59eb225a2bda49b70c3fb6b39ad2e, type: 3}
+    _weight: 0.25
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_34_TwoMaintain_24
+    _prefab: {fileID: 5258490192266769620, guid: 98882f873b1b36a499534de5b244ab61, type: 3}
+    _weight: 0.25
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_34_TwoMaintain_34
+    _prefab: {fileID: 5404730816858940849, guid: 1b54ebb90c3e76440a2821b5b8ec561e, type: 3}
+    _weight: 0.25
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_35_CommandSync
+    _prefab: {fileID: 1249578228734723893, guid: ce602e3b4e722b04bb436aa9dc709512, type: 3}
+    _weight: 1.5
+    _difficulty: 9
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 1
+    _wordNodeId: -1
+    _colorNodeId: 1
+  - _name: Gimmick_Laser_224_36_AllLoudSync
+    _prefab: {fileID: 9036773227317699394, guid: b6802b3af3cc65246967eb0df22426be, type: 3}
+    _weight: 1
+    _difficulty: 9
+    _maxCount: 1
+    _words:
+    - "\u3068\u3063\u3071"
+    - "\u3044\u304F\u305E"
+    _usePlayerColor: 0
+    _wordNodeId: 1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_123
+    _prefab: {fileID: 4007952737863033580, guid: d55e4077b3678cd44a5c5d6e3bb11008, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_231
+    _prefab: {fileID: 6846435458462288537, guid: f68529deee79fc040a7f7dda2b33ea55, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_312
+    _prefab: {fileID: 3804438681439459620, guid: 5fed395f097ac984290e631cb8b8477f, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_124
+    _prefab: {fileID: 5111186631376019874, guid: f0ea156dd6f7a0f4291b969f0d4be3ca, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_241
+    _prefab: {fileID: 222669070047488010, guid: e1d80415952217d489825db01cf2f1c1, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_412
+    _prefab: {fileID: 3490449410215547372, guid: 0d558b2eb735a624a8635ac7be22f82f, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_134
+    _prefab: {fileID: 6838981215137024339, guid: f65f17bd65e4e48479e11c33095a187e, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_341
+    _prefab: {fileID: 154632471472539640, guid: fec5b6c6a52b2014f970feeff7242d2e, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_413
+    _prefab: {fileID: 2824991288103861119, guid: 9259f912f7258ff409c42cb765b242e8, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_234
+    _prefab: {fileID: 3272397214623818090, guid: 5385b92878b718842a00d2c0d0ec4937, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_342
+    _prefab: {fileID: 3969016490096421911, guid: 1492cfb08d0d4ad4384ffd6a482031ff, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_37_TripleStop_423
+    _prefab: {fileID: 5505597358252807341, guid: 72ce7371679d698488cf653d29c71249, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_38_FourSequence_1234
+    _prefab: {fileID: 1623255010269487988, guid: a0d8b9f03787e094e83b9ceb02ebf863, type: 3}
+    _weight: 0.375
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_38_FourSequence_2341
+    _prefab: {fileID: 2020837371764758767, guid: 402b209b04e66d543a2ccd069d77cc87, type: 3}
+    _weight: 0.375
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_38_FourSequence_3412
+    _prefab: {fileID: 6423375077121521942, guid: fe9468c01852df547a5a720fe8880984, type: 3}
+    _weight: 0.375
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_38_FourSequence_4123
+    _prefab: {fileID: 8830522618055811027, guid: 65ec3dfc171b39d4abc3b03335fa5e70, type: 3}
+    _weight: 0.375
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_12
+    _prefab: {fileID: 971398811418182889, guid: e43a6919fd2f5144f8a6d490630df378, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_21
+    _prefab: {fileID: 4969954423746782562, guid: 3bf515c4ed01d6d44ab99470657fbf72, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_13
+    _prefab: {fileID: 5425156832647926771, guid: bf5d5acfa223a8d43b33d5c9ea5ac42f, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_31
+    _prefab: {fileID: 6538363579508184402, guid: 45370a07e1103a241a9154ed370dd3a1, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_23
+    _prefab: {fileID: 3603159932602403322, guid: 8e0c5feda4a8a6949b05223a2efa83fb, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_32
+    _prefab: {fileID: 1393370400361032311, guid: 783041e0b26ed894cacc121dc00cac95, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_14
+    _prefab: {fileID: 1201633272482491277, guid: 856b196e426991b4287c831066ff5a6f, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_41
+    _prefab: {fileID: 3305656627992634739, guid: 633da48176348f446b3bba2a309e6388, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_24
+    _prefab: {fileID: 2077536408771146085, guid: af8e1dcd5c046ba45b2745d992be0596, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_42
+    _prefab: {fileID: 1364845168593485307, guid: c0c26e7d95ec3e243aa65cef7ade037c, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_34
+    _prefab: {fileID: 825211046154414174, guid: 3f42aef23edc64346b000851cd1c5239, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_39_RescueMaintain_43
+    _prefab: {fileID: 2150749931722056084, guid: 5074382f8e76e27488105859eee67a71, type: 3}
+    _weight: 0.125
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_40_DynamicEscape
+    _prefab: {fileID: 7281749463395373639, guid: afe064cda48567b4a98553180ea3f86f, type: 3}
     _weight: 1
     _difficulty: 10
     _maxCount: 1
@@ -148,9 +1810,117 @@ MonoBehaviour:
     _usePlayerColor: 0
     _wordNodeId: -1
     _colorNodeId: -1
-  - _name: Door_Simultaneous
-    _prefab: {fileID: 7109684903828578688, guid: 45d2d32f13beb0d4490d0f46eb3dd8f4, type: 3}
-    _weight: 1
+  - _name: Gimmick_Laser_224_50_FourEscape_1234
+    _prefab: {fileID: 1458865091075257019, guid: 94bb750467f0e5847b182edac0210332, type: 3}
+    _weight: 0.375
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_50_FourEscape_2341
+    _prefab: {fileID: 8846145196854697753, guid: 490967e4527d090448d5a28d4ed30b2e, type: 3}
+    _weight: 0.375
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_50_FourEscape_3412
+    _prefab: {fileID: 77604380343595530, guid: e855a03d60785d64e8da5bb71c571118, type: 3}
+    _weight: 0.375
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_50_FourEscape_4123
+    _prefab: {fileID: 3564464628986041832, guid: df223428f950aaa49b267bfe2027e126, type: 3}
+    _weight: 0.375
+    _difficulty: 10
+    _maxCount: 1
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_K01_LeaderColor
+    _prefab: {fileID: 6274335690360178428, guid: ef6fb3994c0663d4f8ff6461afcc50a2, type: 3}
+    _weight: 1.05
+    _difficulty: 4
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 1
+    _wordNodeId: -1
+    _colorNodeId: 0
+  - _name: Gimmick_Laser_224_K02_LeaderLoudRepeat
+    _prefab: {fileID: 8869307387572129277, guid: b83dbb1d4aab95d4c80342b4a2c5dd4a, type: 3}
+    _weight: 0.7
+    _difficulty: 3
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_K03_AllWord
+    _prefab: {fileID: 849921414247671513, guid: 32cd01a55f7c8af47879e64d754c7bcf, type: 3}
+    _weight: 0.7
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_K04_PeopleCount
+    _prefab: {fileID: 5677816749738532381, guid: 674f6ca676e5d514088c45db36a9c5b5, type: 3}
+    _weight: 0.7
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_K05_PeopleGroup
+    _prefab: {fileID: 6603330106653799305, guid: a78bdeabe81b0a54a9e335dc9aafbc59, type: 3}
+    _weight: 0.7
+    _difficulty: 5
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_K06_TwoRecruits
+    _prefab: {fileID: 3403210881788689925, guid: f80f547be80cbb64b8e4ea356fcac4d0, type: 3}
+    _weight: 0.7
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_K07_TwoSync
+    _prefab: {fileID: 5065099671082454821, guid: 842a932427313694d893667a2fad74e8, type: 3}
+    _weight: 0.7
+    _difficulty: 7
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_K08_TimingRepeat
+    _prefab: {fileID: 3908220836779290318, guid: 35bbdaf25dee9d746afef981cf2c90f1, type: 3}
+    _weight: 0.7
+    _difficulty: 8
+    _maxCount: 0
+    _words: []
+    _usePlayerColor: 0
+    _wordNodeId: -1
+    _colorNodeId: -1
+  - _name: Gimmick_Laser_224_K09_RoleMaintain
+    _prefab: {fileID: 281928640185798493, guid: bcca982c19849d84189cf0bfdee375be, type: 3}
+    _weight: 0.7
     _difficulty: 9
     _maxCount: 1
     _words: []

@@ -1,3 +1,4 @@
+using Pre15.Vfx;
 using TMPro;
 using UnityEngine;
 
@@ -25,6 +26,8 @@ public class DoorGimmickEffect : GimmickEffect
     [SerializeField] private Renderer _doorRenderer;
     [Tooltip("上へ動かす扉。空なら自分のTransform")]
     [SerializeField] private Transform _door;
+    [Tooltip("設定すると扉の移動の代わりにレーザーを切り替える")]
+    [SerializeField] private SciFiLaserEffect _laser;
 
     private float _elapsed;
     private float _startY;
@@ -49,6 +52,7 @@ public class DoorGimmickEffect : GimmickEffect
         _colliders = GetComponentsInChildren<Collider>(true);
         _initialColliderStates = new bool[_colliders.Length];
         for (int i = 0; i < _colliders.Length; i++) _initialColliderStates[i] = _colliders[i].enabled;
+        if (_laser != null) _laser.SetDanger();
         _gimmick = GetComponent<Gimmick>();
         // 生成先のステージを優先し、別の検証シーンの設定に依存しない。
         var stage = GetComponentInParent<StageGenerator>();
@@ -242,15 +246,24 @@ public class DoorGimmickEffect : GimmickEffect
         _elapsed = 0f;
         _isOpened = true;
         RefreshLabel();
-        enabled = true;
+        // ホスト・ゲスト共通の突破通知から切り替える。レーザー装置は動かさない。
+        if (_laser != null)
+        {
+            _laser.SetSafe();
+            enabled = false;
+        }
+        else enabled = true;
     }
 
     public override void ResetEffect()
     {
         if (_door == null || _colliders == null) return;
-        Vector3 position = _door.localPosition;
-        position.y = _startY;
-        _door.localPosition = position;
+        if (_laser == null)
+        {
+            Vector3 position = _door.localPosition;
+            position.y = _startY;
+            _door.localPosition = position;
+        }
         for (int i = 0; i < _colliders.Length; i++)
         {
             if (_colliders[i] != null) _colliders[i].enabled = _initialColliderStates[i];
@@ -260,6 +273,7 @@ public class DoorGimmickEffect : GimmickEffect
         enabled = false;
         _isOpened = false;
         _volumeText = "";
+        if (_laser != null) _laser.SetDanger();
         ApplyLook();
     }
 
@@ -296,7 +310,7 @@ public class DoorGimmickEffect : GimmickEffect
 
     private void ApplyDoorColor(Color color)
     {
-        if (_doorRenderer != null)
+        if (_laser == null && _doorRenderer != null)
         {
             var block = new MaterialPropertyBlock();
             _doorRenderer.GetPropertyBlock(block);
