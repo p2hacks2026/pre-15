@@ -216,13 +216,23 @@ public static class GimmickVarietySetup
                 for (int j = i + 1; j < 4; j++)
                     if (GimmickSpeechCondition.SameColor(palette.Colors[i], palette.Colors[j]))
                         throw new InvalidOperationException("担当色が重複しています。");
-            // 固定配置がある場合は認識語彙が新しい候補と矛盾しないか確認する。
-            foreach (var gimmick in FindAll<Gimmick>(scene))
+            // 非アクティブで登録もされていない旧固定配置は、現行ゲームで使用しない。
+            // 一方、RunnerVoiceSync に登録済みの固定配置は非アクティブでも語彙登録されるため検証する。
+            var fixedGimmicks = new HashSet<Gimmick>(
+                FindAll<Gimmick>(scene).Where(g => g.gameObject.activeInHierarchy));
+            var voiceSync = FindSingle<RunnerVoiceSync>(scene);
+            var registered = RequireProperty(new SerializedObject(voiceSync), "_gimmicks");
+            for (int i = 0; i < registered.arraySize; i++)
+                if (registered.GetArrayElementAtIndex(i).objectReferenceValue is Gimmick gimmick)
+                    fixedGimmicks.Add(gimmick);
+            foreach (var gimmick in fixedGimmicks)
             {
                 var words = new List<string>();
                 gimmick.CollectRecognitionWords(words);
-                if (words.Any(w => !Keywords.Contains(w)))
-                    throw new InvalidOperationException("固定配置に未調整のキーワードがあります: " + gimmick.name);
+                string[] unknown = words.Where(w => !Keywords.Contains(w)).Distinct().ToArray();
+                if (unknown.Length > 0)
+                    throw new InvalidOperationException("使用中の固定配置に未調整のキーワードがあります: " +
+                        gimmick.name + " / " + string.Join("、", unknown));
             }
             return palette;
         }
