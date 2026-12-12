@@ -17,6 +17,10 @@ namespace ShaderTest
         private const string AdditionalMenu = MenuRoot + "推奨箇所と選択した材質にトゥーンを適用";
         private const string StageModelPath = "Assets/_Project/Art/Models/EscapeStage_Map.fbx";
         private const string ProjectMaterialsFolder = "Assets/_Project/Art/Materials/";
+        private const string LaserMaterialsFolder = "Assets/_Project/Art/VFX/SciFiLaser/";
+        private const string DefaultLitPath = "Packages/com.unity.render-pipelines.universal/Runtime/Materials/Lit.mat";
+        private const string DefaultOutputFolderName = "ToonPreview";
+        private const string DefaultSceneName = "ShaderTest_Toon";
 
         private enum ToonStyle
         {
@@ -24,12 +28,14 @@ namespace ShaderTest
             Runner,
             Chaser,
             ChaserMud,
+            Device,
         }
 
         [MenuItem(MenuRoot + "推奨箇所にトゥーンを適用")]
         private static void ApplyRecommendedMaterials()
         {
-            BuildPreview(Array.Empty<Material>());
+            BuildPreview(SourceScenePath, DefaultOutputFolderName, DefaultSceneName,
+                Array.Empty<Material>(), ToonPalette.Default);
         }
 
         [MenuItem(AdditionalMenu, true)]
@@ -41,22 +47,28 @@ namespace ShaderTest
         [MenuItem(AdditionalMenu)]
         private static void ApplyRecommendedAndSelectedMaterials()
         {
-            BuildPreview(Selection.objects.OfType<Material>().Where(AssetDatabase.Contains));
+            BuildPreview(SourceScenePath, DefaultOutputFolderName, DefaultSceneName,
+                Selection.objects.OfType<Material>().Where(AssetDatabase.Contains), ToonPalette.Default);
         }
 
-        private static void BuildPreview(IEnumerable<Material> selection)
+        /// <summary>
+        /// 元シーンを検証フォルダへ複製し、推奨箇所（と選択材質）をトゥーンの複製に差し替える。
+        /// 作成したシーンのパスを返し、失敗時は null を返す。
+        /// </summary>
+        internal static string BuildPreview(string sourceScenePath, string outputFolderName, string sceneName,
+            IEnumerable<Material> selection, ToonPalette palette)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
                 Debug.LogWarning("トゥーンの検証シーンは再生を停止してから作成してください。");
-                return;
+                return null;
             }
 
-            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(SourceScenePath) == null ||
-                SceneManager.GetSceneByPath(SourceScenePath).isDirty)
+            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(sourceScenePath) == null ||
+                SceneManager.GetSceneByPath(sourceScenePath).isDirty)
             {
-                Debug.LogWarning($"先に元の検証シーンを保存してください。{SourceScenePath}");
-                return;
+                Debug.LogWarning($"先に元の検証シーンを保存してください。{sourceScenePath}");
+                return null;
             }
 
             var selected = new HashSet<Material>();
@@ -74,10 +86,10 @@ namespace ShaderTest
             Scene preview = default;
             try
             {
-                outputFolder = CreateFolder(SandboxFolder, "ToonPreview");
+                outputFolder = CreateFolder(SandboxFolder, outputFolderName);
                 string materialFolder = CreateFolder(outputFolder, "Materials");
-                string scenePath = outputFolder + "/ShaderTest_Toon.unity";
-                if (!AssetDatabase.CopyAsset(SourceScenePath, scenePath))
+                string scenePath = $"{outputFolder}/{sceneName}.unity";
+                if (!AssetDatabase.CopyAsset(sourceScenePath, scenePath))
                     throw new InvalidOperationException("比較用シーンを複製できませんでした。");
 
                 var copies = new Dictionary<(Material, ToonStyle), Material>();
@@ -90,14 +102,25 @@ namespace ShaderTest
                     ToonMaterialCopyMenu.TryCreateToonCopy(source, out Material copy, materialFolder);
                     copies.Add(key, copy);
                     if (copy != null)
-                        ApplyStyle(copy, style);
+                        ApplyStyle(copy, style, palette);
                     return copy;
                 }
 
                 preview = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
                 ApplyRunners(preview, outputFolder, selected, GetCopy);
                 ApplyStages(preview, outputFolder, selected, GetCopy);
-                ApplyGimmicks(preview, outputFolder, selected, GetCopy);
+                ApplyGimmicks(preview, outputFolder, selected, palette.IncludeGimmickBodies, GetCopy);
+
+                if (palette.IncludeGimmickBodies)
+                {
+                    // シーンに直接置かれた固定ギミックの本体（標準の Lit やレーザー外装）も機材用トゥーンにそろえる。
+                    foreach (Gimmick gimmick in GetSceneComponents<Gimmick>(preview))
+                    {
+                        var replacements = FindReplacements(GetRenderers(gimmick.gameObject), IsDeviceMaterial,
+                            source => GetCopy(source, ToonStyle.Device));
+                        ReplaceMaterials(gimmick.gameObject, replacements);
+                    }
+                }
 
                 foreach (ChaserMonster chaser in GetSceneComponents<ChaserMonster>(preview))
                 {
@@ -131,10 +154,12 @@ namespace ShaderTest
                 SceneAsset result = AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath);
                 Debug.Log($"トゥーン検証シーンを作成しました。マテリアル {materialCount} 件。{scenePath}", result);
                 EditorGUIUtility.PingObject(result);
+                return scenePath;
             }
             catch (Exception exception)
             {
                 Debug.LogError($"トゥーンの一括適用が完了しませんでした。生成先: {outputFolder}\n{exception}");
+                return null;
             }
             finally
             {
@@ -219,7 +244,7 @@ namespace ShaderTest
         }
 
         private static void ApplyGimmicks(Scene scene, string folder, HashSet<Material> selected,
-            Func<Material, ToonStyle, Material> getCopy)
+            bool includeBodies, Func<Material, ToonStyle, Material> getCopy)
         {
             var prefabs = new Dictionary<(Gimmick, bool), Gimmick>();
             var settingsCopies = new Dictionary<GimmickPlacementSettings, GimmickPlacementSettings>();
@@ -242,7 +267,7 @@ namespace ShaderTest
                         var key = (entry.Prefab, entry.Name == "Door_Color");
                         if (!prefabs.TryGetValue(key, out Gimmick replacement))
                         {
-                            replacement = CopyGimmickMaterials(key.Item1, key.Item2, folder, selected, getCopy);
+                            replacement = CopyGimmickMaterials(key.Item1, key.Item2, folder, selected, includeBodies, getCopy);
                             prefabs.Add(key, replacement);
                         }
 
@@ -274,10 +299,12 @@ namespace ShaderTest
         }
 
         private static Gimmick CopyGimmickMaterials(Gimmick source, bool isColorDoor, string folder,
-            HashSet<Material> selected, Func<Material, ToonStyle, Material> getCopy)
+            HashSet<Material> selected, bool includeBodies, Func<Material, ToonStyle, Material> getCopy)
         {
-            var additional = FindReplacements(GetRenderers(source.gameObject), selected.Contains,
-                material => getCopy(material, ToonStyle.Environment));
+            // 本体を含める場合は、標準の Lit とレーザー外装を機材用、それ以外の選択材質を環境用にする。
+            var additional = FindReplacements(GetRenderers(source.gameObject),
+                material => selected.Contains(material) || (includeBodies && IsDeviceMaterial(material)),
+                material => getCopy(material, includeBodies && IsDeviceMaterial(material) ? ToonStyle.Device : ToonStyle.Environment));
             Renderer door = isColorDoor ? source.GetComponent<MeshRenderer>() : null;
             var doorReplacements = FindReplacements(door != null ? new[] { door } : Array.Empty<Renderer>(),
                 material => true, material => getCopy(material, ToonStyle.Environment));
@@ -432,21 +459,71 @@ namespace ShaderTest
                 material.name == "M_Enemy_WetMud_01") && AssetDatabase.GetAssetPath(material) == ProjectMaterialsFolder + material.name + ".mat";
         }
 
-        private static void ApplyStyle(Material material, ToonStyle style)
+        // 標準の Lit（ギミック本体）とレーザー装置の外装。発光するランプ類は複製対象外のまま残る。
+        private static bool IsDeviceMaterial(Material material)
+        {
+            string path = AssetDatabase.GetAssetPath(material);
+            return path == DefaultLitPath ||
+                ((material.name == "LaserHousing" || material.name == "LaserTrim") &&
+                 path == LaserMaterialsFolder + material.name + ".mat");
+        }
+
+        /// <summary>
+        /// 生成済みの検証用マテリアルに、指定パレットの値を上書きする。Prefab やシーンは作り直さない。
+        /// スタイルは複製時の名前（M_Toon_元の名前）から判定する。
+        /// </summary>
+        internal static void RestylePresetMaterials(string materialsFolder, ToonPalette palette)
+        {
+            int count = 0;
+            foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { materialsFolder }))
+            {
+                Material material = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
+                if (material == null || !material.name.StartsWith("M_Toon_", StringComparison.Ordinal))
+                    continue;
+
+                ApplyStyle(material, GetStyleFromCopyName(material.name), palette, false);
+                count++;
+            }
+
+            Debug.Log($"検証用マテリアル {count} 件に値を再適用しました。{materialsFolder}");
+        }
+
+        private static ToonStyle GetStyleFromCopyName(string name)
+        {
+            if (name.StartsWith("M_Toon_M_Enemy_VesperMud", StringComparison.Ordinal)) return ToonStyle.Chaser;
+            if (name.StartsWith("M_Toon_M_Enemy_", StringComparison.Ordinal)) return ToonStyle.ChaserMud;
+            if (name.StartsWith("M_Toon_LaserHousing", StringComparison.Ordinal) ||
+                name.StartsWith("M_Toon_LaserTrim", StringComparison.Ordinal) ||
+                name == "M_Toon_Lit" || name.StartsWith("M_Toon_Lit_", StringComparison.Ordinal)) return ToonStyle.Device;
+            if (name.StartsWith("M_Toon_Character", StringComparison.Ordinal)) return ToonStyle.Runner;
+            return ToonStyle.Environment;
+        }
+
+        private static void ApplyStyle(Material material, ToonStyle style, ToonPalette palette, bool scaleBump = true)
         {
             var settings = style switch
             {
-                ToonStyle.Runner => (Texture: 1f, Rim: .12f, Width: .8f, Outline: .75f, Highlight: .08f),
-                ToonStyle.Chaser => (Texture: .9f, Rim: .16f, Width: 1.1f, Outline: .85f, Highlight: .12f),
+                ToonStyle.Runner => (Texture: 1f, Rim: palette.RunnerRimStrength, Width: palette.RunnerOutlineWidth,
+                    Outline: palette.RunnerOutlineStrength, Highlight: .08f),
+                ToonStyle.Chaser => (Texture: .9f, Rim: palette.ChaserRimStrength, Width: 1.1f, Outline: .85f, Highlight: .12f),
                 ToonStyle.ChaserMud => (Texture: .9f, Rim: 0f, Width: 0f, Outline: 0f, Highlight: .10f),
+                ToonStyle.Device => (Texture: .8f, Rim: .06f, Width: 0f, Outline: 0f, Highlight: palette.DeviceHighlight),
                 _ => (Texture: .8f, Rim: 0f, Width: 0f, Outline: 0f, Highlight: .10f),
             };
+            // 影・リム・輪郭の色は全素材で共通にし、画面全体の一体感を出す。
+            material.SetColor("_ShadowColor", palette.ShadowColor);
+            material.SetColor("_RimColor", palette.RimColor);
+            material.SetColor("_OutlineColor", palette.OutlineColor);
             material.SetFloat("_TextureInfluence", settings.Texture);
             material.SetFloat("_RimStrength", settings.Rim);
             material.SetFloat("_OutlineWidth", settings.Width);
             material.SetFloat("_OutlineStrength", settings.Outline);
             material.SetFloat("_HighlightStrength", settings.Highlight);
-            material.SetFloat("_BumpScale", material.GetFloat("_BumpScale") * .5f);
+            // キャラだけ影を弱め、実行時に上書きされる担当色が暗く沈まないようにする。0.65 は ToonLit の既定値。
+            material.SetFloat("_ShadowStrength", style == ToonStyle.Runner ? palette.RunnerShadowStrength : .65f);
+            // 再適用で法線が重ねて弱まらないよう、半減は初回の複製時だけ行う。
+            if (scaleBump)
+                material.SetFloat("_BumpScale", material.GetFloat("_BumpScale") * .5f);
             new ToonLitShaderGUI().ValidateMaterial(material);
             EditorUtility.SetDirty(material);
             AssetDatabase.SaveAssetIfDirty(material);
