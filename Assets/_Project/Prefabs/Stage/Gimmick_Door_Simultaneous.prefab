@@ -406,28 +406,40 @@ PrefabInstance:
     m_TransformParent: {fileID: 4472321238146715548}
     m_Modifications:
     - target: {fileID: 1718625758445004327, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
+      propertyPath: _beamWidth
+      value: 0.8
+      objectReference: {fileID: 0}
+    - target: {fileID: 1718625758445004327, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
       propertyPath: _beamLength
-      value: 2.6899755
+      value: 5.115941
+      objectReference: {fileID: 0}
+    - target: {fileID: 1718625758445004327, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
+      propertyPath: _impactDiameter
+      value: 1.6
       objectReference: {fileID: 0}
     - target: {fileID: 1718625758445004327, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
       propertyPath: _ignoredColliderRoot
       value: 
       objectReference: {fileID: 4472321238146715548}
+    - target: {fileID: 1718625758445004327, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
+      propertyPath: _impactSurfaceOffset
+      value: 0.4
+      objectReference: {fileID: 0}
     - target: {fileID: 3873308013838076240, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
       propertyPath: m_Name
       value: SciFiLaserDevice
       objectReference: {fileID: 0}
     - target: {fileID: 5399851988607446181, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
       propertyPath: m_LocalScale.x
-      value: 2
+      value: 4.8
       objectReference: {fileID: 0}
     - target: {fileID: 5399851988607446181, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
       propertyPath: m_LocalScale.y
-      value: 0.33333334
+      value: 0.8
       objectReference: {fileID: 0}
     - target: {fileID: 5399851988607446181, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
       propertyPath: m_LocalScale.z
-      value: 0.25
+      value: 0.6
       objectReference: {fileID: 0}
     - target: {fileID: 5399851988607446181, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
       propertyPath: m_LocalPosition.x
@@ -435,7 +447,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5399851988607446181, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.5
+      value: 1.5
       objectReference: {fileID: 0}
     - target: {fileID: 5399851988607446181, guid: ee7cae8e1cf1e1b4a971d31824a113c6, type: 3}
       propertyPath: m_LocalPosition.z
