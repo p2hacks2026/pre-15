@@ -28,6 +28,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
     private const string SnapshotMessage = "RunnerSync.Snapshot.v5";
     private readonly GameRuleSettingsStore _ruleSettings = new GameRuleSettingsStore();
     private const string VoiceMessage = "RunnerSync.Voice.v2";
+    private const string VoiceFeedbackMessage = "RunnerSync.VoiceFeedback.v1";
     private const string PresentationMessage = "RunnerSync.GimmickPresentation.v1";
     private readonly List<RunnerGimmickPresentationEvent> _pendingPresentationEvents = new();
     private bool _isPresentationHandlerRegistered;
@@ -486,6 +487,7 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             _registeredMessage = SnapshotMessage;
             if (_voiceSync != null)
             {
+                manager.RegisterNamedMessageHandler(VoiceFeedbackMessage, ReceiveVoiceFeedback);
                 manager.RegisterNamedMessageHandler(PresentationMessage, ReceivePresentationEvent);
                 _isPresentationHandlerRegistered = true;
             }
@@ -506,7 +508,11 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
         if (_registeredMessage != null) _messageManager.UnregisterNamedMessageHandler(_registeredMessage);
         if (_isVoiceHandlerRegistered) _messageManager.UnregisterNamedMessageHandler(VoiceMessage);
         _isVoiceHandlerRegistered = false;
-        if (_isPresentationHandlerRegistered) _messageManager.UnregisterNamedMessageHandler(PresentationMessage);
+        if (_isPresentationHandlerRegistered)
+        {
+            _messageManager.UnregisterNamedMessageHandler(VoiceFeedbackMessage);
+            _messageManager.UnregisterNamedMessageHandler(PresentationMessage);
+        }
         _isPresentationHandlerRegistered = false;
         UnregisterLoudHandlers();
         if (_registeredPlacementMessage != null) _messageManager.UnregisterNamedMessageHandler(_registeredPlacementMessage);
@@ -800,7 +806,8 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             !TryGetMember(clientId, out RunnerMember speaker)) return false;
         int session = VoskKeywordRecognizer.LatencySession;
         long start = session != 0 ? Stopwatch.GetTimestamp() : 0;
-        bool changed = _voiceSync.ProcessRequest(clientId, sequence, word, passion, speaker);
+        bool changed = _voiceSync.ProcessRequest(clientId, sequence, word, passion, speaker, out var feedback);
+        if (feedback.Sequence != 0) SendVoiceFeedback(clientId, feedback);
         long end = session != 0 ? Stopwatch.GetTimestamp() : 0;
         if (changed)
         {
@@ -812,6 +819,36 @@ public sealed partial class RunnerNetworkSync : MonoBehaviour
             Debug.Log($"[音声遅延] ホスト判定 round={RoundId} client={clientId} seq={sequence} word={word} " +
                 $"changed={changed} judge={VoskKeywordRecognizer.Milliseconds(end - start):F1}ms", this);
         return changed;
+    }
+
+    // 発話結果は本人だけに返す。既存の進捗スナップショットには混ぜない。
+    internal void SendVoiceFeedback(ulong clientId, RunnerVoiceFeedback feedback)
+    {
+        if (!IsHost || !IsPlaying || _isEnding || feedback.RoundId != RoundId || _voiceSync == null) return;
+        if (clientId == LocalClientId)
+        {
+            _voiceSync.ApplyVoiceFeedback(feedback);
+            return;
+        }
+#if UNITY_EDITOR
+        if (IsSoloMode) return;
+#endif
+        if (_messageManager == null || !IsVoiceSenderConnected(clientId)) return;
+        var writer = new FastBufferWriter(RunnerVoiceFeedback.BufferSize, Allocator.Temp);
+        try
+        {
+            feedback.Write(ref writer);
+            _messageManager.SendNamedMessage(VoiceFeedbackMessage, clientId, writer, NetworkDelivery.ReliableSequenced);
+        }
+        finally { writer.Dispose(); }
+    }
+
+    private void ReceiveVoiceFeedback(ulong senderId, FastBufferReader reader)
+    {
+        if (IsHost || !_hasConnection || !IsPlaying || _isEnding || _voiceSync == null ||
+            senderId != NetworkManager.ServerClientId ||
+            !RunnerVoiceFeedback.TryRead(ref reader, out var feedback) || feedback.RoundId != RoundId) return;
+        _voiceSync.ApplyVoiceFeedback(feedback);
     }
 
     private bool IsVoiceSenderConnected(ulong clientId)
