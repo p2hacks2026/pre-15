@@ -67,6 +67,34 @@ TSUTAE-AWAY! は、声だけで操作する2〜4人のオンライン協力型�
 
 ## スクリーンショット(任意)
 
+### タイトル画面
+
+![タイトル画面](docs/screenshots/title.2.png)
+
+### ロビー画面
+
+![ロビー画面](docs/screenshots/lobby.png)
+
+### ゲーム開始演出
+
+![ゲーム開始](docs/screenshots/start.png)
+
+### ゲームプレイ画面
+
+![怪物からの逃走](docs/screenshots/gameplay.2.png)
+
+### 音声認識によるギミック突破
+
+![ギミック](docs/screenshots/gimmick.png)
+
+### 脱出成功
+
+![脱出成功](docs/screenshots/result.png)
+
+### マイク・サウンド設定
+
+![設定画面](docs/screenshots/settings.png)
+
 ### ゲームプレイ画面
 
 ![化け物が迫る中、仲間と声を掛け合って障害物を突破する場面](docs/screenshots/gameplay.png)
