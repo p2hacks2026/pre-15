@@ -15,6 +15,7 @@ public sealed class VoiceRecognitionTestWindow : EditorWindow
     private const string LatencyPrefix = "[音声遅延] ";
     private const string VoicePrefix = "[音声] ";
     private const string RecognitionKind = "認識";
+    private const string NotificationKind = "通知";
     private const string PreparationWarningKind = "準備時警告";
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
     private static readonly string[] PhaseLabels = { "改善前 (Baseline)", "改善後 (Improved)" };
@@ -25,7 +26,8 @@ public sealed class VoiceRecognitionTestWindow : EditorWindow
         "word", "total", "silence", "capture", "queue", "accept", "final", "main",
         "peakCapture", "peakQueue", "peakBlocks", "end", "frame", "round", "client",
         "seq", "submitted", "localDispatch", "changed", "judge", "rev", "mask", "leader",
-        "judgeToSend", "send", "apply", "candidateSeq", "sendToApplyCandidate"
+        "judgeToSend", "send", "apply", "candidateSeq", "sendToApplyCandidate",
+        "recognitionId", "splitCount", "partIndex", "partCount", "dbfs", "passion", "partDelay"
     };
 
     private static readonly string[] MetricKeys =
@@ -294,8 +296,15 @@ public sealed class VoiceRecognitionTestWindow : EditorWindow
 
     private bool IsExpected(LogEntry entry)
     {
-        return entry.Kind == RecognitionKind && NormalizeWord(entry.Get("word")) == _sessionWord;
+        return (entry.Kind == RecognitionKind || entry.Kind == NotificationKind) &&
+            NormalizeWord(entry.Get("word")) == _sessionWord;
     }
+
+    private static bool IsSplitResult(LogEntry entry) =>
+        entry.Kind == RecognitionKind && int.TryParse(entry.Get("splitCount"), out int count) && count > 1;
+
+    private static bool IsSplitNotification(LogEntry entry) =>
+        entry.Kind == NotificationKind && int.TryParse(entry.Get("partCount"), out int count) && count > 1;
 
     private static bool TryParseNumber(string value, out double number)
     {
@@ -340,7 +349,9 @@ public sealed class VoiceRecognitionTestWindow : EditorWindow
     }
 
     private int RecognitionCount => _entries.Count(entry => entry.Kind == RecognitionKind);
-    private int ExpectedCount => _entries.Count(IsExpected);
+    private int ExpectedCount => _entries.Count(entry => entry.Kind == RecognitionKind && IsExpected(entry));
+    private int NotificationCount => _entries.Count(entry => entry.Kind == NotificationKind);
+    private int ExpectedNotificationCount => _entries.Count(entry => entry.Kind == NotificationKind && IsExpected(entry));
 
     private void DrawResults()
     {
@@ -359,6 +370,12 @@ public sealed class VoiceRecognitionTestWindow : EditorWindow
         EditorGUILayout.LabelField("認識結果の件数", count.ToString(Invariant));
         EditorGUILayout.LabelField("指定語と一致", correct.ToString(Invariant));
         EditorGUILayout.LabelField("その他の認識結果", (count - correct).ToString(Invariant));
+        EditorGUILayout.LabelField("分離できた認識結果", _entries.Count(IsSplitResult).ToString(Invariant));
+        EditorGUILayout.LabelField("分離後を含む通知件数", NotificationCount.ToString(Invariant));
+        EditorGUILayout.LabelField("通知の指定語一致件数", ExpectedNotificationCount.ToString(Invariant));
+        EditorGUILayout.LabelField("分離による通知件数", _entries.Count(IsSplitNotification).ToString(Invariant));
+        if (_actualAttempts > 0 && NotificationCount > 0)
+            EditorGUILayout.LabelField("通知の一致件数比 (実発話)", FormatRatio(ExpectedNotificationCount, _actualAttempts));
         EditorGUILayout.LabelField("予定回数に対する一致件数比", FormatRatio(correct, _sessionPlanned));
         if (_actualAttempts > 0)
             EditorGUILayout.LabelField("実発話回数に対する一致件数比", FormatRatio(correct, _actualAttempts));
@@ -383,11 +400,21 @@ public sealed class VoiceRecognitionTestWindow : EditorWindow
                 stats.Count == 0 ? "未計測" : FormatNumber(stats.Mean) + " / " + stats.Count);
         }
 
+        MetricStats partDelay = GetStats("partDelay");
+        EditorGUILayout.LabelField("通知の遅延 (別指標)", partDelay.Count == 0 ? "未計測" :
+            FormatNumber(partDelay.Mean) + " / " + partDelay.Count);
+
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("直近の認識結果 (最大15件)", EditorStyles.boldLabel);
         foreach (LogEntry entry in _entries.Where(item => item.Kind == RecognitionKind).Reverse().Take(15))
             EditorGUILayout.LabelField(IsExpected(entry) ? "一致" : "その他",
                 entry.Get("word") + " / " + entry.Get("total") + " ms");
+
+        EditorGUILayout.LabelField("直近の通知 (最大15件)", EditorStyles.boldLabel);
+        foreach (LogEntry entry in _entries.Where(item => item.Kind == NotificationKind).Reverse().Take(15))
+            EditorGUILayout.LabelField(entry.Get("word"),
+                entry.Get("dbfs") + " dBFS / passion=" + entry.Get("passion") +
+                " / " + entry.Get("partIndex") + "/" + entry.Get("partCount"));
 
         int warnings = _entries.Count(entry => entry.Kind == PreparationWarningKind || entry.Kind == "計測中警告");
         if (warnings > 0)
@@ -421,6 +448,14 @@ public sealed class VoiceRecognitionTestWindow : EditorWindow
             AppendRow(csv, "summary", metric: "recognition_count", value: count.ToString(Invariant));
             AppendRow(csv, "summary", metric: "expected_word_count", value: correct.ToString(Invariant));
             AppendRow(csv, "summary", metric: "other_result_count", value: (count - correct).ToString(Invariant));
+            AppendRow(csv, "summary", metric: "split_result_count", value: _entries.Count(IsSplitResult).ToString(Invariant));
+            AppendRow(csv, "summary", metric: "notification_count", value: NotificationCount.ToString(Invariant));
+            AppendRow(csv, "summary", metric: "notification_expected_count", value: ExpectedNotificationCount.ToString(Invariant));
+            AppendRow(csv, "summary", metric: "split_notification_count", value: _entries.Count(IsSplitNotification).ToString(Invariant));
+            if (_actualAttempts > 0 && NotificationCount > 0)
+                AppendRow(csv, "summary", metric: "notification_actual_match_count_ratio_percent",
+                    value: FormatNumber(ExpectedNotificationCount * 100.0 / _actualAttempts));
+            AppendRow(csv, "summary", metric: "partDelay", stats: GetStats("partDelay"));
             AppendRow(csv, "summary", metric: "planned_match_count_ratio_percent",
                 value: FormatNumber(correct * 100.0 / _sessionPlanned));
             if (_actualAttempts > 0)
@@ -455,7 +490,8 @@ public sealed class VoiceRecognitionTestWindow : EditorWindow
             rowType, PhaseValues[_sessionPhase], _sessionWord, _sessionPlanned.ToString(Invariant),
             _actualAttempts > 0 ? _actualAttempts.ToString(Invariant) : "", _sessionCondition,
             _startedAt, _stoppedAt, entry?.Timestamp ?? "", entry?.Kind ?? "",
-            entry != null && entry.Kind == RecognitionKind ? (IsExpected(entry) ? "1" : "0") : "",
+            entry != null && (entry.Kind == RecognitionKind || entry.Kind == NotificationKind) ?
+                (IsExpected(entry) ? "1" : "0") : "",
             metric, value, stats.HasValue ? stats.Value.Count.ToString(Invariant) : "",
             hasValues ? FormatNumber(stats.Value.Mean) : "",
             hasValues ? FormatNumber(stats.Value.Median) : "",
