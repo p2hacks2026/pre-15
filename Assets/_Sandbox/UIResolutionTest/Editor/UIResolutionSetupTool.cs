@@ -22,6 +22,14 @@ namespace Pre15.Editor
         private const string SandboxScene = SandboxRoot + "/UIResolutionTest.unity";
         private const string SandboxPrefabs = SandboxRoot + "/Prefabs";
         private static readonly Vector2 ReferenceResolution = new Vector2(1920f, 1080f);
+        private static readonly Vector2 ProgressTrackMin = new Vector2(0.22395833f, 0.86f);
+        private static readonly Vector2 ProgressTrackMax = new Vector2(0.7604166f, 0.885f);
+        private static readonly Vector2 ProgressBackgroundMin = new Vector2(0.177f, 0.75f);
+        private static readonly Vector2 ProgressBackgroundMax = new Vector2(0.877f, 0.99f);
+        private static readonly Vector2 ApproachMin = new Vector2(0.57f, 0.555f);
+        private static readonly Vector2 ApproachMax = new Vector2(0.87f, 0.765f);
+        private static readonly Vector2 WaitingMin = new Vector2(0.32f, 0.505f);
+        private static readonly Vector2 WaitingMax = new Vector2(0.68f, 0.765f);
         private static readonly string[] PrefabNames =
         {
             "TitleScreen", "RoomWaitingScreen", "SettingsScreen", "HUD", "ResultScreen"
@@ -240,11 +248,11 @@ namespace Pre15.Editor
                 if (sandbox.path != SandboxScene)
                     throw new InvalidOperationException("検証済みのUIResolutionTestシーンを開いてください。");
                 RequireSavedScenes();
-                if (!AllScalersNormalized(sandbox, SandboxPrefabs))
+                if (!AllScalersNormalized(sandbox, SandboxPrefabs) || !AllHudLayoutsConfigured(sandbox, SandboxPrefabs))
                     throw new InvalidOperationException("検証環境の未適用設定があります。先にApply to Sandboxを実行してください。");
                 if (!EditorUtility.DisplayDialog("本番UIへの反映",
                     "16:9の全画面の表示・操作を確認し、Free Aspectの参考確認も完了しましたか？\n" +
-                    "検証済みのCanvas Scaler設定だけを本番へ反映します。検証シーン全体は上書きしません。",
+                    "検証済みのCanvas ScalerとHUD配置設定を本番へ反映します。検証シーン全体は上書きしません。",
                     "本番へ反映", "キャンセル")) return;
 
                 RequirePrefabs(ProductionPrefabs);
@@ -286,7 +294,7 @@ namespace Pre15.Editor
                 EditorSceneManager.MarkSceneDirty(scene);
                 SaveScene(scene);
             }
-            Debug.Log($"[UI216] 変更したCanvas Scaler: Prefab {changed}件 / Scene {sceneChanges}件。");
+            Debug.Log($"[UI216] 変更したCanvas Scaler・HUD設定: Prefab {changed}件 / Scene {sceneChanges}件。");
         }
 
         private static int ApplyRoot(GameObject root)
@@ -303,6 +311,8 @@ namespace Pre15.Editor
                 }
                 if (NormalizeCanvasScaler(scaler)) changed++;
             }
+            foreach (StageProgressView view in root.GetComponentsInChildren<StageProgressView>(true))
+                changed += ApplyHudLayout(view, true);
             return changed;
         }
 
@@ -312,7 +322,8 @@ namespace Pre15.Editor
             Undo.RecordObject(scaler, "UI216 Normalize Canvas Scaler");
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = ReferenceResolution;
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            // Fit In Parent の16:9領域を常に基準解像度に保つ。横長でも高さに合わせる。
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             scaler.matchWidthOrHeight = 0.5f;
             EditorUtility.SetDirty(scaler);
             if (PrefabUtility.IsPartOfPrefabInstance(scaler))
@@ -326,7 +337,7 @@ namespace Pre15.Editor
             return scaler != null &&
                    scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize &&
                    scaler.referenceResolution == ReferenceResolution &&
-                   scaler.screenMatchMode == CanvasScaler.ScreenMatchMode.MatchWidthOrHeight &&
+                   scaler.screenMatchMode == CanvasScaler.ScreenMatchMode.Expand &&
                    Mathf.Approximately(scaler.matchWidthOrHeight, 0.5f);
         }
 
@@ -338,6 +349,93 @@ namespace Pre15.Editor
             return roots.SelectMany(root => root.GetComponentsInChildren<Canvas>(true))
                 .Where(IsScreenRoot)
                 .All(canvas => IsNormalized(canvas.GetComponent<CanvasScaler>()));
+        }
+
+        // #206で作成されたHUDの既存参照と画像を利用し、進行バーの上下に余白を確保する。
+        // apply=false では検査のみ行い、Prefab・Sceneは変更しない。
+        private static int ApplyHudLayout(StageProgressView view, bool apply)
+        {
+            var panel = view.GetComponent<GimmickPanelView>();
+            if (panel == null)
+                throw new InvalidOperationException("HUDのGimmickPanelViewが見つかりません: " + PathOf(view.transform));
+            using (var progress = new SerializedObject(view))
+            using (var gimmick = new SerializedObject(panel))
+            {
+                var track = progress.FindProperty("_track")?.objectReferenceValue as RectTransform;
+                var spriteProperty = progress.FindProperty("_teamPositionSprite");
+                var exclamation = gimmick.FindProperty("_exclamation")?.objectReferenceValue as Image;
+                var background = track != null && track.parent != null
+                    ? track.parent.Find("TopReadability") as RectTransform : null;
+                Sprite mark = exclamation != null
+                    ? exclamation.GetComponentsInChildren<Image>(true)
+                        .Where(image => image != exclamation && image.sprite != null)
+                        .Select(image => image.sprite).FirstOrDefault()
+                    : null;
+                if (track == null || background == null || spriteProperty == null || mark == null)
+                    throw new InvalidOperationException("HUDの既存参照または！素材が不足しています: " + PathOf(view.transform));
+
+                int changed = 0;
+                changed += SetHudRect(track, ProgressTrackMin, ProgressTrackMax, apply);
+                changed += SetHudRect(background, ProgressBackgroundMin, ProgressBackgroundMax, apply);
+                if (spriteProperty.objectReferenceValue != mark)
+                {
+                    changed++;
+                    if (apply)
+                    {
+                        spriteProperty.objectReferenceValue = mark;
+                        progress.ApplyModifiedProperties();
+                    }
+                }
+
+                int panelChanges = 0;
+                panelChanges += SetHudVector(gimmick, "_approachMin", ApproachMin, apply);
+                panelChanges += SetHudVector(gimmick, "_approachMax", ApproachMax, apply);
+                panelChanges += SetHudVector(gimmick, "_waitingMin", WaitingMin, apply);
+                panelChanges += SetHudVector(gimmick, "_waitingMax", WaitingMax, apply);
+                if (apply && panelChanges > 0) gimmick.ApplyModifiedProperties();
+                changed += panelChanges;
+                if (apply && changed > 0)
+                    Debug.Log($"[UI216] HUDの余白・列マーカー・ギミック位置を変更: {changed}件", view);
+                return changed;
+            }
+        }
+
+        private static int SetHudVector(SerializedObject target, string propertyName, Vector2 value, bool apply)
+        {
+            var property = target.FindProperty(propertyName);
+            if (property == null || property.propertyType != SerializedPropertyType.Vector2)
+                throw new InvalidOperationException("HUD設定が見つかりません: " + propertyName);
+            if (property.vector2Value == value) return 0;
+            if (apply) property.vector2Value = value;
+            return 1;
+        }
+
+        private static int SetHudRect(RectTransform rect, Vector2 min, Vector2 max, bool apply)
+        {
+            if (rect.anchorMin == min && rect.anchorMax == max &&
+                rect.offsetMin == Vector2.zero && rect.offsetMax == Vector2.zero) return 0;
+            if (apply)
+            {
+                Undo.RecordObject(rect, "UI216 HUD Layout");
+                rect.anchorMin = min;
+                rect.anchorMax = max;
+                rect.offsetMin = rect.offsetMax = Vector2.zero;
+                EditorUtility.SetDirty(rect);
+                if (PrefabUtility.IsPartOfPrefabInstance(rect))
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(rect);
+            }
+            return 1;
+        }
+
+        private static bool AllHudLayoutsConfigured(Scene scene, string directory)
+        {
+            GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath(directory, "HUD"));
+            if (asset == null) return false;
+            var assetViews = asset.GetComponentsInChildren<StageProgressView>(true);
+            var sceneViews = scene.GetRootGameObjects()
+                .SelectMany(root => root.GetComponentsInChildren<StageProgressView>(true)).ToArray();
+            return assetViews.Length > 0 && sceneViews.Length > 0 &&
+                   assetViews.Concat(sceneViews).All(view => ApplyHudLayout(view, false) == 0);
         }
 
         private static bool IsScreenRoot(Canvas canvas)
@@ -360,7 +458,12 @@ namespace Pre15.Editor
                 Debug.Log($"[UI216] {PathOf(canvas.transform)}: RectTransform {rects.Length}件 / " +
                           $"LayoutGroup {canvas.GetComponentsInChildren<LayoutGroup>(true).Length}件 / " +
                           $"AspectRatioFitter {canvas.GetComponentsInChildren<AspectRatioFitter>(true).Length}件 / " +
-                          $"ContentSizeFitter {canvas.GetComponentsInChildren<ContentSizeFitter>(true).Length}件。配置は自動変更しません。", canvas);
+                          $"ContentSizeFitter {canvas.GetComponentsInChildren<ContentSizeFitter>(true).Length}件。一般のAnchorは自動変更しません。", canvas);
+            }
+            foreach (StageProgressView view in root.GetComponentsInChildren<StageProgressView>(true))
+            {
+                int changes = ApplyHudLayout(view, false);
+                Debug.Log($"[UI216] HUD配置・列マーカーの修正候補: {changes}件 / {label}", view);
             }
         }
 
